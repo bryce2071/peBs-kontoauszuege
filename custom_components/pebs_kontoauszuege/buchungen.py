@@ -225,7 +225,12 @@ def _passt(b: dict[str, Any], f: dict[str, Any], woerter: list[str]) -> bool:
         text = text_norm(f"{b.get('gegenpartei')} {b.get('zweck')} {b.get('_haupt')} {b.get('_unter')} "
                          f"{b.get('notiz')} {b.get('_notiz')} {b.get('konto')} {b.get('tags')} {b['betrag']:.2f}"
                          .replace(".", ","))
-        if not all((w[1:] not in text) if w.startswith("-") and len(w) > 1 else (w in text) for w in woerter):
+        kompakt = text.replace(" ", "")
+
+        def drin(w: str) -> bool:
+            return w in text or w in kompakt
+
+        if not all(not drin(w[1:]) if w.startswith("-") and len(w) > 1 else drin(w) for w in woerter):
             return False
     return True
 

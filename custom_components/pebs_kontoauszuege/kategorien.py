@@ -106,6 +106,8 @@ GEBUEHR = re.compile(r"kontofuehrung|kontofuhrung|kontogebuehr|sollzins|dispozin
 BANK = re.compile(r"bank|sparkasse|spk|volksbank|voba|vrb|raiffeisen|sparda|easybank|barclays|\bdkb\b|\bing\b|"
                   r"comdirect|postbank|commerzbank|targo|santander|consors|\bn26\b|revolut|\blbb\b|hypovereins|"
                   r"unicredit|bw-bank|bw bank|psd|\bgls\b", re.I)
+# Gewinnsparen (Los = Sparanteil + Spieleinsatz) bucht die eigene Bank ab – ist aber Sparen, kein Entgelt
+GEWINNSPAREN = re.compile(r"gewinnspar|gewinn-spar|sparlotterie|lotteriesparen|\bpsd sparen\b", re.I)
 GEBUEHR_KAT = re.compile(r"bankgeb|kontof|kontogeb|bankentgelt|zinsen und geb|geb(?:ue|ü)hren", re.I)
 ENTGELT_TEIL = re.compile(r"entgelt\s+([\d.]+,\d{2})\s*eur", re.I)
 RUECKLASTSCHRIFT = re.compile(r"ruecklastschrift|rueckbelastung|rueckgabe|lastschriftrueckgabe|retoure lastschrift|"
@@ -185,7 +187,7 @@ def ist_bargeld(b: dict[str, Any]) -> bool:
 
 def ist_gebuehr(b: dict[str, Any]) -> bool:
     """Bankentgelt: Abbuchung der eigenen Bank (oder ohne Gegenpartei) mit typischem Text oder Kategorie."""
-    if b["betrag"] >= 0 or ist_bargeld(b):
+    if b["betrag"] >= 0 or ist_bargeld(b) or GEWINNSPAREN.search(suchtext(b)):
         return False
     gp = text_norm(b.get("gegenpartei"))
     if gp and not BANK.search(gp):
@@ -264,6 +266,8 @@ def einordnen(b: dict[str, Any], eigene_regeln: list[dict[str, Any]] | None = No
         if _passt(r, b, t):
             haupt, _, unter = str(r.get("kategorie") or "Sonstiges").partition("/")
             return {"haupt": haupt.strip(), "unter": unter.strip() or haupt.strip(), "quelle": "regel"}
+    if GEWINNSPAREN.search(t):
+        return {"haupt": "Sparen", "unter": "Gewinnsparen", "quelle": "peBs"}
     if b.get("haupt") and text_norm(b["haupt"]) not in ("sonstiges", "unkategorisiert", "keine kategorie"):
         return {"haupt": b["haupt"], "unter": b.get("unter") or b["haupt"], "quelle": "finanzguru"}
     richtung = "ein" if b["betrag"] > 0 else "aus"

@@ -260,3 +260,28 @@ def test_zufaellige_gleiche_kaeufe_sind_kein_vertrag():
     bu.zusammenfuehren(bestand, daten, beispiel.STAND)
     erg = gesamt.berechnen(bestand, KONTEXT)
     assert not any(v["name"].startswith("Modehaus") for v in erg["vertraege"])
+
+
+def test_gewinnsparen_ist_sparen_und_suche_ueber_wortgrenzen():
+    """Gewinnsparen der eigenen Bank ist keine Gebühr; „mediamarkt“ findet auch „Media Markt“."""
+    from custom_components.pebs_kontoauszuege import kategorien
+
+    los = beispiel._b("2026-11-02", -30.0, "Musterbank Gewinnsparen", "Los 12345", haupt="Bankgebühren",
+                      unter="Kontoführung")
+    abschluss = beispiel._b("2026-11-30", -9.5, "Musterbank", "Rechnungsabschluss per 30.11.2026",
+                            umsatzart="Abschluss")
+    assert not kategorien.ist_gebuehr(los) and kategorien.gebuehr_betrag(los) == 0
+    assert kategorien.einordnen(los)["unter"] == "Gewinnsparen"
+    assert kategorien.ist_gebuehr(abschluss)
+    daten = beispiel.haushalt() + [los, abschluss,
+                                   beispiel._b("2026-11-12", 24.99, "Media Markt E-Business GmbH", "Gutschrift Retoure",
+                                               umsatzart="Gutschrift")]
+    bestand: dict = {}
+    bu.zusammenfuehren(bestand, daten, beispiel.STAND)
+    erg = gesamt.berechnen(bestand, KONTEXT)
+    nov = next(m for m in erg["monate"] if m["monat"] == "2026-11")
+    nov_ohne = next(m for m in ergebnis_ohne_bargeld()["monate"] if m["monat"] == "2026-11")
+    assert round(nov["gebuehren"] - nov_ohne["gebuehren"], 2) == 9.5
+    assert round(nov["sparen"] - nov_ohne["sparen"], 2) == 30.0
+    treffer = bu.suchen(erg["_buchungen"], {"suche": "mediamarkt", "richtung": "ein"})
+    assert treffer["anzahl"] == 1 and treffer["buchungen"][0]["betrag"] == 24.99

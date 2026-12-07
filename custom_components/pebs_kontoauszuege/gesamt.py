@@ -7,8 +7,7 @@ from typing import Any
 
 from . import auswertung, pruefungen, vertraege, wissen
 from .buchungen import aktiv, auszuege_liste, echt, fuer_analyse, salden
-from .hilfen import plus_tage, r2, tage
-from .hilfen import name_norm
+from .hilfen import name_norm, plus_tage, r2, tage
 from .kategorien import (
     anzeigename,
     einordnen,
@@ -121,10 +120,11 @@ def berechnen(bestand: dict[str, dict[str, Any]], kontext: dict[str, Any]) -> di
     aus12 = sum(m["ausgaben"] for m in voll)
     schnitt_aus = auswertung.schnitt_monate(monate, "ausgaben")
     ab = max(stand, heute)
-    intern = {v["id"] for v in liste if v.get("umbuchung")}
+    laufend_ids = {v["id"] for v in liste if v["status"] == "aktiv" and not v.get("umbuchung")}
     naechste_ab = next((t for t in kalender if t["datum"] >= ab and t["richtung"] == "ausgabe"
-                        and t["vertrag"] not in intern), None)
-    naechste_ein = next((t for t in kalender if t["datum"] >= ab and t["richtung"] == "einnahme"), None)
+                        and t["vertrag"] in laufend_ids), None)
+    naechste_ein = next((t for t in kalender if t["datum"] >= ab and t["richtung"] == "einnahme"
+                         and t["vertrag"] in laufend_ids), None)
     abos = [v for v in liste if v["status"] != "beendet" and vertraege.ohne_interne(v) and v["richtung"] == "ausgabe"
             and pruefungen.ABO_KATEGORIEN.search(f"{v['kategorie']} {v['unterkategorie']}".lower())]
     kennzahlen = {

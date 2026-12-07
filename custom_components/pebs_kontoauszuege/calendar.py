@@ -30,6 +30,8 @@ class Zahlungen(CalendarEntity):
         self._attr_unique_id = f"{DOMAIN}_zahlungen"
         self.entity_id = "calendar.pebs_kontoauszuege_zahlungen"
         self._attr_device_info = ka.geraet_info()
+        self._basis: object = None
+        self._liste: list[CalendarEvent] = []
 
     async def async_added_to_hass(self) -> None:
         self.async_on_remove(async_dispatcher_connect(self.hass, SIGNAL_NEU, self._neu))
@@ -39,8 +41,11 @@ class Zahlungen(CalendarEntity):
         self.async_write_ha_state()
 
     def _termine(self) -> list[CalendarEvent]:
+        erg = self.ka.ergebnis
+        if erg is self._basis:
+            return self._liste
         aus = []
-        for t in (self.ka.ergebnis or {}).get("kalender") or []:
+        for t in (erg or {}).get("kalender") or []:
             tag = dt.date.fromisoformat(t["datum"])
             vorzeichen = "+" if t["richtung"] == "einnahme" else "−"
             ca = "ca. " if t.get("variabel") else ""
@@ -48,13 +53,13 @@ class Zahlungen(CalendarEntity):
                                      summary=f"{vorzeichen}{ca}{eur(t['betrag'])} {t['name']}",
                                      description=f"{t['zyklus']} · Konto {t.get('konto') or '–'}",
                                      uid=f"{t['vertrag']}:{t['datum']}"))
+        self._basis, self._liste = erg, aus
         return aus
 
     @property
     def event(self) -> CalendarEvent | None:
         heute = dt.date.fromisoformat(self.ka._heute())
-        kommend = [t for t in self._termine() if t.end > heute]
-        return kommend[0] if kommend else None
+        return next((t for t in self._termine() if t.end > heute), None)
 
     async def async_get_events(self, hass: HomeAssistant, start_date: dt.datetime, end_date: dt.datetime
                                ) -> list[CalendarEvent]:
