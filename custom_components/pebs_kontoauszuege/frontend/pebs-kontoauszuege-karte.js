@@ -11,7 +11,7 @@
  */
 (() => {
   const TAG = "pebs-kontoauszuege-karte";
-  const VERSION = "1.2.0";
+  const VERSION = "1.2.1";
   if (customElements.get(TAG)) return;
   const DOMAIN = "pebs_kontoauszuege";
 
@@ -956,6 +956,7 @@
         "Verträge erkennt die Integration selbst an wiederkehrenden Buchungen (SEPA-Mandat oder Empfänger, regelmäßiger Abstand, ähnlicher Betrag) und ergänzt die, die Finanzguru kennt.",
         "Die Buchungen bleiben nur in Home Assistant. IBANs werden nicht übernommen – nur eine Prüfsumme, um Konten wiederzuerkennen. Gelesen wird nur, Zugangsdaten speichert die Integration nicht.",
         "Keine Steuer-, Rechts- oder Finanzberatung: Die Erkennung arbeitet mit Mustern und kann sich irren – maßgeblich sind Belege und Bescheide.",
+        "<b>Freistellungsaufträge:</b> Zinsen, Dividenden und einbehaltene Kapitalertragsteuer wertet peBs Versicherungen &amp; Verträge in seinem Tab „Freistellungsaufträge“ aus – je Person und Bank, mit Prüfung und Vorschlag. Dafür liest es den Finanzguru-Export selbst; findet es keinen, holt es die Buchungen nur lesend über den Dienst <code>buchungen</code> von hier.",
       ]);
     }
 
@@ -997,6 +998,7 @@
         steuer: [
           "Je Jahr: Handwerkerleistungen, haushaltsnahe Dienstleistungen, Kinderbetreuung, Spenden (bis 300 € genügt der Kontoauszug), Krankheitskosten, Versicherungen und Bankentgelte – mit Quelle und Stand der Regeln.",
           "Erkannt an Mustern in den Buchungen – für die Steuererklärung sind die Belege maßgeblich.",
+          "Kapitalerträge (Zinsen, Dividenden, einbehaltene Kapitalertragsteuer) und die Freistellungsaufträge stehen in peBs Versicherungen &amp; Verträge im Tab „Freistellungsaufträge“ – dort auch, wie sich zu viel gezahlte Steuer zurückholen lässt.",
         ],
         import: [
           "Hier stehen Ordner, Dateien und der Stand der Prüfung. „Jetzt prüfen“ sieht sofort nach, „Alle Exporte neu einlesen“ liest alles noch einmal.",
