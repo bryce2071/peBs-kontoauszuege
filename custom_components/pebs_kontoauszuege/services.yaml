@@ -199,3 +199,13 @@ antwort:
       selector:
         text:
           multiline: true
+
+einstellungen:
+  fields:
+    pro_seite:
+      selector:
+        number:
+          min: 5
+          max: 500
+          step: 1
+          mode: box

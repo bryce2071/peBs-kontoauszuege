@@ -258,6 +258,16 @@
           "description": "Own note."
         }
       }
+    },
+    "einstellungen": {
+      "name": "Save view",
+      "description": "Store card settings permanently, the same on every device (e.g. entries per page in the booking list).",
+      "fields": {
+        "pro_seite": {
+          "name": "Entries per page",
+          "description": "How many bookings a page shows (5 to 500). Leave empty to reset to 50."
+        }
+      }
     }
   }
 }

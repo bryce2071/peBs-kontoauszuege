@@ -6,7 +6,7 @@ from typing import Any
 
 DOMAIN = "pebs_kontoauszuege"
 NAME = "peBs Kontoauszüge"
-VERSION = "1.0.3"
+VERSION = "1.1.0"
 REPO = "https://github.com/bryce2071/peBs-kontoauszuege"
 
 # Ändert sich das Lesen des Exports so, dass alte Ergebnisse falsch wären: erhöhen → alle Exporte neu lesen
@@ -53,6 +53,12 @@ DIENST_BUCHUNG = "buchung"
 DIENST_REGEL = "regel"
 DIENST_ANTWORT = "antwort"
 ANTWORTEN = ("erledigt", "ignorieren", "spaeter", "notiz", "zuruecksetzen")
+DIENST_EINSTELLUNGEN = "einstellungen"
+
+# Ansicht der Karte: Einträge pro Seite in der Buchungsliste (Standard, wenn nichts gespeichert ist)
+PRO_SEITE_STANDARD = 50
+PRO_SEITE_MIN = 5
+PRO_SEITE_MAX = 500
 
 ABLAGE_HILFE = (
     "Finanzguru-App → Startseite → Benutzer-Symbol oben rechts → „Buchungen exportieren“ (Finanzguru PLUS). "

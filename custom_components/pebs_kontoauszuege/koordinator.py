@@ -32,6 +32,7 @@ from .const import (
     EREIGNIS_IMPORT,
     LESER_VERSION,
     NAME,
+    PRO_SEITE_STANDARD,
     REPO,
     SIGNAL_NEU,
     SPEICHER_VERSION,
@@ -52,6 +53,7 @@ LEER: dict[str, Any] = {
     "anpassungen": {"vertraege": {}, "buchungen": {}, "regeln": []},
     "antworten": {},
     "vertraege_bekannt": {},
+    "einstellungen": {},  # Ansicht der Karte, z. B. {"pro_seite": 100}
 }
 IMPORTE_MAX = 60
 
@@ -327,6 +329,21 @@ class Kontoauszuege:
                               "notiz": notiz if notiz is not None else alt.get("notiz", ""), "zeit": self._jetzt()}
         await self.async_berechnen(f"Antwort {antwort}")
         return {"hinweis": hid, "antwort": antworten.get(hid)}
+
+    def einstellungen(self) -> dict[str, Any]:
+        """Gespeicherte Ansicht-Einstellungen der Karte, mit Standardwerten ergänzt."""
+        return {"pro_seite": PRO_SEITE_STANDARD, **self.daten["einstellungen"]}
+
+    async def async_einstellungen(self, werte: dict[str, Any]) -> dict[str, Any]:
+        """Ansicht-Einstellungen dauerhaft speichern (für alle Geräte gleich); None setzt auf Standard zurück."""
+        gespeichert = self.daten["einstellungen"]
+        for k, v in werte.items():
+            if v is None:
+                gespeichert.pop(k, None)
+            else:
+                gespeichert[k] = v
+        self._speichern_spaeter()
+        return {"einstellungen": self.einstellungen()}
 
     # ------------------------------------------------------------------ Abfragen
 

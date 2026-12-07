@@ -31,11 +31,14 @@ from .const import (
     DIENST_BUCHUNG,
     DIENST_BUCHUNGEN,
     DIENST_DATEN,
+    DIENST_EINSTELLUNGEN,
     DIENST_IMPORTIEREN,
     DIENST_REGEL,
     DIENST_VERTRAG,
     DOMAIN,
     KARTE_URL,
+    PRO_SEITE_MAX,
+    PRO_SEITE_MIN,
     STATIC_URL,
 )
 from .koordinator import Kontoauszuege
@@ -50,7 +53,7 @@ _ZAHL = vol.Any(None, vol.Coerce(float))
 TEILE = ("kennzahlen", "konten", "gesamtsaldo", "monate", "jahre", "kategorien", "kategorien_namen", "haendler",
          "muster", "monatsverlauf", "prognose", "vertraege", "vertraege_zusammenfassung", "termine", "kalender",
          "hinweise", "pruefungen", "steuer", "erstattungen", "auszuege", "quellen", "status", "ablage", "importe",
-         "anpassungen")
+         "anpassungen", "einstellungen")
 STANDARD_TEILE = tuple(t for t in TEILE if t != "kalender")
 
 SCHEMA_IMPORT = vol.Schema({vol.Optional("datei"): cv.string, vol.Optional("neu_lesen", default=True): cv.boolean})
@@ -79,6 +82,9 @@ SCHEMA_REGEL = vol.Schema({
     vol.Required("text"): cv.string, vol.Optional("kategorie"): _TEXT,
     vol.Optional("richtung"): vol.Any(None, vol.In(("ein", "aus"))),
     vol.Optional("loeschen", default=False): cv.boolean,
+})
+SCHEMA_EINSTELLUNGEN = vol.Schema({
+    vol.Optional("pro_seite"): vol.Any(None, vol.All(vol.Coerce(int), vol.Range(min=PRO_SEITE_MIN, max=PRO_SEITE_MAX))),
 })
 SCHEMA_ANTWORT = vol.Schema({vol.Required("hinweis_id"): cv.string, vol.Required("antwort"): vol.In(ANTWORTEN),
                              vol.Optional("notiz"): cv.string})
@@ -109,9 +115,10 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         return await _ka(hass).async_pruefen("Import", neu_lesen=call.data["neu_lesen"], nur=call.data.get("datei"))
 
     async def _daten(call: ServiceCall) -> ServiceResponse:
-        erg = _ka(hass).ergebnis or {}
+        ka = _ka(hass)
+        erg = ka.ergebnis or {}
         teile = call.data.get("teile") or STANDARD_TEILE
-        return {t: erg.get(t) for t in teile}
+        return {t: ka.einstellungen() if t == "einstellungen" else erg.get(t) for t in teile}
 
     async def _buchungen(call: ServiceCall) -> ServiceResponse:
         f = dict(call.data)
@@ -146,6 +153,9 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     async def _antwort(call: ServiceCall) -> ServiceResponse:
         return await _ka(hass).async_antwort(call.data["hinweis_id"], call.data["antwort"], call.data.get("notiz"))
 
+    async def _einstellungen(call: ServiceCall) -> ServiceResponse:
+        return await _ka(hass).async_einstellungen(dict(call.data))
+
     def anmelden(name: str, funktion: Any, schema: vol.Schema | None, antwort: SupportsResponse) -> None:
         hass.services.async_register(DOMAIN, name, funktion, schema=schema, supports_response=antwort)
 
@@ -160,6 +170,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     anmelden(DIENST_BUCHUNG, _buchung, SCHEMA_BUCHUNG, optional)
     anmelden(DIENST_REGEL, _regel, SCHEMA_REGEL, optional)
     anmelden(DIENST_ANTWORT, _antwort, SCHEMA_ANTWORT, optional)
+    anmelden(DIENST_EINSTELLUNGEN, _einstellungen, SCHEMA_EINSTELLUNGEN, optional)
     return True
 
 

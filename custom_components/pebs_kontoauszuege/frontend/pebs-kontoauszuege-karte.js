@@ -11,7 +11,7 @@
  */
 (() => {
   const TAG = "pebs-kontoauszuege-karte";
-  const VERSION = "1.0.3";
+  const VERSION = "1.1.0";
   if (customElements.get(TAG)) return;
   const DOMAIN = "pebs_kontoauszuege";
 
@@ -443,11 +443,18 @@
     .ablage { border:2px dashed var(--primary-color); border-radius:12px; padding:10px 12px; margin:8px 0; }
     .ablage .pfad { font-weight:700; font-size:1rem; margin:4px 0; word-break:break-word; }
     .tip { position:absolute; z-index:5; pointer-events:none; background:var(--card-background-color, #fff); color:var(--primary-text-color); border:1px solid var(--divider-color); border-radius:8px; padding:6px 8px; font-size:.78rem; box-shadow:0 2px 8px rgba(0,0,0,.18); max-width:260px; display:none; }
-    .seiten { display:flex; gap:6px; align-items:center; justify-content:center; margin:8px 0; font-size:.84rem; }
+    .seiten { display:flex; flex-wrap:wrap; gap:6px; align-items:center; justify-content:center; margin:8px 0; font-size:.84rem; }
+    .seiten .k ha-icon { --mdc-icon-size:16px; vertical-align:-3px; }
+    .proseite { display:inline-flex; align-items:center; gap:6px; }
+    .proseite select { font:inherit; font-size:.84rem; padding:4px 8px; border-radius:10px; border:1px solid var(--divider-color); background:var(--card-background-color); color:var(--primary-text-color); }
+    .seiten .gespeichert { color:${GRUEN}; font-weight:600; }
     .lade { padding:24px; text-align:center; color:var(--secondary-text-color); }
     .fehler { padding:16px; color:${ROT}; }
     a { color:var(--primary-color); }
   `;
+
+  const PRO_SEITE_AUSWAHL = [10, 25, 50, 100, 200, 500];
+  const PRO_SEITE_STANDARD = 50;
 
   // ------------------------------------------------------------------ Karte
   class KontoauszuegeKarte extends HTMLElement {
@@ -456,6 +463,7 @@
       this.attachShadow({ mode: "open" });
       this._tab = "uebersicht";
       this._f = { suche: "", konto: "", kategorie: "", richtung: "", zeitraum: "12m", seite: 1, sortierung: "datum_ab", vertrag: "", steuer: "" };
+      this._proSeiteJetzt = null; // in dieser Ansicht gewählt; sonst gilt der gespeicherte Standard
       this._zeitraum = "12m";
       this._offen = new Set();
       this._vertragGruppe = "ausgaben";
@@ -570,6 +578,14 @@
 
     _aenderung(e) {
       const el = e.target;
+      if (el.dataset.proseite) {
+        const alt = this._proSeite();
+        const neu = Number(el.value) || PRO_SEITE_STANDARD;
+        this._f.seite = Math.floor(((this._f.seite || 1) - 1) * alt / neu) + 1;
+        this._proSeiteJetzt = neu === this._proSeiteStandard() ? null : neu;
+        this._suchen();
+        return;
+      }
       if (el.dataset.filter) {
         this._f[el.dataset.filter] = el.value;
         this._f.seite = 1;
@@ -812,11 +828,39 @@
       if (!this._d) return;
       const nr = (this._sucheNr = (this._sucheNr || 0) + 1);
       try {
-        const r = await this._dienst("buchungen", { ...this._filterDaten(), seite: this._f.seite, pro_seite: 50 });
+        const r = await this._dienst("buchungen", { ...this._filterDaten(), seite: this._f.seite, pro_seite: this._proSeite() });
         if (nr !== this._sucheNr) return;
         this._treffer = r;
       } catch (e) {
         this._treffer = { fehler: e.message || String(e) };
+      }
+      const el = this.shadowRoot.querySelector(".ergebnis");
+      if (el) el.innerHTML = this._trefferHtml();
+    }
+
+    // Einträge pro Seite: Auswahl in dieser Ansicht, sonst der gespeicherte Standard (für alle Geräte gleich)
+    _proSeiteStandard() {
+      return Number(this._d?.einstellungen?.pro_seite) || PRO_SEITE_STANDARD;
+    }
+
+    _proSeite() {
+      return this._proSeiteJetzt || this._proSeiteStandard();
+    }
+
+    async _a_proseitespeichern() {
+      const n = this._proSeite();
+      try {
+        const r = await this._dienst("einstellungen", { pro_seite: n });
+        if (this._d) this._d.einstellungen = (r && r.einstellungen) || { ...(this._d.einstellungen || {}), pro_seite: n };
+        this._proSeiteJetzt = null;
+        this._proSeiteGespeichert = Date.now();
+        clearTimeout(this._proSeiteTimer);
+        this._proSeiteTimer = setTimeout(() => {
+          const el = this.shadowRoot.querySelector(".ergebnis");
+          if (el && this._treffer && !this._treffer.fehler) el.innerHTML = this._trefferHtml();
+        }, 6000);
+      } catch (e) {
+        this._meldung(`Speichern fehlgeschlagen: ${e.message || e}`);
       }
       const el = this.shadowRoot.querySelector(".ergebnis");
       if (el) el.innerHTML = this._trefferHtml();
@@ -1105,7 +1149,34 @@
         </div>
         ${kat.length > 1 ? `<div class="box">${hbalken(kat)}</div>` : ""}
         ${zeilen || `<div class="leer">Keine Buchungen gefunden</div>`}
-        ${r.seiten > 1 ? `<div class="seiten"><button class="k" data-aktion="seite|${r.seite - 1}" ${r.seite <= 1 ? "disabled" : ""}>‹</button>Seite ${r.seite} von ${r.seiten}<button class="k" data-aktion="seite|${r.seite + 1}" ${r.seite >= r.seiten ? "disabled" : ""}>›</button></div>` : ""}`;
+        ${r.anzahl ? this._seitenHtml(r) : ""}`;
+    }
+
+    _seitenHtml(r) {
+      const n = this._proSeite();
+      const standard = this._proSeiteStandard();
+      const auswahl = [...new Set([...PRO_SEITE_AUSWAHL, n, standard])].sort((a, b) => a - b);
+      const blaettern = r.seiten > 1
+        ? `<div class="seiten">
+            <button class="k" data-aktion="seite|1" ${r.seite <= 1 ? "disabled" : ""} title="Erste Seite">«</button>
+            <button class="k" data-aktion="seite|${r.seite - 1}" ${r.seite <= 1 ? "disabled" : ""} title="Vorige Seite">‹</button>
+            <span>Seite ${r.seite} von ${r.seiten}</span>
+            <button class="k" data-aktion="seite|${r.seite + 1}" ${r.seite >= r.seiten ? "disabled" : ""} title="Nächste Seite">›</button>
+            <button class="k" data-aktion="seite|${r.seiten}" ${r.seite >= r.seiten ? "disabled" : ""} title="Letzte Seite">»</button>
+          </div>`
+        : "";
+      const speichern = n !== standard
+        ? `<button class="k" data-aktion="proseitespeichern" title="Gilt dann beim Öffnen auf allen Geräten"><ha-icon icon="mdi:content-save-outline"></ha-icon> Als Standard speichern</button>`
+        : Date.now() - (this._proSeiteGespeichert || 0) < 6000
+          ? `<span class="klein gespeichert">✓ Als Standard gespeichert – gilt auf allen Geräten</span>`
+          : `<span class="klein">Standard</span>`;
+      return `${blaettern}
+        <div class="seiten">
+          <label class="proseite">Einträge pro Seite
+            <select data-proseite="1">${auswahl.map((z) => `<option value="${z}" ${z === n ? "selected" : ""}>${z}</option>`).join("")}</select>
+          </label>
+          ${speichern}
+        </div>`;
     }
 
     _buchungZeile(b, mitStand) {

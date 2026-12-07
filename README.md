@@ -21,6 +21,9 @@ vielen Auswertungen, Gegenprüfungen, Diagrammen und Vorschlägen.
   Rücklastschriften, ausgebliebene Gehälter oder Beiträge, Preiserhöhungen, neue Abos, doppelte Verträge gleicher
   Art, kleine Abos, Bankgebühren und Dispo, knapper Kontostand, Notgroschen, Ausreißer und große Ausgaben,
   Erstattungen mit dem passenden Kauf, Abgleich mit den Verträgen von Finanzguru.
+- **Buchungsliste:** Suche, Filter und Sortierung; **Einträge pro Seite** (10 bis 500) unten unter der Liste
+  wählbar und mit „Als Standard speichern“ dauerhaft für alle Geräte festlegbar; Blättern auch zur ersten und
+  letzten Seite.
 - **Steuer:** Handwerkerleistungen, haushaltsnahe Dienstleistungen, Kinderbetreuung, Spenden (bis 300 € genügt der
   Kontoauszug), Krankheitskosten, Versicherungen und Bankentgelte je Jahr – mit Quelle und Stand.
 
@@ -61,6 +64,7 @@ den erwarteten Buchungen; Knöpfe „Jetzt prüfen“ und „Alle Exporte neu ei
 | `pebs_kontoauszuege.buchung` | Kategorie oder Notiz einer Buchung |
 | `pebs_kontoauszuege.regel` | Kategorie-Regel für einen Text |
 | `pebs_kontoauszuege.antwort` | Hinweis erledigen, ignorieren, später |
+| `pebs_kontoauszuege.einstellungen` | Ansicht der Karte dauerhaft speichern, z. B. `pro_seite` (Einträge pro Seite, 5–500) |
 
 Nach jedem Import feuert das Ereignis `pebs_kontoauszuege_import` (Dateien, Zahl der neuen Buchungen, Stand).
 

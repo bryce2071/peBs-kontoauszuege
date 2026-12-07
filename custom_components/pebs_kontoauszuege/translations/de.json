@@ -258,6 +258,16 @@
           "description": "Eigene Notiz."
         }
       }
+    },
+    "einstellungen": {
+      "name": "Ansicht speichern",
+      "description": "Einstellungen der Karte dauerhaft speichern, für alle Geräte gleich (z. B. Einträge pro Seite in der Buchungsliste).",
+      "fields": {
+        "pro_seite": {
+          "name": "Einträge pro Seite",
+          "description": "Wie viele Buchungen eine Seite zeigt (5 bis 500). Leer lassen setzt auf 50 zurück."
+        }
+      }
     }
   }
 }
