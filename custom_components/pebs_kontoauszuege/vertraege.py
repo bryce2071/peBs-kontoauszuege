@@ -28,7 +28,7 @@ ZYKLEN: tuple[tuple[str, float, int, int, int, int], ...] = (
 _ZYKLUS = {z[0]: z for z in ZYKLEN}
 # Kategorien, in denen regelmäßige Käufe eine Gewohnheit sind, kein Vertrag (außer mit festem Betrag)
 GEWOHNHEIT = ("lebensmittel", "supermarkt", "tanken", "essen", "restaurant", "drogerie", "shopping", "bargeld",
-              "laden")
+              "laden", "lifestyle", "kleidung", "bekleidung", "baumarkt", "haushalt", "baecker", "imbiss", "kiosk")
 KLEINSTBETRAG = 0.5
 
 
@@ -73,7 +73,7 @@ def _cluster(liste: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
         best = None
         for c in cluster:
             ref = c["ref"]
-            if abs(betrag - ref) <= max(1.0, ref * 0.12) and (
+            if abs(betrag - ref) <= max(0.10, ref * 0.12) and (
                     best is None or abs(betrag - ref) < abs(betrag - best["ref"])):
                 best = c
         if best:
@@ -112,6 +112,38 @@ def _teilreihen(liste: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
         if 1 < len(ketten) <= 4 and all(zyklus_erkennen([b["datum"] for b in k]) for k in ketten):
             return ketten
     return [liste]
+
+
+def _glaubwuerdig(reihe: list[dict[str, Any]], z: dict[str, Any]) -> bool:
+    """Regelmäßigkeit allein reicht nicht: gleiche Beträge beim selben Händler gibt es auch zufällig.
+
+    Mit SEPA-Mandat oder Finanzguru-Vertrag genügt der Zyklus. Sonst: wöchentlich nur als Dauerauftrag, Gewohnheits-
+    käufe (Supermarkt, Tanken …) nur monatlich mit festem Betrag, halbjährlich/jährlich mindestens dreimal mit fast
+    gleichem Betrag, Kartenzahlungen mindestens viermal.
+    """
+    if any(b.get("mandat") for b in reihe) or any(b.get("vertrag") for b in reihe):
+        return True
+    arten = " ".join(str(b.get("umsatzart") or "").lower() for b in reihe[-4:])
+    dauerauftrag = "dauerauftrag" in arten or "überweisung" in arten or "ueberweisung" in arten or "gutschrift" in arten
+    betraege = [abs(b["betrag"]) for b in reihe]
+    fest = (max(betraege[-6:]) - min(betraege[-6:])) <= max(0.02, max(betraege[-6:]) * 0.02)
+    kat = f"{reihe[-1].get('_haupt')} {reihe[-1].get('_unter')}".lower()
+    if z["name"] in ("wöchentlich", "14-täglich"):
+        return dauerauftrag and fest
+    if any(g in kat for g in GEWOHNHEIT):
+        return z["name"] == "monatlich" and len(reihe) >= 6 and fest
+    if z["name"] in ("halbjährlich", "jährlich"):
+        return len(reihe) >= 3 and (max(betraege[-3:]) - min(betraege[-3:])) <= max(betraege[-3:]) * 0.05
+    return dauerauftrag or len(reihe) >= 4
+
+
+def _name(liste: list[dict[str, Any]]) -> str:
+    name = _haeufigste([b.get("_name") for b in liste]) or "Unbekannt"
+    if name.lower().split(" ")[0] in ("gutschrift", "abbuchung", "lastschrift", "überweisung", "zahlung", "unbekannt"):
+        zweck = _haeufigste([zweck_norm(b.get("zweck"), 4) for b in liste])
+        if zweck:
+            return zweck.title()
+    return name
 
 
 def _haeufigste(werte: list[Any]) -> Any:
@@ -153,9 +185,10 @@ def _vertrag(liste: list[dict[str, Any]], z: dict[str, Any], art: str, kontext: 
         "wöchentlich", "14-täglich") else None
     naechste = naechster_termin(letzte["datum"], z["name"], tag_im_monat)
     toleranz = z["toleranz"] + 4
-    if tage(stand, naechste) >= -toleranz:
+    verspaetung = tage(naechste, stand)
+    if verspaetung <= toleranz:
         status = "aktiv"
-    elif tage(letzte["datum"], stand) <= z["tage"] * 2.2 + toleranz:
+    elif verspaetung <= max(45, min(120, z["tage"] * 0.5)) + toleranz:
         status = "überfällig"
     else:
         status = "beendet"
@@ -189,7 +222,7 @@ def _vertrag(liste: list[dict[str, Any]], z: dict[str, Any], art: str, kontext: 
     je = z["je_jahr"]
     return {
         "schluessel": art,
-        "name": _haeufigste([b.get("_name") for b in liste]) or "Unbekannt",
+        "name": _name(liste),
         "richtung": richtung,
         "kategorie": haupt, "unterkategorie": unter,
         "zahlart": zahlart,
@@ -268,7 +301,7 @@ def erkennen(buchungen: list[dict[str, Any]], kontext: dict[str, Any]) -> list[d
         for cluster in _cluster(liste):
             for reihe in _teilreihen(cluster):
                 z = zyklus_erkennen([b["datum"] for b in reihe])
-                if not z:
+                if not z or not _glaubwuerdig(reihe, z):
                     continue
                 v = _vertrag(reihe, z, schluessel, kontext, variabel=False)
                 v["_familie"] = familie[schluessel]
@@ -281,7 +314,13 @@ def erkennen(buchungen: list[dict[str, Any]], kontext: dict[str, Any]) -> list[d
         if not z or z["name"] in ("wöchentlich", "14-täglich"):
             continue
         kat = f"{liste[-1].get('_haupt')} {liste[-1].get('_unter')}".lower()
-        if any(g in kat for g in GEWOHNHEIT) and not any(b.get("vertrag") for b in liste):
+        mandat_oder_fg = any(b.get("mandat") or b.get("vertrag") for b in liste)
+        if any(g in kat for g in GEWOHNHEIT) and not mandat_oder_fg:
+            continue
+        if z["name"] in ("halbjährlich", "jährlich") and not mandat_oder_fg:
+            continue
+        # eine Buchung je Zeitraum – sonst sind es Einkäufe, keine Rechnung
+        if len(liste) > (tage(liste[0]["datum"], liste[-1]["datum"]) / z["tage"] + 1) * 1.25:
             continue
         v = _vertrag(liste, z, schluessel, kontext, variabel=True)
         v["_familie"] = familie[schluessel]
@@ -294,7 +333,7 @@ def erkennen(buchungen: list[dict[str, Any]], kontext: dict[str, Any]) -> list[d
 def _finanzguru_ergaenzen(buchungen: list[dict[str, Any]], vertraege: list[dict[str, Any]],
                           kontext: dict[str, Any]) -> list[dict[str, Any]]:
     """Finanzguru-Verträge, deren Buchungen die eigene Erkennung nicht erfasst hat (z. B. jährlich, nur einmal)."""
-    zugeordnet = {u for v in vertraege for u in v["uids"]}
+    nach_uid = {u: v for v in vertraege for u in v["uids"]}
     je: dict[str, list[dict[str, Any]]] = {}
     for b in buchungen:
         if b.get("vertrag") and b.get("vertrag_id") and not b.get("_bargeld"):
@@ -302,7 +341,12 @@ def _finanzguru_ergaenzen(buchungen: list[dict[str, Any]], vertraege: list[dict[
     aus = []
     for vid, liste in je.items():
         liste.sort(key=lambda b: b["datum"])
-        if sum(1 for b in liste if b["uid"] in zugeordnet) >= len(liste) / 2:
+        # schon (teilweise) gefunden: den eigenen Vertrag als „beide“ kennzeichnen statt ihn doppelt anzulegen
+        treffer = [nach_uid[b["uid"]] for b in liste if b["uid"] in nach_uid]
+        if treffer:
+            for v in {id(v): v for v in treffer}.values():
+                v["finanzguru"] = True
+                v["quelle"] = "beide"
             continue
         turnus = TURNUS.get(liste[-1].get("turnus") or "", liste[-1].get("turnus") or "")
         z = None

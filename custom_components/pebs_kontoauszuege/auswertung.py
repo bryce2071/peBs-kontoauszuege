@@ -45,6 +45,10 @@ def monate(buchungen: list[dict[str, Any]], stand: str, anzahl: int = 36) -> lis
         e = je.get(monat(b["datum"]))
         if e is None:
             continue
+        if b.get("_echt"):
+            e["gebuehren"] += b.get("_gebuehr_betrag") or 0.0
+            if b.get("_bargeld") and b["betrag"] < 0:
+                e["bargeld"] += -b["betrag"]
         f = fluss(b)
         if not f:
             continue
@@ -58,10 +62,6 @@ def monate(buchungen: list[dict[str, Any]], stand: str, anzahl: int = 36) -> lis
             e["ausgaben"] += betrag
             if b.get("_vertrag"):
                 e["fix"] += betrag
-            if b.get("_bargeld"):
-                e["bargeld"] += betrag
-            if b.get("_gebuehr"):
-                e["gebuehren"] += betrag
     aus = []
     for e in je.values():
         netto = e["einnahmen"] - e["ausgaben"] - e["sparen"]
@@ -363,21 +363,24 @@ def steuer(buchungen: list[dict[str, Any]], stand: str) -> list[dict[str, Any]]:
     for j in (jahr, jahr - 1, jahr - 2):
         je: dict[str, dict[str, Any]] = {}
         for b in buchungen:
-            if b["datum"][:4] != str(j) or b["betrag"] >= 0 or b.get("_umbuchung") or not b.get("_analyse"):
+            if b["datum"][:4] != str(j) or b["betrag"] >= 0:
                 continue
-            art = b.get("_steuer")
-            if not art and text_norm(b.get("_haupt")).startswith("versicherung"):
-                art = "versicherung"
-            if not art and b.get("_gebuehr"):
-                art = "kontofuehrung"
+            if b.get("_gebuehr_betrag") and b.get("_echt"):
+                art, betrag = "kontofuehrung", b["_gebuehr_betrag"]
+            elif b.get("_umbuchung") or not b.get("_analyse"):
+                continue
+            else:
+                art, betrag = b.get("_steuer"), -b["betrag"]
+                if not art and text_norm(b.get("_haupt")).startswith("versicherung"):
+                    art = "versicherung"
             if not art:
                 continue
             e = je.setdefault(art, {"art": art, "summe": 0.0, "anzahl": 0, "posten": []})
-            e["summe"] += -b["betrag"]
+            e["summe"] += betrag
             e["anzahl"] += 1
             if len(e["posten"]) < 25:
                 e["posten"].append({"id": b["uid"], "datum": b["datum"], "name": b.get("_name"),
-                                    "betrag": r2(-b["betrag"]), "zweck": (b.get("zweck") or "")[:90]})
+                                    "betrag": r2(betrag), "zweck": (b.get("zweck") or "")[:90]})
         arten = []
         for e in je.values():
             e["summe"] = r2(e["summe"])

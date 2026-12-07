@@ -235,6 +235,14 @@ def _text(v: Any, laenge: int) -> str:
     return re.sub(r"\s+", " ", str(v or "")).strip()[:laenge]
 
 
+_IBAN = re.compile(r"\b[A-Z]{2}\d{2}(?: ?[0-9]{4}){4}(?: ?[0-9]{1,4}){0,2}\b")
+
+
+def ohne_iban(s: str) -> str:
+    """IBANs im Text verdecken (DE12 3456 … → DE…1234) – Buchungstexte enthalten sie oft."""
+    return _IBAN.sub(lambda m: f"{m.group(0)[:2]}…{re.sub(r'\s', '', m.group(0))[-4:]}", s)
+
+
 def lesen(daten: bytes) -> dict[str, Any]:
     """Excel-Datei → ``{"buchungen": [...], "fehlende_spalten": [...]}``; jede Buchung als Dict der Felder."""
     if not daten or daten[:2] != b"PK":
@@ -279,8 +287,8 @@ def _buchung(roh: dict[str, Any]) -> dict[str, Any] | None:
     turnus = _kopf(roh.get("turnus"))
     return {
         "datum": datum, "betrag": round(betrag, 2), "konto": konto_name(roh.get("konto")),
-        "kontostand": _zahl(roh.get("kontostand")), "gegenpartei": _text(roh.get("gegenpartei"), 80),
-        "zweck": _text(roh.get("zweck"), 300), "glaeubiger": _text(roh.get("glaeubiger"), 40),
+        "kontostand": _zahl(roh.get("kontostand")), "gegenpartei": ohne_iban(_text(roh.get("gegenpartei"), 80)),
+        "zweck": ohne_iban(_text(roh.get("zweck"), 300)), "glaeubiger": _text(roh.get("glaeubiger"), 40),
         "haupt": _text(roh.get("haupt"), 60), "unter": _text(roh.get("unter"), 60),
         "vertrag": _kopf(roh.get("vertrag")) in ("ja", "true", "1"), "turnus": TURNUS.get(turnus, turnus or ""),
         "vertrag_id": _text(roh.get("vertrag_id"), 60), "umbuchung": _kopf(roh.get("umbuchung")) in ("ja", "true", "1"),

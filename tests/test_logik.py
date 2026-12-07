@@ -198,3 +198,65 @@ def test_suche_und_auszug(ergebnis):
     assert a["anfang"] is not None and a["ende"] is not None
     assert round(a["anfang"] + a["ein"] - a["aus"], 2) == a["ende"]
     assert all(z["stand"] is not None for z in a["buchungen"])
+
+
+def test_neue_buchungs_ids_und_umbenanntes_konto():
+    """Vergibt Finanzguru neue Buchungs-IDs (und heißt ein Konto anders), bleibt jede Buchung einmal da."""
+    bestand: dict = {}
+    daten = beispiel.haushalt()
+    for b in daten:
+        b["konto_kennung"] = "k-" + b["konto"][:5]
+    bu.zusammenfuehren(bestand, daten, beispiel.STAND)
+    anp_uid = next(iter(bestand))
+    neu = copy.deepcopy(daten)
+    for b in neu:
+        b["id"] = "neu-" + b["id"]
+        b["konto"] = b["konto"].replace("Musterbank", "Muster Bank")
+    z = bu.zusammenfuehren(bestand, neu, beispiel.STAND)
+    assert z["neu"] == 0 and z["entfernt"] == 0
+    assert len(bu.aktiv(bestand)) == len(daten) and anp_uid in bestand
+    assert bestand[anp_uid]["konto"].startswith("Muster Bank")
+
+
+def test_bargeldkonten_und_gebuehren():
+    """Mit Bargeld-Konto ist die Abhebung ein Übertrag; das Automatenentgelt zählt als Gebühr."""
+    from custom_components.pebs_kontoauszuege import auswertung
+
+    daten = beispiel.haushalt()
+    daten.append({**daten[0], "id": "B1", "datum": "2026-11-20", "betrag": -301.0, "gegenpartei": "Bargeld Abhebung",
+                  "zweck": "GA Musterstadt Auszahlung 300,00 EUR Entgelt 1,00 EUR", "umsatzart": "Barentnahme",
+                  "haupt": "Sparen", "unter": "Sparen", "kontostand": None, "konto": beispiel.GIRO})
+    daten.append({**daten[0], "id": "B2", "datum": "2026-11-20", "betrag": 300.0, "gegenpartei": "",
+                  "zweck": "Abhebung", "umsatzart": "Sonstige", "haupt": "", "unter": "", "kontostand": None,
+                  "konto": "Bargeld Erika"})
+    daten.append({**daten[0], "id": "B3", "datum": "2026-11-21", "betrag": -45.0, "gegenpartei": "Wochenmarkt",
+                  "zweck": "", "umsatzart": "Sonstige", "haupt": "Lebensmittel", "unter": "Markt", "kontostand": None,
+                  "konto": "Bargeld Erika"})
+    bestand: dict = {}
+    bu.zusammenfuehren(bestand, daten, beispiel.STAND)
+    erg = gesamt.berechnen(bestand, KONTEXT)
+    nov = next(m for m in erg["monate"] if m["monat"] == "2026-11")
+    nov_ohne = next(m for m in ergebnis_ohne_bargeld()["monate"] if m["monat"] == "2026-11")
+    assert round(nov["ausgaben"] - nov_ohne["ausgaben"], 2) == 45.0  # nur der Einkauf, nicht die Abhebung
+    assert nov["sparen"] == nov_ohne["sparen"]
+    assert round(nov["gebuehren"] - nov_ohne["gebuehren"], 2) == 1.0 and nov["bargeld"] >= 301.0
+    assert any(k["typ"] == "Bargeld" for k in erg["konten"])
+    assert auswertung.LIQUIDE and "Bargeld" not in auswertung.LIQUIDE
+
+
+def ergebnis_ohne_bargeld():
+    bestand: dict = {}
+    bu.zusammenfuehren(bestand, beispiel.haushalt(), beispiel.STAND)
+    return gesamt.berechnen(bestand, KONTEXT)
+
+
+def test_zufaellige_gleiche_kaeufe_sind_kein_vertrag():
+    daten = beispiel.haushalt()
+    for i, d in enumerate(["2024-03-10", "2025-03-11", "2026-03-09"]):
+        daten.append({**daten[0], "id": f"Z{i}", "datum": d, "betrag": -19.99, "gegenpartei": "Modehaus Muster",
+                      "zweck": "Kartenzahlung", "umsatzart": "Kartenzahlung", "haupt": "Shopping",
+                      "unter": "Kleidung", "kontostand": None, "mandat": "", "glaeubiger": ""})
+    bestand: dict = {}
+    bu.zusammenfuehren(bestand, daten, beispiel.STAND)
+    erg = gesamt.berechnen(bestand, KONTEXT)
+    assert not any(v["name"].startswith("Modehaus") for v in erg["vertraege"])

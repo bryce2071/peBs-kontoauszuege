@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime as dt
 import math
+import re
 from typing import Any
 
 from .hilfen import kurz_id, monat, monate_zwischen, r2, text_norm
@@ -29,15 +30,27 @@ def uid_fuer(b: dict[str, Any]) -> str:
                           (b.get("zweck") or "")[:120], laenge=16)
 
 
+def inhalt(b: dict[str, Any]) -> str:
+    """Inhalt einer Buchung ohne Kennung – erkennt dieselbe Buchung, wenn Finanzguru die Buchungs-ID ändert."""
+    zweck = re.sub(r"[^a-z]", "", text_norm(b.get("zweck")))[:60]
+    return kurz_id(konto_schluessel(b), b["datum"], f"{b['betrag']:.2f}", text_norm(b.get("gegenpartei"))[:40], zweck,
+                   laenge=16)
+
+
 def zusammenfuehren(bestand: dict[str, dict[str, Any]], neu: list[dict[str, Any]], stand: str) -> dict[str, Any]:
     """Neue Buchungen in den Bestand übernehmen; gibt Zahlen zum Import zurück.
 
-    Buchungen, die im Zeitraum des neuen Exports (je Konto) fehlen, werden als entfernt markiert – etwa wenn
-    Finanzguru eine vorgemerkte Buchung ersetzt hat. Sie bleiben gespeichert, zählen aber nicht mehr mit.
+    Erkannt wird eine Buchung an der Buchungs-ID, sonst am Inhalt (Konto, Tag, Betrag, Texte) – so bleiben eigene
+    Angaben erhalten, auch wenn Finanzguru Kennungen neu vergibt. Buchungen, die im Zeitraum des neuen Exports
+    (je Konto) fehlen, werden als entfernt markiert – etwa wenn Finanzguru eine vorgemerkte Buchung ersetzt hat. Sie
+    bleiben gespeichert, zählen aber nicht mehr mit.
     """
     gesehen: dict[str, int] = {}
     neue_uids: set[str] = set()
     bereiche: dict[str, list[str]] = {}
+    nach_inhalt: dict[str, list[str]] = {}
+    for u, alt in sorted(bestand.items(), key=lambda x: bool(x[1].get("entfernt"))):
+        nach_inhalt.setdefault(inhalt(alt), []).append(u)
     zahlen = {"neu": 0, "geaendert": 0, "entfernt": 0, "wieder": 0, "gesamt": len(neu)}
     for roh in neu:
         b = {f: roh.get(f) for f in FELDER}
@@ -45,6 +58,10 @@ def zusammenfuehren(bestand: dict[str, dict[str, Any]], neu: list[dict[str, Any]
         n = gesehen.get(basis, 0) + 1
         gesehen[basis] = n
         uid = basis if n == 1 else f"{basis}#{n}"
+        if uid not in bestand or uid in neue_uids:
+            frei = [u for u in nach_inhalt.get(inhalt(b), []) if u not in neue_uids]
+            if frei:
+                uid = frei[0]
         neue_uids.add(uid)
         ks = konto_schluessel(b)
         von_bis = bereiche.setdefault(ks, [b["datum"], b["datum"]])
@@ -58,8 +75,8 @@ def zusammenfuehren(bestand: dict[str, dict[str, Any]], neu: list[dict[str, Any]
         if alt.get("entfernt"):
             alt.pop("entfernt", None)
             zahlen["wieder"] += 1
-        if any(alt.get(f) != b.get(f) for f in VERAENDERLICH):
-            for f in VERAENDERLICH:
+        if any(alt.get(f) != b.get(f) for f in (*VERAENDERLICH, "konto", "id")):
+            for f in (*VERAENDERLICH, "konto", "id", "konto_kennung"):
                 alt[f] = b.get(f)
             zahlen["geaendert"] += 1
     for uid, b in bestand.items():

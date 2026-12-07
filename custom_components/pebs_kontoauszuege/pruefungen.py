@@ -15,6 +15,10 @@ from .auswertung import LIQUIDE, fluss
 from .hilfen import datum_de as d
 from .hilfen import eur, kurz_id, monat, monat_plus, monatsname, plus_tage, prozent, r2, tage, text_norm
 
+# Abgaben, Gebühren und Beiträge: keine Angebote zum Vergleichen, kein Sonderkündigungsrecht
+ABGABE = re.compile(r"steuer|abgabe|gemeinde|stadt|landratsamt|finanzamt|bundeskasse|rundfunk|abfall|muell|wasser|"
+                    r"abwasser|kita|kindergarten|schule|verein|spende|krankenkasse|sozialversicherung|elternbeitrag|"
+                    r"gebuehr|kirche|gewerkschaft|kammer", re.I)
 # Vertragsarten, die ein Haushalt meist nur einmal braucht (Art aus Kategorie und Name)
 EINMAL_JE_HAUSHALT: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("Privathaftpflicht", re.compile(r"haftpflicht(?!.*(kfz|auto|hund|pferd|tier|bauherr|gewaesser))")),
@@ -57,9 +61,12 @@ def doppelte(buchungen: list[dict[str, Any]], stand: str) -> list[dict[str, Any]
     von = plus_tage(stand, -400)
     gruppen: dict[tuple[Any, ...], list[dict[str, Any]]] = {}
     for b in buchungen:
-        if b["datum"] < von or b["betrag"] > -5 or b.get("split") in ("Teilbuchung", "Restbetrag"):
+        if b["datum"] < von or b["betrag"] > -10 or b.get("split") in ("Teilbuchung", "Restbetrag"):
             continue
-        if b.get("_bargeld") or b.get("_umbuchung"):
+        if b.get("_bargeld") or b.get("_umbuchung") or b.get("_gebuehr"):
+            continue
+        # nur Lastschriften: doppelte Kartenzahlungen sind fast immer zwei Einkäufe
+        if not b.get("mandat") and "lastschrift" not in text_norm(b.get("umsatzart")):
             continue
         zweck = re.sub(r"\d", "", text_norm(b.get("zweck")))[:60]
         gruppen.setdefault((b["konto"], round(b["betrag"], 2), b.get("_haendler"), zweck, b.get("mandat") or ""),
@@ -109,8 +116,9 @@ def vertragshinweise(vertraege: list[dict[str, Any]], stand: str) -> list[dict[s
     for v in aktive:
         if v["status"] == "überfällig" and v["sicherheit"] != "niedrig":
             einnahme = v["richtung"] == "einnahme"
-            versicherung = "versicher" in text_norm(f"{v['kategorie']} {v['unterkategorie']}")
-            schwere = "hoch" if einnahme or versicherung else "mittel"
+            versicherung = "versicher" in text_norm(f"{v['kategorie']} {v['unterkategorie']} {v['name']}")
+            wichtig = (einnahme and v["betrag"] >= 100 and v["sicherheit"] == "hoch") or versicherung
+            schwere = "hoch" if wichtig else "mittel" if v["betrag"] >= 20 else "info"
             erwartet = v.get("naechste")
             if einnahme:
                 text = (f"{v['name']} kam zuletzt am {d(v['letzte'])} ({eur(v['betrag'])}, {v['zyklus']}). Die nächste "
@@ -126,8 +134,18 @@ def vertragshinweise(vertraege: list[dict[str, Any]], stand: str) -> list[dict[s
         for p in v.get("preisaenderungen") or []:
             if v["variabel"] or tage(p["datum"], stand) > 365 or p["neu"] <= p["alt"] or v["status"] == "beendet":
                 continue
+            if v["sicherheit"] == "niedrig" or v.get("sparen") or (p.get("jahr_mehr") or 0) < 2:
+                continue
             mehr = p.get("jahr_mehr") or 0
             schwere = "mittel" if (p.get("prozent") or 0) >= 10 or mehr >= 30 else "info"
+            if v["richtung"] == "ausgabe" and ABGABE.search(text_norm(f"{v['kategorie']} {v['unterkategorie']} "
+                                                                       f"{v['name']}")):
+                aus.append(_h("hoeher", (v["id"], p["datum"]), "info", "Verträge",
+                              f"Höher: {v['name']} +{str(p.get('prozent')).replace('.', ',')} %",
+                              f"Seit {d(p['datum'])} {eur(p['neu'])} statt {eur(p['alt'])} je Zahlung ({v['zyklus']}) "
+                              f"– {eur(mehr)} mehr im Jahr. Bescheid prüfen, falls die Erhöhung nicht angekündigt "
+                              "war.", datum=p["datum"], betrag=mehr, vertrag=v["id"]))
+                continue
             if v["richtung"] == "einnahme":
                 aus.append(_h("erhoehung_ein", (v["id"], p["datum"]), "info", "Verträge",
                               f"Mehr Geld: {v['name']}",
@@ -143,14 +161,14 @@ def vertragshinweise(vertraege: list[dict[str, Any]], stand: str) -> list[dict[s
                           "Sonderkündigungsrecht.", datum=p["datum"], betrag=mehr, vertrag=v["id"],
                           q="sonderkuendigung"))
         if v["status"] != "beendet" and tage(v["erste"], stand) <= 90 and v["richtung"] == "ausgabe" \
-                and not v["sparen"]:
+                and not v["sparen"] and v["sicherheit"] != "niedrig":
             aus.append(_h("neu", v["id"], "info", "Verträge", f"Neu erkannt: {v['name']}",
                           f"Seit {d(v['erste'])} {eur(v['betrag'])} {v['zyklus']} ({eur(v['jahresbetrag'])} im Jahr). "
                           "Bewusst abgeschlossen? Probe-Abos laufen oft unbemerkt weiter.", datum=v["erste"],
                           betrag=v["jahresbetrag"], vertrag=v["id"]))
         # Zahlung seit Kurzem nicht mehr da – gekündigt oder ein Problem?
         if v["status"] == "beendet" and not v.get("gekuendigt") and v["sicherheit"] != "niedrig" \
-                and tage(v["letzte"], stand) <= max(120, v["zyklus_tage"] * 3):
+                and v["zyklus_tage"] <= 92 and tage(v["letzte"], stand) <= 120:
             einnahme = v["richtung"] == "einnahme"
             versicherung = "versicher" in text_norm(f"{v['kategorie']} {v['unterkategorie']} {v['name']}")
             aus.append(_h("weg", (v["id"], v["letzte"]), "mittel" if einnahme or versicherung else "info", "Verträge",
@@ -181,6 +199,7 @@ def vertragshinweise(vertraege: list[dict[str, Any]], stand: str) -> list[dict[s
                           vertraege=[v["id"] for v in liste]))
     # Kleine Abos
     klein = [v for v in aktive if v["status"] != "beendet" and v["richtung"] == "ausgabe" and v["monatsbetrag"] < 25
+             and v["sicherheit"] != "niedrig"
              and ABO_KATEGORIEN.search(text_norm(f"{v['kategorie']} {v['unterkategorie']}"))]
     if len(klein) >= 3:
         summe = sum(v["jahresbetrag"] for v in klein)
@@ -197,14 +216,15 @@ def gebuehren(buchungen: list[dict[str, Any]], stand: str) -> list[dict[str, Any
     dispo = 0.0
     ausland = 0.0
     for b in buchungen:
-        if b["datum"] < von or not b.get("_gebuehr") or b.get("split") in ("Teilbuchung", "Restbetrag"):
+        betrag = b.get("_gebuehr_betrag") or 0.0
+        if b["datum"] < von or not betrag or b.get("split") in ("Teilbuchung", "Restbetrag"):
             continue
-        je[b["konto"]] = je.get(b["konto"], 0.0) - b["betrag"]
+        je[b["konto"]] = je.get(b["konto"], 0.0) + betrag
         t = text_norm(f"{b.get('gegenpartei')} {b.get('zweck')}")
         if re.search(r"sollzins|dispo|ueberziehung", t):
-            dispo -= b["betrag"]
+            dispo += betrag
         if re.search(r"auslandseinsatz|fremdwaehrung", t):
-            ausland -= b["betrag"]
+            ausland += betrag
     summe = sum(je.values())
     if summe < 10:
         return []

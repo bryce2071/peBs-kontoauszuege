@@ -2,20 +2,25 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from . import auswertung, pruefungen, vertraege, wissen
 from .buchungen import aktiv, auszuege_liste, echt, fuer_analyse, salden
 from .hilfen import plus_tage, r2, tage
+from .hilfen import name_norm
 from .kategorien import (
     anzeigename,
     einordnen,
+    gebuehr_betrag,
     haendler,
     ist_bargeld,
     ist_gebuehr,
     ist_ruecklastschrift,
     ist_sparen,
     ist_umbuchung,
+    konto_name_rein,
+    konto_typ,
     steuer_art,
 )
 
@@ -25,16 +30,27 @@ def vorbereiten(liste: list[dict[str, Any]], anpassungen: dict[str, Any]) -> lis
     regeln = anpassungen.get("regeln") or []
     eigene_buchungen = anpassungen.get("buchungen") or {}
     eigene_konten = {b.get("konto_kennung") for b in liste if b.get("konto_kennung")}
+    kontonamen = {b["konto"] for b in liste}
+    eigene_namen = {n for n in (name_norm(konto_name_rein(k), 6) for k in kontonamen) if len(n) >= 6}
+    # Werden Bargeld-Konten in Finanzguru geführt, ist eine Abhebung nur ein Übertrag in die Geldbörse
+    bargeld_konten = {k for k in kontonamen if konto_typ(k) == "Bargeld"}
     aus = []
     for roh in liste:
         b = dict(roh)
         anp = eigene_buchungen.get(b["uid"]) or {}
         kat = einordnen(b, regeln, anp)
         b["_haupt"], b["_unter"], b["_kat_quelle"] = kat["haupt"], kat["unter"], kat["quelle"]
-        b["_umbuchung"] = bool(anp.get("umbuchung")) if "umbuchung" in anp else ist_umbuchung(b, eigene_konten)
-        b["_sparen"] = ist_sparen(kat, b)
         b["_bargeld"] = ist_bargeld(b)
+        if "umbuchung" in anp:
+            b["_umbuchung"] = bool(anp.get("umbuchung"))
+        else:
+            b["_umbuchung"] = ist_umbuchung(b, eigene_konten, eigene_namen) or bool(bargeld_konten) and (
+                (b["_bargeld"] and b["konto"] not in bargeld_konten)
+                or (b["konto"] in bargeld_konten and b["betrag"] > 0 and kat["quelle"] != "eigen"
+                    and not re.search(r"einnahm|einkommen|gehalt|lohn", kat["haupt"].lower())))
+        b["_sparen"] = ist_sparen(kat, b)
         b["_gebuehr"] = ist_gebuehr(b) or kat["haupt"] == "Bankgebühren"
+        b["_gebuehr_betrag"] = gebuehr_betrag(b) if b["_gebuehr"] or b["_bargeld"] else 0.0
         b["_ruecklastschrift"] = ist_ruecklastschrift(b)
         b["_steuer"] = steuer_art(b) if b["betrag"] < 0 else None
         b["_name"] = anzeigename(b)

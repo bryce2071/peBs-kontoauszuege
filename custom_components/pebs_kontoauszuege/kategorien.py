@@ -98,13 +98,23 @@ _REGELN = tuple((re.compile(m), h, u, r) for m, h, u, r in REGELN)
 UMBUCHUNG = re.compile(r"umbuchung|uebertrag|kontouebertrag|eigene[sn]? konto|eigenueberweisung|"
                        r"kreditkartenabrechnung|abrechnung kreditkarte|ausgleich kreditkarte", re.I)
 BARGELD = re.compile(r"geldautomat|bargeldauszahlung|bargeld|auszahlung atm|\batm\b|cash", re.I)
-GEBUEHR = re.compile(r"entgelt|kontofuehrung|kontofuhrung|gebuehr|sollzins|dispozins|ueberziehungszins|"
-                     r"auslandseinsatz|kartenpreis|jahrespreis karte|abschluss.*zins|rechnungsabschluss|preis fuer",
-                     re.I)
+# Bankentgelte: nur mit Bank als Gegenpartei (oder ohne) und typischem Text – „Entgelt“ steht auch auf Rechnungen
+GEBUEHR = re.compile(r"kontofuehrung|kontofuhrung|kontogebuehr|sollzins|dispozins|ueberziehungszins|auslandseinsatz|"
+                     r"kartenpreis|jahrespreis|jahresgebuehr|rechnungsabschluss|abschluss.*zins|entgelt fuer|"
+                     r"entgelt kontof|preis fuer (?:buchung|konto|karte)|buchungspreis|postenentgelt|kartengebuehr|"
+                     r"fremdwaehrung", re.I)
+BANK = re.compile(r"bank|sparkasse|spk|volksbank|voba|vrb|raiffeisen|sparda|easybank|barclays|\bdkb\b|\bing\b|"
+                  r"comdirect|postbank|commerzbank|targo|santander|consors|\bn26\b|revolut|\blbb\b|hypovereins|"
+                  r"unicredit|bw-bank|bw bank|psd|\bgls\b", re.I)
+GEBUEHR_KAT = re.compile(r"bankgeb|kontof|kontogeb|bankentgelt|zinsen und geb|geb(?:ue|ü)hren", re.I)
+ENTGELT_TEIL = re.compile(r"entgelt\s+([\d.]+,\d{2})\s*eur", re.I)
 RUECKLASTSCHRIFT = re.compile(r"ruecklastschrift|rueckbelastung|rueckgabe|lastschriftrueckgabe|retoure lastschrift|"
                               r"widerspruch|storno lastschrift|ruecklast|nicht eingeloest|mangels deckung", re.I)
 PAYPAL = re.compile(r"paypal", re.I)
 PAYPAL_HAENDLER = re.compile(r"(?:ihr einkauf bei|einkauf bei|zahlung an)\s+([^,/]+)", re.I)
+PAYPAL_PRAEFIX = re.compile(r"^paypal\s*[-:*]?\s+(?!\(?europe)(.{3,})$", re.I)
+GENERISCH = re.compile(r"^(?:gutschrift|abbuchung|lastschrift|ueberweisung|überweisung|zahlung|einzahlung|"
+                       r"auszahlung|dauerauftrag|buchung|sonstige)\b", re.I)
 
 # Steuerlich interessant (Stichwörter; das Finanzamt entscheidet im Einzelfall)
 STEUER: tuple[tuple[str, re.Pattern[str]], ...] = (
@@ -129,26 +139,38 @@ def suchtext(b: dict[str, Any]) -> str:
     return text_norm(f"{b.get('gegenpartei') or ''} {b.get('zweck') or ''}")
 
 
+def _paypal_haendler(b: dict[str, Any]) -> str | None:
+    """Händler hinter einer PayPal-Zahlung: „PayPal Shopname“ (Finanzguru) oder „Ihr Einkauf bei …“ im Zweck."""
+    gp = (b.get("gegenpartei") or "").strip()
+    if not PAYPAL.search(gp):
+        return None
+    m = PAYPAL_PRAEFIX.match(gp)
+    if m and not PAYPAL.search(m.group(1)):
+        return m.group(1).strip()
+    m = PAYPAL_HAENDLER.search(b.get("zweck") or "")
+    if m and not PAYPAL.search(m.group(1)) and name_norm(m.group(1)):
+        return m.group(1).strip()
+    return None
+
+
 def haendler(b: dict[str, Any]) -> str:
-    """Gegenpartei für Vergleiche; bei PayPal der Händler aus dem Verwendungszweck."""
+    """Gegenpartei für Vergleiche; bei PayPal der Händler."""
+    pp = _paypal_haendler(b)
+    if pp:
+        return name_norm(pp)
     gp = b.get("gegenpartei") or ""
-    if PAYPAL.search(gp):
-        m = PAYPAL_HAENDLER.search(b.get("zweck") or "")
-        if m and name_norm(m.group(1)):
-            return name_norm(m.group(1))
     n = name_norm(gp)
-    if n and len(n) >= 3:
+    if n and len(n) >= 3 and not GENERISCH.match(n):
         return n
-    return zweck_norm(b.get("zweck"), 3)
+    return zweck_norm(b.get("zweck"), 3) or n
 
 
 def anzeigename(b: dict[str, Any]) -> str:
-    gp = (b.get("gegenpartei") or "").strip()
-    if PAYPAL.search(gp):
-        m = PAYPAL_HAENDLER.search(b.get("zweck") or "")
-        if m:
-            return f"{m.group(1).strip()[:50]} (PayPal)"
-    if gp:
+    gp = re.sub(r"\s+[A-Z]{2}…\d{4}$", "", (b.get("gegenpartei") or "").strip())
+    pp = _paypal_haendler(b)
+    if pp:
+        return f"{pp[:50]} (PayPal)"
+    if gp and not GENERISCH.match(gp):
         return gp[:60]
     z = re.sub(r"\S*\d\S*", " ", str(b.get("zweck") or ""))
     z = re.sub(r"\s+", " ", z).strip(" ,.;:-/")
@@ -157,26 +179,62 @@ def anzeigename(b: dict[str, Any]) -> str:
 
 def ist_bargeld(b: dict[str, Any]) -> bool:
     art = text_norm(b.get("umsatzart"))
-    return "bar" in art or bool(BARGELD.search(suchtext(b)) and b["betrag"] < 0 and "karte" not in art)
+    return "barentnahme" in art or "bargeld" in art or "auszahlung" in art or bool(
+        BARGELD.search(suchtext(b)) and b["betrag"] < 0 and "karte" not in art)
 
 
 def ist_gebuehr(b: dict[str, Any]) -> bool:
-    if b["betrag"] >= 0:
+    """Bankentgelt: Abbuchung der eigenen Bank (oder ohne Gegenpartei) mit typischem Text oder Kategorie."""
+    if b["betrag"] >= 0 or ist_bargeld(b):
         return False
-    t = suchtext(b)
-    return bool(GEBUEHR.search(t)) and not re.search(r"versicherung|rundfunk|kita|schule|verein|elternbeitrag", t)
+    gp = text_norm(b.get("gegenpartei"))
+    if gp and not BANK.search(gp):
+        return False
+    kat = text_norm(f"{b.get('haupt')} {b.get('unter')}")
+    if GEBUEHR_KAT.search(kat) and "versicher" not in kat:
+        return True
+    art = text_norm(b.get("umsatzart"))
+    return bool(GEBUEHR.search(suchtext(b))) or "entgelt" in art or "abschluss" in art
+
+
+def gebuehr_betrag(b: dict[str, Any]) -> float:
+    """Gebührenanteil einer Buchung: ganze Abbuchung bei Bankentgelt, sonst „Entgelt x,xx EUR“ im Text (Automat)."""
+    if b["betrag"] >= 0:
+        return 0.0
+    if ist_gebuehr(b):
+        return round(-b["betrag"], 2)
+    m = ENTGELT_TEIL.search(b.get("zweck") or "")
+    if m:
+        try:
+            wert = float(m.group(1).replace(".", "").replace(",", "."))
+        except ValueError:
+            return 0.0
+        return wert if 0 < wert < -b["betrag"] else 0.0
+    return 0.0
 
 
 def ist_ruecklastschrift(b: dict[str, Any]) -> bool:
     return bool(RUECKLASTSCHRIFT.search(suchtext(b) + " " + text_norm(b.get("umsatzart"))))
 
 
-def ist_umbuchung(b: dict[str, Any], eigene: set[str]) -> bool:
+def ist_umbuchung(b: dict[str, Any], eigene: set[str], eigene_namen: set[str] | None = None) -> bool:
+    """Zwischen eigenen Konten: Finanzguru-Markierung, gleiche IBAN-Kennung, eigener Kontoname als Gegenpartei."""
     if b.get("umbuchung"):
         return True
     if b.get("gegen_kennung") and b["gegen_kennung"] in eigene:
         return True
+    if eigene_namen:
+        gp = name_norm(konto_name_rein(b.get("gegenpartei")), 6)
+        if gp and len(gp) >= 6 and gp in eigene_namen:
+            return True
     return bool(UMBUCHUNG.search(suchtext(b)))
+
+
+def konto_name_rein(s: Any) -> str:
+    """Gegenpartei ohne Kontonummer und verdeckte IBAN („Giro Peter DE…1234“ → „Giro Peter“)."""
+    t = re.sub(r"\b[A-Z]{2}…\d{4}\b", " ", str(s or ""))
+    t = re.sub(r"\d[\d ]{3,}\d", " ", t)
+    return re.sub(r"\s+", " ", t).strip()
 
 
 def steuer_art(b: dict[str, Any]) -> str | None:
@@ -234,9 +292,15 @@ def konto_typ(name: str) -> str:
     n = text_norm(name)
     if re.search(r"paypal", n):
         return "PayPal"
-    if re.search(r"kredit ?karte|visa|mastercard|amex|american express", n):
+    if re.search(r"bargeld|\bcash\b|geldboerse|portemonnaie|portmonee|haushaltskasse|kasse\b", n):
+        return "Bargeld"
+    if re.search(r"wallet|\bbtc\b|bitcoin|\beth\b|ethereum|\beurc\b|\busdc\b|krypto|crypto|coinbase", n):
+        return "Krypto"
+    if re.search(r"kredit ?karte|visa|mastercard|amex|american express|\bkk\b|\bcc\b", n):
         return "Kreditkarte"
-    if re.search(r"tagesgeld|sparkonto|spar|festgeld|geldmarkt|extra konto|extrakonto", n):
+    if re.search(r"geschaeftsanteil|genossenschaftsanteil|anteile", n):
+        return "Anteile"
+    if re.search(r"tagesgeld|sparkonto|\bspar\b|sparbuch|festgeld|termineinlage|termingeld|geldmarkt|extra ?konto", n):
         return "Tagesgeld"
     if re.search(r"depot|wertpapier|broker", n):
         return "Depot"

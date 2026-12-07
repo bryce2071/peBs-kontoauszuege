@@ -89,7 +89,8 @@ _UMLAUTE = (("ä", "ae"), ("ö", "oe"), ("ü", "ue"), ("ß", "ss"), ("é", "e"),
 _RECHTSFORM = re.compile(
     r"\b(?:gmbh|mbh|ag|se|kg|kgaa|co|ohg|gbr|ug|ev|e\s?v|eg|vvag|ltd|limited|inc|llc|sarl|sa|s\s?a|bv|nv|n\s?v|plc|"
     r"holding|deutschland|germany|europe|european|europa|international|payments?|services?|online|zweigniederlassung|"
-    r"niederlassung|filiale|und|the|of|www|de|com|net|org|eu|einzelhandel|vertrieb|gesellschaft)\b")
+    r"niederlassung|filiale|und|the|of|www|de|com|net|org|eu|einzelhandel|vertrieb|gesellschaft|ireland|irland|"
+    r"luxembourg|luxemburg|netherlands|nederland|uk|emea|sarl|sca|cie|et)\b")
 
 
 def text_norm(s: Any) -> str:
@@ -115,7 +116,8 @@ def zweck_norm(s: Any, woerter: int = 4) -> str:
     t = text_norm(s)
     t = re.sub(r"\b(?:datum|uhr|ref|eref|mref|cred|kref|svwz|abwa|iban|bic|end-to-end|mandat|kartenzahlung|"
                r"girocard|visa|mastercard|debit|lastschrift|folgelastschrift|erstlastschrift|ueberweisung|"
-               r"sepa|basislastschrift|einzug|beleg|transaktion|terminal|karte|nr|kd|kunde|kundennr|rechnung|rg)\b",
+               r"sepa|basislastschrift|einzug|beleg|transaktion|terminal|karte|nr|kd|kunde|kundennr|rechnung|rg|"
+               r"gutschrift|abbuchung|zahlung|einkauf|ihr|bei|pp|auszahlung|filiale|um|eur|vom|fuer|an)\b",
                " ", t)
     t = re.sub(r"[^a-z ]+", " ", t)
     t = re.sub(r"\b[a-z]\b", " ", t)

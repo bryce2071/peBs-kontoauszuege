@@ -6,11 +6,11 @@ from typing import Any
 
 DOMAIN = "pebs_kontoauszuege"
 NAME = "peBs Kontoauszüge"
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 REPO = "https://github.com/bryce2071/peBs-kontoauszuege"
 
 # Ändert sich das Lesen des Exports so, dass alte Ergebnisse falsch wären: erhöhen → alle Exporte neu lesen
-LESER_VERSION = 1
+LESER_VERSION = 2
 SPEICHER_VERSION = 1
 
 STATIC_URL = f"/{DOMAIN}_dateien"
