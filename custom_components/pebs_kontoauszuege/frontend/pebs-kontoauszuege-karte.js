@@ -11,7 +11,7 @@
  */
 (() => {
   const TAG = "pebs-kontoauszuege-karte";
-  const VERSION = "1.1.0";
+  const VERSION = "1.2.0";
   if (customElements.get(TAG)) return;
   const DOMAIN = "pebs_kontoauszuege";
 
@@ -451,6 +451,15 @@
     .lade { padding:24px; text-align:center; color:var(--secondary-text-color); }
     .fehler { padding:16px; color:${ROT}; }
     a { color:var(--primary-color); }
+    details.pebs-hilfe { border:1px dashed var(--divider-color); border-radius:10px; padding:6px 10px; margin:6px 0 8px; }
+    details.pebs-hilfe > summary { cursor:pointer; list-style:none; display:flex; gap:6px; align-items:center; color:var(--primary-color); font-size:.86rem; font-weight:500; }
+    details.pebs-hilfe > summary::-webkit-details-marker { display:none; }
+    details.pebs-hilfe > summary ha-icon { --mdc-icon-size:18px; flex:none; }
+    details.pebs-hilfe .pebs-hilfe-pfeil { margin-left:auto; transition:transform .2s; }
+    details.pebs-hilfe[open] .pebs-hilfe-pfeil { transform:rotate(180deg); }
+    .pebs-hilfe-text { font-size:.84rem; line-height:1.45; padding-top:6px; color:var(--primary-text-color); }
+    .pebs-hilfe-text ul { margin:0; padding-left:18px; display:flex; flex-direction:column; gap:5px; }
+    .pebs-hilfe-text p { margin:6px 0 0; } .pebs-hilfe-text b { font-weight:600; }
   `;
 
   const PRO_SEITE_AUSWAHL = [10, 25, 50, 100, 200, 500];
@@ -909,14 +918,92 @@
       root.innerHTML = `<style>${STIL}</style><ha-card>
         <div class="kopf"><ha-icon icon="mdi:bank-outline"></ha-icon><div class="t">${esc(this._c.titel)}</div>
           <div class="stand">Stand ${datum(kz.stand)}<br>${kz.buchungen ? `${zahlF(kz.buchungen)} Buchungen · ${kz.konten} Konten` : ""}</div></div>
+        ${this._hilfeAllgemein()}
         <div class="tabs">${tabs}</div>
         <div class="meldung box" style="display:${this._hinweisText ? "block" : "none"}">${esc(this._hinweisText || "")}</div>
-        <div class="inhalt">${inhalt}</div>
+        <div class="inhalt">${this._hilfeTab(this._tab)}${inhalt}</div>
         <div class="tip"></div>
       </ha-card>`;
       const neu = root.querySelector(".inhalt");
       if (neu) neu.scrollTop = scroll;
       requestAnimationFrame(() => this._zeichnen());
+    }
+
+    // ------------------------------------------------------------------ Erklärungen
+
+    /* Zugeklappte Erklärung; ob offen oder zu, bleibt beim Neuzeichnen erhalten. Leere Punkte (false, "") fallen weg. */
+    _hilfe(key, titel, punkte, nachsatz = "") {
+      if (!this._hilfeOffen) {
+        this._hilfeOffen = new Set();
+        const wurzel = this.shadowRoot || this;
+        // Der Klick merkt den neuen Zustand sofort (falls gleich neu gezeichnet wird), „toggle“ gleicht danach ab.
+        wurzel.addEventListener("click", (ev) => {
+          const el = ev.target.closest?.("summary")?.parentElement;
+          if (el?.dataset?.hilfe) { if (el.open) this._hilfeOffen.delete(el.dataset.hilfe); else this._hilfeOffen.add(el.dataset.hilfe); }
+        }, true);
+        wurzel.addEventListener("toggle", (ev) => {
+          const el = ev.target;
+          if (el?.dataset?.hilfe) { if (el.open) this._hilfeOffen.add(el.dataset.hilfe); else this._hilfeOffen.delete(el.dataset.hilfe); }
+        }, true);
+      }
+      return `<details class="pebs-hilfe" data-hilfe="${key}"${this._hilfeOffen.has(key) ? " open" : ""}><summary><ha-icon icon="mdi:help-circle-outline"></ha-icon><span>${titel}</span><ha-icon class="pebs-hilfe-pfeil" icon="mdi:chevron-down"></ha-icon></summary><div class="pebs-hilfe-text"><ul>${punkte.filter(Boolean).map((p) => `<li>${p}</li>`).join("")}</ul>${nachsatz ? `<p>${nachsatz}</p>` : ""}</div></details>`;
+    }
+
+    _hilfeAllgemein() {
+      return this._hilfe("allgemein", "Wichtig zu wissen", [
+        "Die Buchungen kommen aus <b>Finanzguru-Exporten</b>: In der App unter Benutzer-Symbol → „Buchungen exportieren“ (Finanzguru PLUS) und die Excel-Datei unverändert in den Drive-Ordner legen – oder in der Karte des peBs Assistenten hochladen.",
+        "Der Ordner wird regelmäßig geprüft. Übernommen werden nur neue Buchungen, ohne Doppelte und über beliebig viele Exporte hinweg; ältere bleiben gespeichert, auch wenn ein späterer Export kürzer ist.",
+        "Verträge erkennt die Integration selbst an wiederkehrenden Buchungen (SEPA-Mandat oder Empfänger, regelmäßiger Abstand, ähnlicher Betrag) und ergänzt die, die Finanzguru kennt.",
+        "Die Buchungen bleiben nur in Home Assistant. IBANs werden nicht übernommen – nur eine Prüfsumme, um Konten wiederzuerkennen. Gelesen wird nur, Zugangsdaten speichert die Integration nicht.",
+        "Keine Steuer-, Rechts- oder Finanzberatung: Die Erkennung arbeitet mit Mustern und kann sich irren – maßgeblich sind Belege und Bescheide.",
+      ]);
+    }
+
+    _hilfeTab(tab) {
+      const titel = "So funktioniert's";
+      const texte = {
+        uebersicht: [
+          "Kacheln für Kontostand, Einnahmen und Ausgaben im Vormonat, Sparquote, Fixkosten, frei verfügbares Geld, nächste Abbuchung, wie lange die Rücklage reicht und offene Hinweise.",
+          "„Wichtig“ zeigt die dringendsten Hinweise; alle stehen unter „Prüfungen“.",
+          "Diagramme: Einnahmen und Ausgaben je Monat, Kontostände im Verlauf, Ausgaben diesen Monat und die Prognose des Girokontos für 90 Tage aus den erwarteten Buchungen.",
+        ],
+        buchungen: [
+          "Die Suche findet Händler, Verwendungszweck und Beträge; mit -wort schließt du etwas aus. Filter nach Konto, Kategorie, Einnahmen oder Ausgaben und Zeitraum, dazu die Sortierung; „Filter zurücksetzen“ hebt sie auf.",
+          "Eine Buchung antippen: Kategorie oder Notiz ändern. Mit „als Regel“ gilt die Kategorie künftig für alle Buchungen mit diesem Text.",
+          "Einträge pro Seite (10 bis 500) unten unter der Liste; „Als Standard speichern“ legt das für alle Geräte fest. „Als CSV herunterladen“ exportiert die gefilterte Liste.",
+        ],
+        auszug: [
+          "Der Monatsauszug eines Kontos mit laufendem Kontostand – wie ein Kontoauszug der Bank.",
+          "Konto und Monat wählst du oben; „Als CSV herunterladen“ speichert den Auszug.",
+        ],
+        vertraege: [
+          "Fixkosten je Monat und Jahr, feste Einnahmen, Sparraten und Abos; „Ausgeblieben“ zählt Verträge, deren Zahlung fehlt.",
+          "Jeder Vertrag hat Zyklus, Betrag, Jahressumme, nächste Buchung, Status (läuft, ausgeblieben, beendet) und Preisänderungen; schwankende Beträge zählen als „variabel“.",
+          "Antippen zum Umbenennen, Einordnen, Ignorieren oder als gekündigt markieren. Darunter die Zahlungen der nächsten Wochen.",
+        ],
+        kategorien: [
+          "Ausgaben nach Kategorie mit Unterkategorien, Verlauf und Vergleich zum Schnitt.",
+          "Eine Kategorie antippen öffnet die passenden Buchungen.",
+        ],
+        analysen: [
+          "Einnahmen, Ausgaben und Sparen je Jahr, Sparquote, Fixkosten gegen variable Ausgaben, Wochentage, Ausgaben je Tag im Kalender, Betragsstufen sowie Bargeld und Gebühren.",
+          "Antippen oder darüberfahren zeigt die Werte.",
+        ],
+        pruefungen: [
+          "Hinweise und Vorschläge: Lücken im Export (Kontostand passt nicht), doppelte Abbuchungen, Rücklastschriften, ausgebliebene Gehälter oder Beiträge, Preiserhöhungen, neue oder kleine Abos, doppelte Verträge, Gebühren und Dispo, knapper Kontostand, große Ausgaben.",
+          "Je Hinweis: „Erledigt“, „Später“ oder „Ignorieren“; „Wieder zeigen“ holt ihn zurück.",
+          "Dazu der Abgleich mit den Verträgen von Finanzguru, Erstattungen mit dem passenden Kauf und woher die Kategorien kommen – samt deinen eigenen Regeln.",
+        ],
+        steuer: [
+          "Je Jahr: Handwerkerleistungen, haushaltsnahe Dienstleistungen, Kinderbetreuung, Spenden (bis 300 € genügt der Kontoauszug), Krankheitskosten, Versicherungen und Bankentgelte – mit Quelle und Stand der Regeln.",
+          "Erkannt an Mustern in den Buchungen – für die Steuererklärung sind die Belege maßgeblich.",
+        ],
+        import: [
+          "Hier stehen Ordner, Dateien und der Stand der Prüfung. „Jetzt prüfen“ sieht sofort nach, „Alle Exporte neu einlesen“ liest alles noch einmal.",
+          "Nach jedem Import rechnen peBs Strom &amp; Wasser und peBs Versicherungen &amp; Verträge neu.",
+        ],
+      };
+      return texte[tab] ? this._hilfe(`tab:${tab}`, titel, texte[tab]) : "";
     }
 
     _breiteVon(sel) {
