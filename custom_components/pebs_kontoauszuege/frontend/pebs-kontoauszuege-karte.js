@@ -1,0 +1,1371 @@
+/*
+ * peBs Kontoauszüge – Karte für Home Assistant
+ *
+ * type: custom:pebs-kontoauszuege-karte
+ * titel: Kontoauszüge            # optional
+ * tab: uebersicht                # optional: Start-Tab (uebersicht, buchungen, auszug, vertraege, kategorien,
+ *                                #           analysen, pruefungen, steuer, import)
+ *
+ * Alle Daten kommen von der Integration „peBs Kontoauszüge“ (Dienste pebs_kontoauszuege.daten, .buchungen,
+ * .auszug). Quelle: peBs (MIT-Lizenz)
+ */
+(() => {
+  const TAG = "pebs-kontoauszuege-karte";
+  const VERSION = "1.0.0";
+  if (customElements.get(TAG)) return;
+  const DOMAIN = "pebs_kontoauszuege";
+
+  const GRUEN = "var(--success-color, #43a047)";
+  const ROT = "var(--error-color, #e53935)";
+  const BLAU = "#1e88e5";
+  const GRAU = "var(--secondary-text-color, #777)";
+  const FARBEN = ["#1e88e5", "#e53935", "#43a047", "#fb8c00", "#8e24aa", "#00acc1", "#fdd835", "#6d4c41", "#d81b60",
+    "#3949ab", "#7cb342", "#5e35b1", "#00897b", "#f4511e", "#757575"];
+  const TABS = [
+    ["uebersicht", "Übersicht", "mdi:view-dashboard-outline"],
+    ["buchungen", "Buchungen", "mdi:format-list-bulleted"],
+    ["auszug", "Auszug", "mdi:file-document-outline"],
+    ["vertraege", "Verträge", "mdi:file-sign"],
+    ["kategorien", "Kategorien", "mdi:chart-donut"],
+    ["analysen", "Analysen", "mdi:chart-box-outline"],
+    ["pruefungen", "Prüfungen", "mdi:shield-check-outline"],
+    ["steuer", "Steuer", "mdi:calculator-variant-outline"],
+    ["import", "Import & Hilfe", "mdi:file-import-outline"],
+  ];
+  const STEUER_NAMEN = {
+    handwerker: "Handwerkerleistungen", haushaltsnah: "Haushaltsnahe Dienstleistungen",
+    kinderbetreuung: "Kinderbetreuung", spende: "Spenden", krankheit: "Krankheitskosten",
+    kirchensteuer: "Kirchensteuer", versicherung: "Versicherungsbeiträge", kontofuehrung: "Bankentgelte",
+  };
+  const ZEITRAUM_NAMEN = { monat: "Laufender Monat", vormonat: "Vormonat", "12m": "12 Monate", jahr: "Dieses Jahr",
+    vorjahr: "Vorjahr" };
+
+  // ------------------------------------------------------------------ Hilfen
+  const ok = (v) => typeof v === "number" && Number.isFinite(v);
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  const nf = {};
+  const zahlF = (v, d = 0) => {
+    if (!ok(v)) return "–";
+    const k = String(d);
+    nf[k] = nf[k] || new Intl.NumberFormat("de-DE", { minimumFractionDigits: d, maximumFractionDigits: d });
+    return nf[k].format(v).replace("-", "−");
+  };
+  const eur = (v, d) => (ok(v) ? `${zahlF(v, d ?? (Math.abs(v) >= 1000 ? 0 : 2))} €` : "–");
+  const eurVz = (v, d) => (ok(v) ? `${v > 0 ? "+" : v < 0 ? "−" : "±"}${eur(Math.abs(v), d)}` : "–");
+  const eurK = (v) => (!ok(v) ? "–" : Math.abs(v) >= 10000 ? `${zahlF(v / 1000, 0)} T€` : Math.abs(v) >= 1000 ? `${zahlF(v / 1000, 1)} T€` : `${zahlF(v, 0)} €`);
+  const pct = (v, d = 0) => (ok(v) ? `${zahlF(v * 100, d)} %` : "–");
+  const datum = (iso) => (iso ? `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}` : "–");
+  const datumK = (iso) => (iso ? `${iso.slice(8, 10)}.${iso.slice(5, 7)}.` : "–");
+  const MONATE = ["Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"];
+  const MONATE_L = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
+  const monatK = (m) => (m ? `${MONATE[Number(m.slice(5, 7)) - 1]} ${m.slice(2, 4)}` : "–");
+  const monatL = (m) => (m ? `${MONATE_L[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}` : "–");
+  const zeit = (iso) => (iso ? `${datum(iso.slice(0, 10))} ${iso.slice(11, 16)}` : "–");
+  const farbeFuer = (() => {
+    const m = new Map();
+    return (name) => {
+      if (!m.has(name)) m.set(name, FARBEN[m.size % FARBEN.length]);
+      return m.get(name);
+    };
+  })();
+  const plusTage = (iso, n) => {
+    const d = new Date(`${iso}T12:00:00`);
+    d.setDate(d.getDate() + n);
+    return d.toISOString().slice(0, 10);
+  };
+  const vz = (v) => (ok(v) ? (v > 0 ? "plus" : v < 0 ? "minus" : "") : "");
+
+  // ------------------------------------------------------------------ Diagramme (SVG, Tooltips über data-tip)
+  function skala(min, max, n = 4) {
+    if (!ok(min) || !ok(max)) return { lo: 0, hi: 1, ticks: [0, 1] };
+    if (min === max) {
+      const d = Math.abs(min) * 0.1 || 1;
+      min -= d;
+      max += d;
+    }
+    const roh = (max - min) / n;
+    const mag = 10 ** Math.floor(Math.log10(roh));
+    const norm = roh / mag;
+    const step = (norm < 1.5 ? 1 : norm < 3 ? 2 : norm < 7 ? 5 : 10) * mag;
+    const lo = Math.floor(min / step) * step;
+    const hi = Math.ceil(max / step) * step;
+    const ticks = [];
+    for (let v = lo; v <= hi + step / 2; v += step) ticks.push(Number(v.toFixed(8)));
+    return { lo, hi, ticks };
+  }
+
+  /** Säulen: labels[], gruppen [{name, farbe, werte[]}], gestapelt, linie {name, farbe, werte[]} */
+  function saeulen(o) {
+    const B = Math.max(260, o.breite);
+    const H = o.hoehe || 200;
+    const n = o.labels.length;
+    if (!n) return `<div class="leer">Noch keine Daten</div>`;
+    const yFmt = o.yFmt || eurK;
+    let min = 0;
+    let max = 0;
+    for (let i = 0; i < n; i++) {
+      if (o.gestapelt) {
+        let pos = 0;
+        let neg = 0;
+        for (const g of o.gruppen) {
+          const v = g.werte[i] || 0;
+          if (v >= 0) pos += v;
+          else neg += v;
+        }
+        max = Math.max(max, pos);
+        min = Math.min(min, neg);
+      } else {
+        for (const g of o.gruppen) {
+          const v = g.werte[i];
+          if (ok(v)) {
+            max = Math.max(max, v);
+            min = Math.min(min, v);
+          }
+        }
+      }
+      if (o.linie && ok(o.linie.werte[i])) {
+        max = Math.max(max, o.linie.werte[i]);
+        min = Math.min(min, o.linie.werte[i]);
+      }
+    }
+    const sk = skala(min, max, H < 170 ? 3 : 4);
+    const L = Math.max(36, Math.max(...sk.ticks.map((t) => yFmt(t).length)) * 6.2 + 8);
+    const R = 6;
+    const T = 8;
+    const U = 20;
+    const Y = (v) => T + (1 - (v - sk.lo) / (sk.hi - sk.lo)) * (H - T - U);
+    const slot = (B - L - R) / n;
+    const anzahl = o.gestapelt ? 1 : o.gruppen.length;
+    const bw = Math.max(2, Math.min(34, (slot * 0.74) / anzahl));
+    let s = `<svg class="dia" width="${B}" height="${H}" viewBox="0 0 ${B} ${H}">`;
+    for (const t of sk.ticks) {
+      s += `<line x1="${L}" x2="${B - R}" y1="${Y(t).toFixed(1)}" y2="${Y(t).toFixed(1)}" class="gitter"/>`;
+      s += `<text x="${L - 5}" y="${(Y(t) + 3.5).toFixed(1)}" class="achse" text-anchor="end">${esc(yFmt(t))}</text>`;
+    }
+    s += `<line x1="${L}" x2="${B - R}" y1="${Y(0).toFixed(1)}" y2="${Y(0).toFixed(1)}" class="null"/>`;
+    const jedes = Math.max(1, Math.ceil(n / Math.max(1, Math.floor((B - L - R) / 44))));
+    for (let i = 0; i < n; i++) {
+      const x0 = L + slot * i + (slot - bw * anzahl) / 2;
+      let pos = 0;
+      let neg = 0;
+      const tipZeilen = [];
+      o.gruppen.forEach((g, gi) => {
+        const v = g.werte[i];
+        if (!ok(v) || v === 0) return;
+        tipZeilen.push(`${g.name}: ${(o.tipFmt || eur)(v)}`);
+        let y1;
+        let y2;
+        if (o.gestapelt) {
+          if (v >= 0) {
+            y1 = Y(pos + v);
+            y2 = Y(pos);
+            pos += v;
+          } else {
+            y1 = Y(neg);
+            y2 = Y(neg + v);
+            neg += v;
+          }
+        } else {
+          y1 = Y(Math.max(v, 0));
+          y2 = Y(Math.min(v, 0));
+        }
+        const x = o.gestapelt ? x0 : x0 + gi * bw;
+        s += `<rect x="${x.toFixed(1)}" y="${y1.toFixed(1)}" width="${(bw - (o.gestapelt ? 0 : 1)).toFixed(1)}" height="${Math.max(1, y2 - y1).toFixed(1)}" rx="2" style="fill:${g.farbe}${o.blass && o.blass(i) ? ";opacity:.45" : ""}"/>`;
+      });
+      if (o.linie && ok(o.linie.werte[i])) tipZeilen.push(`${o.linie.name}: ${(o.tipFmt || eur)(o.linie.werte[i])}`);
+      s += `<rect x="${(L + slot * i).toFixed(1)}" y="${T}" width="${slot.toFixed(1)}" height="${H - T - U}" fill="transparent" data-tip="${esc(`<b>${o.tipLabel ? o.tipLabel(i) : o.labels[i]}</b><br>${tipZeilen.join("<br>")}`)}"/>`;
+      if (i % jedes === 0) s += `<text x="${(L + slot * i + slot / 2).toFixed(1)}" y="${H - 5}" class="achse" text-anchor="middle">${esc(o.labels[i])}</text>`;
+    }
+    if (o.linie) {
+      let d = "";
+      o.linie.werte.forEach((v, i) => {
+        if (!ok(v)) return;
+        d += `${d ? "L" : "M"}${(L + slot * i + slot / 2).toFixed(1)},${Y(v).toFixed(1)}`;
+      });
+      s += `<path d="${d}" fill="none" style="stroke:${o.linie.farbe};stroke-width:2;pointer-events:none"/>`;
+      o.linie.werte.forEach((v, i) => {
+        if (ok(v)) s += `<circle cx="${(L + slot * i + slot / 2).toFixed(1)}" cy="${Y(v).toFixed(1)}" r="2.6" style="fill:${o.linie.farbe};pointer-events:none"/>`;
+      });
+    }
+    return `${s}</svg>`;
+  }
+
+  /** Linien über Datum: reihen [{name, farbe, punkte:[[iso, wert]], dicke, strich, flaeche}], hlinien [{v, farbe, text}] */
+  function linien(o) {
+    const B = Math.max(260, o.breite);
+    const H = o.hoehe || 200;
+    const alle = o.reihen.flatMap((r) => r.punkte.filter((p) => ok(p[1])));
+    if (alle.length < 2) return `<div class="leer">Noch zu wenig Daten</div>`;
+    const t = (iso) => new Date(`${iso.slice(0, 10)}T12:00:00`).getTime();
+    let tmin = Infinity;
+    let tmax = -Infinity;
+    let vmin = Infinity;
+    let vmax = -Infinity;
+    for (const [d, v] of alle) {
+      const x = t(d);
+      tmin = Math.min(tmin, x);
+      tmax = Math.max(tmax, x);
+      vmin = Math.min(vmin, v);
+      vmax = Math.max(vmax, v);
+    }
+    for (const h of o.hlinien || []) {
+      if (ok(h.v)) {
+        vmin = Math.min(vmin, h.v);
+        vmax = Math.max(vmax, h.v);
+      }
+    }
+    if (o.abNull) vmin = Math.min(0, vmin);
+    if (tmax <= tmin) tmax = tmin + 1;
+    const yFmt = o.yFmt || eurK;
+    const sk = skala(vmin, vmax, H < 170 ? 3 : 4);
+    const L = Math.max(36, Math.max(...sk.ticks.map((x) => yFmt(x).length)) * 6.2 + 8);
+    const R = 8;
+    const T = 8;
+    const U = 20;
+    const X = (x) => L + ((x - tmin) / (tmax - tmin)) * (B - L - R);
+    const Y = (v) => T + (1 - (v - sk.lo) / (sk.hi - sk.lo)) * (H - T - U);
+    let s = `<svg class="dia" width="${B}" height="${H}" viewBox="0 0 ${B} ${H}">`;
+    for (const v of sk.ticks) {
+      s += `<line x1="${L}" x2="${B - R}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" class="gitter"/>`;
+      s += `<text x="${L - 5}" y="${(Y(v) + 3.5).toFixed(1)}" class="achse" text-anchor="end">${esc(yFmt(v))}</text>`;
+    }
+    if (sk.lo < 0 && sk.hi > 0) s += `<line x1="${L}" x2="${B - R}" y1="${Y(0).toFixed(1)}" y2="${Y(0).toFixed(1)}" class="null"/>`;
+    const nX = Math.max(2, Math.min(6, Math.floor((B - L - R) / 80)));
+    const spanne = tmax - tmin;
+    for (let i = 0; i <= nX; i++) {
+      const x = tmin + (spanne * i) / nX;
+      const d = new Date(x);
+      const txt = spanne > 120 * 864e5 ? `${MONATE[d.getMonth()]} ${String(d.getFullYear()).slice(2)}` : `${String(d.getDate()).padStart(2, "0")}.${String(d.getMonth() + 1).padStart(2, "0")}.`;
+      s += `<text x="${X(x).toFixed(1)}" y="${H - 5}" class="achse" text-anchor="${i === 0 ? "start" : i === nX ? "end" : "middle"}">${txt}</text>`;
+    }
+    for (const h of o.hlinien || []) {
+      if (!ok(h.v)) continue;
+      s += `<line x1="${L}" x2="${B - R}" y1="${Y(h.v).toFixed(1)}" y2="${Y(h.v).toFixed(1)}" style="stroke:${h.farbe};stroke-width:1.3;stroke-dasharray:5 4"/>`;
+      if (h.text) s += `<text x="${B - R - 3}" y="${(Y(h.v) - 4).toFixed(1)}" class="hlabel" text-anchor="end" style="fill:${h.farbe}">${esc(h.text)}</text>`;
+    }
+    for (const r of o.reihen) {
+      const p = r.punkte.filter((q) => ok(q[1]));
+      if (p.length < 1) continue;
+      const d = p.map((q, i) => `${i ? "L" : "M"}${X(t(q[0])).toFixed(1)},${Y(q[1]).toFixed(1)}`).join("");
+      if (r.flaeche) {
+        const basis = Y(Math.max(sk.lo, 0));
+        s += `<path d="${d}L${X(t(p[p.length - 1][0])).toFixed(1)},${basis.toFixed(1)}L${X(t(p[0][0])).toFixed(1)},${basis.toFixed(1)}Z" style="fill:${r.farbe};opacity:.12"/>`;
+      }
+      s += `<path d="${d}" fill="none" style="stroke:${r.farbe};stroke-width:${r.dicke || 2}${r.strich ? `;stroke-dasharray:${r.strich}` : ""}"/>`;
+    }
+    for (const m of o.marker || []) {
+      if (!ok(m.v)) continue;
+      s += `<circle cx="${X(t(m.d)).toFixed(1)}" cy="${Y(m.v).toFixed(1)}" r="4.5" style="fill:${m.farbe || ROT};stroke:var(--card-background-color,#fff);stroke-width:1.5" data-tip="${esc(m.tip || "")}"/>`;
+    }
+    // Tooltip-Streifen entlang der ersten Reihe
+    const basis = o.reihen[0].punkte.filter((q) => ok(q[1]));
+    const schritt = Math.max(1, Math.ceil(basis.length / 140));
+    for (let i = 0; i < basis.length; i += schritt) {
+      const x = X(t(basis[i][0]));
+      const xn = i + schritt < basis.length ? X(t(basis[i + schritt][0])) : B - R;
+      const xv = i > 0 ? X(t(basis[Math.max(0, i - schritt)][0])) : L;
+      const links = (xv + x) / 2;
+      const rechts = (x + xn) / 2;
+      const zeilen = o.reihen
+        .map((r) => {
+          const p = r.punkte.find((q) => q[0] === basis[i][0]);
+          return p && ok(p[1]) ? `<i style="background:${r.farbe}"></i>${esc(r.name)}: ${(o.tipFmt || eur)(p[1])}` : "";
+        })
+        .filter(Boolean)
+        .join("<br>");
+      s += `<rect x="${(i === 0 ? L : links).toFixed(1)}" y="${T}" width="${Math.max(1, rechts - (i === 0 ? L : links)).toFixed(1)}" height="${H - T - U}" fill="transparent" data-tip="${esc(`<b>${datum(basis[i][0])}</b><br>${zeilen}`)}"/>`;
+    }
+    return `${s}</svg>`;
+  }
+
+  /** Ring: teile [{label, wert, farbe}] */
+  function ring(teile, groesse, oben, unten) {
+    const S = groesse;
+    const r = S / 2 - 4;
+    const dicke = Math.max(14, S * 0.17);
+    const summe = teile.reduce((a, x) => a + Math.max(0, x.wert), 0);
+    const rr = r - dicke / 2;
+    let s = `<svg class="ring" width="${S}" height="${S}" viewBox="0 0 ${S} ${S}"><circle cx="${S / 2}" cy="${S / 2}" r="${rr}" fill="none" style="stroke:var(--divider-color)" stroke-width="${dicke}"/>`;
+    let start = -Math.PI / 2;
+    for (const x of teile) {
+      if (!(x.wert > 0) || !(summe > 0)) continue;
+      const anteil = x.wert / summe;
+      const ende = start + anteil * 2 * Math.PI;
+      const tip = esc(`<b>${esc(x.label)}</b><br>${eur(x.wert)} · ${pct(anteil)}`);
+      if (anteil > 0.999) {
+        s += `<circle cx="${S / 2}" cy="${S / 2}" r="${rr}" fill="none" style="stroke:${x.farbe}" stroke-width="${dicke}" data-tip="${tip}"/>`;
+      } else {
+        const x1 = S / 2 + rr * Math.cos(start);
+        const y1 = S / 2 + rr * Math.sin(start);
+        const x2 = S / 2 + rr * Math.cos(ende - 0.012);
+        const y2 = S / 2 + rr * Math.sin(ende - 0.012);
+        s += `<path d="M${x1.toFixed(2)},${y1.toFixed(2)}A${rr},${rr} 0 ${ende - start > Math.PI ? 1 : 0} 1 ${x2.toFixed(2)},${y2.toFixed(2)}" fill="none" style="stroke:${x.farbe}" stroke-width="${dicke}" data-tip="${tip}"/>`;
+      }
+      start = ende;
+    }
+    s += `<text x="${S / 2}" y="${S / 2 - 1}" text-anchor="middle" class="ringGross">${esc(oben)}</text><text x="${S / 2}" y="${S / 2 + 15}" text-anchor="middle" class="ringKlein">${esc(unten)}</text></svg>`;
+    return s;
+  }
+
+  /** Waagrechte Balken als HTML: [{label, wert, farbe, text, tip, klick}] */
+  function hbalken(liste, opt = {}) {
+    if (!liste.length) return `<div class="leer">Keine Daten</div>`;
+    const max = Math.max(...liste.map((x) => Math.abs(x.wert || 0)), 1e-9);
+    return `<div class="hb">${liste
+      .map(
+        (x) => `<div class="hbz${x.klick ? " klickbar" : ""}" ${x.klick ? `data-aktion="${esc(x.klick)}"` : ""} data-tip="${esc(x.tip || `<b>${esc(x.label)}</b><br>${eur(x.wert)}`)}">
+          <div class="hbl">${esc(x.label)}</div>
+          <div class="hbb"><div style="width:${((Math.abs(x.wert || 0) / max) * 100).toFixed(1)}%;background:${x.farbe || BLAU}"></div></div>
+          <div class="hbw">${x.text ?? (opt.fmt || eur)(x.wert)}</div></div>`
+      )
+      .join("")}</div>`;
+  }
+
+  /** Kalender-Ansicht der Ausgaben je Tag (Wochen als Spalten) */
+  function kalender(tage, von, bis, breite) {
+    const werte = new Map(tage);
+    const start = new Date(`${von}T12:00:00`);
+    start.setDate(start.getDate() - ((start.getDay() + 6) % 7));
+    const ende = new Date(`${bis}T12:00:00`);
+    const wochen = Math.ceil((ende - start) / (7 * 864e5)) + 1;
+    const z = Math.max(6, Math.min(14, Math.floor((breite - 30) / wochen) - 2));
+    const max = Math.max(...tage.map((x) => x[1]), 1);
+    const W = 26 + wochen * (z + 2);
+    const H = 16 + 7 * (z + 2);
+    let s = `<svg class="dia" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">`;
+    ["Mo", "", "Mi", "", "Fr", "", "So"].forEach((t, i) => {
+      if (t) s += `<text x="0" y="${16 + i * (z + 2) + z - 2}" class="achse">${t}</text>`;
+    });
+    const d = new Date(start);
+    let letzterMonat = -1;
+    for (let w = 0; w < wochen; w++) {
+      for (let wt = 0; wt < 7; wt++) {
+        const iso = d.toISOString().slice(0, 10);
+        if (iso >= von && iso <= bis) {
+          const v = werte.get(iso) || 0;
+          const st = v > 0 ? 0.15 + 0.85 * Math.sqrt(v / max) : 0;
+          s += `<rect x="${26 + w * (z + 2)}" y="${16 + wt * (z + 2)}" width="${z}" height="${z}" rx="2" style="fill:${v > 0 ? `rgba(229,57,53,${st.toFixed(2)})` : "var(--divider-color)"}" data-tip="${esc(`<b>${datum(iso)}</b><br>${v > 0 ? eur(v) : "keine Ausgaben"}`)}"/>`;
+          if (wt === 0 && d.getMonth() !== letzterMonat) {
+            letzterMonat = d.getMonth();
+            s += `<text x="${26 + w * (z + 2)}" y="10" class="achse">${MONATE[letzterMonat]}</text>`;
+          }
+        }
+        d.setDate(d.getDate() + 1);
+      }
+    }
+    return `${s}</svg>`;
+  }
+
+  function spark(punkte, farbe = BLAU, B = 90, H = 24) {
+    const w = punkte.map((p) => p[1]).filter(ok);
+    if (w.length < 2) return "";
+    const min = Math.min(...w);
+    const max = Math.max(...w);
+    const X = (i) => 2 + (i / (w.length - 1)) * (B - 4);
+    const Y = (v) => (max === min ? H / 2 : 2 + (1 - (v - min) / (max - min)) * (H - 4));
+    return `<svg width="${B}" height="${H}" class="spark"><path d="${w.map((v, i) => `${i ? "L" : "M"}${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join("")}" fill="none" style="stroke:${farbe};stroke-width:1.6"/></svg>`;
+  }
+
+  // ------------------------------------------------------------------ Stil
+  const STIL = `
+    :host { display:block; }
+    ha-card { overflow:hidden; position:relative; }
+    .kopf { display:flex; align-items:center; gap:10px; padding:14px 16px 4px; }
+    .kopf .t { font-size:1.2rem; font-weight:600; flex:1; }
+    .kopf .stand { font-size:.8rem; color:var(--secondary-text-color); text-align:right; }
+    .tabs { display:flex; gap:4px; overflow-x:auto; padding:6px 12px 8px; scrollbar-width:none; border-bottom:1px solid var(--divider-color); }
+    .tabs::-webkit-scrollbar { display:none; }
+    .tabs button { flex:none; display:flex; align-items:center; gap:5px; border:0; background:transparent; color:var(--secondary-text-color); padding:7px 10px; border-radius:18px; cursor:pointer; font:inherit; font-size:.88rem; }
+    .tabs button.an { background:var(--primary-color); color:var(--text-primary-color, #fff); }
+    .tabs ha-icon { --mdc-icon-size:18px; }
+    .tabs .zahl { background:${ROT}; color:#fff; border-radius:9px; font-size:.7rem; padding:0 5px; }
+    .inhalt { padding:12px 16px 16px; }
+    .kpis { display:grid; grid-template-columns:repeat(auto-fill, minmax(min(150px, 46%), 1fr)); gap:8px; margin-bottom:12px; }
+    .kpi { background:var(--secondary-background-color, rgba(127,127,127,.08)); border-radius:12px; padding:9px 11px; min-width:0; }
+    .kpi .l { font-size:.76rem; color:var(--secondary-text-color); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; display:flex; gap:4px; align-items:center; }
+    .kpi .l ha-icon { --mdc-icon-size:15px; color:var(--primary-color); }
+    .kpi .w { font-size:1.15rem; font-weight:700; margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-variant-numeric:tabular-nums; }
+    .kpi .s { font-size:.75rem; color:var(--secondary-text-color); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .plus { color:${GRUEN}; } .minus { color:${ROT}; }
+    h3 { font-size:.98rem; margin:18px 0 6px; display:flex; align-items:center; gap:6px; }
+    h3 .r { margin-left:auto; font-size:.8rem; font-weight:400; color:var(--secondary-text-color); }
+    .box { background:var(--secondary-background-color, rgba(127,127,127,.06)); border-radius:12px; padding:10px 12px; margin:8px 0; }
+    .grid2 { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap:12px; }
+    .dia text.achse, .dia .achse { font-size:10px; fill:var(--secondary-text-color); }
+    .dia .gitter { stroke:var(--divider-color); stroke-width:1; }
+    .dia .null { stroke:var(--secondary-text-color); stroke-width:1; opacity:.5; }
+    .dia .hlabel { font-size:10px; font-weight:600; }
+    .ring .ringGross { font-size:14px; font-weight:700; fill:var(--primary-text-color); }
+    .ring .ringKlein { font-size:10px; fill:var(--secondary-text-color); }
+    .chart { width:100%; overflow:hidden; }
+    .leg { display:flex; flex-wrap:wrap; gap:4px 12px; font-size:.78rem; color:var(--secondary-text-color); margin:4px 0; }
+    .leg i, .tip i { display:inline-block; width:9px; height:9px; border-radius:2px; margin-right:4px; vertical-align:middle; }
+    .ringbox { display:flex; gap:14px; align-items:center; flex-wrap:wrap; }
+    .ringbox .liste { flex:1; min-width:200px; }
+    .hb { display:flex; flex-direction:column; gap:5px; }
+    .hbz { display:grid; grid-template-columns:minmax(80px, 34%) 1fr auto; gap:8px; align-items:center; font-size:.84rem; }
+    .hbz.klickbar { cursor:pointer; }
+    .hbl { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .hbb { background:var(--divider-color); border-radius:4px; height:10px; overflow:hidden; }
+    .hbb div { height:100%; border-radius:4px; }
+    .hbw { font-variant-numeric:tabular-nums; text-align:right; white-space:nowrap; }
+    .zeile { display:grid; grid-template-columns:1fr auto; gap:2px 10px; padding:8px 2px; border-bottom:1px solid var(--divider-color); align-items:center; }
+    .zeile.klickbar { cursor:pointer; }
+    .zeile .n { font-weight:600; font-size:.9rem; overflow:hidden; text-overflow:ellipsis; }
+    .zeile .u { font-size:.78rem; color:var(--secondary-text-color); overflow:hidden; text-overflow:ellipsis; }
+    .zeile .b { text-align:right; font-weight:600; font-variant-numeric:tabular-nums; white-space:nowrap; }
+    .zeile .bu { text-align:right; font-size:.76rem; color:var(--secondary-text-color); white-space:nowrap; }
+    .zeile .det { grid-column:1/-1; font-size:.82rem; background:var(--secondary-background-color, rgba(127,127,127,.06)); border-radius:10px; padding:8px 10px; margin-top:4px; cursor:default; }
+    .marke { display:inline-block; font-size:.68rem; font-weight:600; padding:1px 6px; border-radius:8px; margin-left:4px; vertical-align:middle; background:rgba(30,136,229,.15); color:${BLAU}; }
+    .marke.rot { background:rgba(229,57,53,.15); color:${ROT}; } .marke.gruen { background:rgba(67,160,71,.15); color:${GRUEN}; }
+    .marke.grau { background:rgba(127,127,127,.15); color:var(--secondary-text-color); } .marke.orange { background:rgba(251,140,0,.15); color:#fb8c00; }
+    .hinweis { border-left:4px solid ${BLAU}; padding:8px 10px; margin:8px 0; border-radius:8px; background:var(--secondary-background-color, rgba(127,127,127,.06)); }
+    .hinweis.hoch { border-color:${ROT}; } .hinweis.mittel { border-color:#fb8c00; } .hinweis.zu { opacity:.55; }
+    .hinweis .ht { font-weight:600; font-size:.9rem; }
+    .hinweis .hx { font-size:.84rem; margin:3px 0; }
+    .knoepfe { display:flex; gap:6px; flex-wrap:wrap; margin-top:4px; }
+    button.k, .knoepfe button { font:inherit; font-size:.8rem; border:1px solid var(--divider-color); background:var(--card-background-color); color:var(--primary-text-color); border-radius:14px; padding:4px 10px; cursor:pointer; }
+    button.k.haupt { background:var(--primary-color); color:var(--text-primary-color, #fff); border-color:var(--primary-color); }
+    .filter { display:grid; grid-template-columns:repeat(auto-fill, minmax(min(150px, 46%), 1fr)); gap:6px; margin-bottom:8px; }
+    .filter input, .filter select, .feld input, .feld select, .feld textarea { font:inherit; font-size:.86rem; padding:7px 9px; border-radius:10px; border:1px solid var(--divider-color); background:var(--card-background-color); color:var(--primary-text-color); width:100%; box-sizing:border-box; }
+    .suche { grid-column:1/-1; }
+    .feld { display:grid; grid-template-columns:repeat(auto-fill, minmax(min(180px, 100%), 1fr)); gap:6px; margin:6px 0; }
+    .feld label { font-size:.74rem; color:var(--secondary-text-color); display:block; margin-bottom:2px; }
+    .chips { display:flex; gap:5px; flex-wrap:wrap; margin:6px 0; }
+    .chips button { font:inherit; font-size:.78rem; border:1px solid var(--divider-color); background:transparent; color:var(--primary-text-color); border-radius:14px; padding:3px 10px; cursor:pointer; }
+    .chips button.an { background:var(--primary-color); border-color:var(--primary-color); color:var(--text-primary-color, #fff); }
+    table { width:100%; border-collapse:collapse; font-size:.84rem; }
+    th, td { padding:6px 4px; border-bottom:1px solid var(--divider-color); text-align:left; vertical-align:top; }
+    th { font-size:.74rem; color:var(--secondary-text-color); font-weight:600; }
+    td.z, th.z { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+    .klein { font-size:.78rem; color:var(--secondary-text-color); }
+    .leer { color:var(--secondary-text-color); font-size:.86rem; padding:10px 0; text-align:center; }
+    .ablage { border:2px dashed var(--primary-color); border-radius:12px; padding:10px 12px; margin:8px 0; }
+    .ablage .pfad { font-weight:700; font-size:1rem; margin:4px 0; word-break:break-word; }
+    .tip { position:absolute; z-index:5; pointer-events:none; background:var(--card-background-color, #fff); color:var(--primary-text-color); border:1px solid var(--divider-color); border-radius:8px; padding:6px 8px; font-size:.78rem; box-shadow:0 2px 8px rgba(0,0,0,.18); max-width:260px; display:none; }
+    .seiten { display:flex; gap:6px; align-items:center; justify-content:center; margin:8px 0; font-size:.84rem; }
+    .lade { padding:24px; text-align:center; color:var(--secondary-text-color); }
+    .fehler { padding:16px; color:${ROT}; }
+    a { color:var(--primary-color); }
+  `;
+
+  // ------------------------------------------------------------------ Karte
+  class KontoauszuegeKarte extends HTMLElement {
+    constructor() {
+      super();
+      this.attachShadow({ mode: "open" });
+      this._tab = "uebersicht";
+      this._f = { suche: "", konto: "", kategorie: "", richtung: "", zeitraum: "12m", seite: 1, sortierung: "datum_ab", vertrag: "", steuer: "" };
+      this._zeitraum = "12m";
+      this._offen = new Set();
+      this._vertragGruppe = "ausgaben";
+      this.shadowRoot.addEventListener("click", (e) => this._klick(e));
+      this.shadowRoot.addEventListener("change", (e) => this._aenderung(e));
+      this.shadowRoot.addEventListener("input", (e) => this._eingabe(e));
+      this.shadowRoot.addEventListener("pointermove", (e) => this._tipZeigen(e));
+      this.shadowRoot.addEventListener("pointerleave", () => this._tipWeg(), true);
+    }
+
+    setConfig(c) {
+      this._c = { titel: "Kontoauszüge", ...(c || {}) };
+      if (this._c.tab && TABS.some((t) => t[0] === this._c.tab)) this._tab = this._c.tab;
+      this._darstellen();
+    }
+
+    static getStubConfig() {
+      return { titel: "Kontoauszüge" };
+    }
+
+    getCardSize() {
+      return 12;
+    }
+
+    getGridOptions() {
+      return { columns: "full", rows: "auto", min_columns: 6 };
+    }
+
+    set hass(h) {
+      const erst = !this._hass;
+      this._hass = h;
+      const s = (id) => h.states[id];
+      const schluessel = [
+        s("sensor.pebs_kontoauszuege_kontostand")?.last_updated,
+        s("sensor.pebs_kontoauszuege_hinweise")?.last_updated,
+        s("sensor.pebs_kontoauszuege_vertraege")?.last_updated,
+        s("sensor.pebs_kontoauszuege_letzter_import")?.state,
+      ].join("|");
+      if (erst || schluessel !== this._schluessel) {
+        this._schluessel = schluessel;
+        clearTimeout(this._ladeTimer);
+        this._ladeTimer = setTimeout(() => this._laden(), erst ? 0 : 1500);
+      }
+    }
+
+    connectedCallback() {
+      if (!this._ro && typeof ResizeObserver !== "undefined") {
+        this._ro = new ResizeObserver(() => {
+          const b = this.clientWidth;
+          if (Math.abs(b - (this._breite || 0)) > 20) {
+            this._breite = b;
+            clearTimeout(this._roTimer);
+            this._roTimer = setTimeout(() => this._darstellen(), 150);
+          }
+        });
+        this._ro.observe(this);
+      }
+    }
+
+    disconnectedCallback() {
+      if (this._ro) {
+        this._ro.disconnect();
+        this._ro = null;
+      }
+    }
+
+    async _dienst(dienst, daten = {}) {
+      const r = await this._hass.callWS({ type: "call_service", domain: DOMAIN, service: dienst, service_data: daten, return_response: true });
+      return r && r.response;
+    }
+
+    async _laden() {
+      if (!this._hass) return;
+      if (!this._hass.services?.[DOMAIN]?.daten) {
+        this._fehler = "Die Integration „peBs Kontoauszüge“ ist nicht eingerichtet.";
+        this._darstellen();
+        return;
+      }
+      try {
+        this._d = await this._dienst("daten");
+        this._fehler = null;
+      } catch (e) {
+        this._fehler = `Daten nicht lesbar: ${e.message || e}`;
+      }
+      this._darstellen();
+      if (this._tab === "buchungen") this._suchen();
+      if (this._tab === "auszug") this._auszugLaden();
+    }
+
+    // ---------- Ereignisse
+
+    _klick(e) {
+      const link = e.target.closest('a[href="#"]');
+      if (link) e.preventDefault();
+      const tab = e.target.closest("[data-tab]");
+      if (tab) {
+        this._tab = tab.dataset.tab;
+        this._darstellen();
+        if (this._tab === "buchungen") this._suchen();
+        if (this._tab === "auszug") this._auszugLaden();
+        return;
+      }
+      const a = e.target.closest("[data-aktion]");
+      if (!a) {
+        this._tipWeg();
+        return;
+      }
+      const [art, wert, extra] = a.dataset.aktion.split("|");
+      if (art !== "nichts") e.stopPropagation();
+      this[`_a_${art}`]?.(wert, extra, a);
+    }
+
+    _aenderung(e) {
+      const el = e.target;
+      if (el.dataset.filter) {
+        this._f[el.dataset.filter] = el.value;
+        this._f.seite = 1;
+        this._suchen();
+      } else if (el.dataset.auszug) {
+        this[el.dataset.auszug === "konto" ? "_auszugKonto" : "_auszugMonat"] = el.value;
+        if (el.dataset.auszug === "konto") this._auszugMonat = null;
+        this._auszugLaden(true);
+      }
+    }
+
+    _eingabe(e) {
+      const el = e.target;
+      if (el.dataset.filter === "suche") {
+        this._f.suche = el.value;
+        this._f.seite = 1;
+        clearTimeout(this._sucheTimer);
+        this._sucheTimer = setTimeout(() => this._suchen(), 350);
+      }
+    }
+
+    _tipZeigen(e) {
+      const el = e.target.closest?.("[data-tip]");
+      const tip = this.shadowRoot.querySelector(".tip");
+      if (!tip) return;
+      if (!el || !el.dataset.tip) {
+        tip.style.display = "none";
+        return;
+      }
+      const karte = this.shadowRoot.querySelector("ha-card").getBoundingClientRect();
+      tip.innerHTML = el.dataset.tip;
+      tip.style.display = "block";
+      const w = tip.offsetWidth;
+      let x = e.clientX - karte.left + 12;
+      if (x + w > karte.width - 6) x = e.clientX - karte.left - w - 12;
+      tip.style.left = `${Math.max(4, x)}px`;
+      tip.style.top = `${e.clientY - karte.top + 12}px`;
+    }
+
+    _tipWeg() {
+      const tip = this.shadowRoot.querySelector(".tip");
+      if (tip) tip.style.display = "none";
+    }
+
+    // Aktionen (data-aktion="name|wert|extra")
+    _a_umschalten(id) {
+      if (this._offen.has(id)) this._offen.delete(id);
+      else this._offen.add(id);
+      this._darstellen(false);
+    }
+
+    _a_zeitraum(z) {
+      this._zeitraum = z;
+      this._darstellen(false);
+    }
+
+    _a_gruppe(g) {
+      this._vertragGruppe = g;
+      this._darstellen(false);
+    }
+
+    _a_seite(n) {
+      this._f.seite = Math.max(1, Number(n));
+      this._suchen();
+    }
+
+    _a_filterkat(kat) {
+      Object.assign(this._f, { suche: "", konto: "", richtung: "", kategorie: kat, vertrag: "", steuer: "", seite: 1, zeitraum: this._zeitraum === "vorjahr" ? "vorjahr" : "12m" });
+      this._tab = "buchungen";
+      this._darstellen();
+      this._suchen();
+    }
+
+    _a_filtervertrag(vid) {
+      Object.assign(this._f, { suche: "", konto: "", richtung: "", kategorie: "", vertrag: vid, steuer: "", seite: 1, zeitraum: "alle" });
+      this._tab = "buchungen";
+      this._darstellen();
+      this._suchen();
+    }
+
+    _a_filtersuche(text) {
+      Object.assign(this._f, { suche: text, konto: "", richtung: "", kategorie: "", vertrag: "", steuer: "", seite: 1, zeitraum: "alle" });
+      this._tab = "buchungen";
+      this._darstellen();
+      this._suchen();
+    }
+
+    _a_filtersteuer(art, jahr) {
+      Object.assign(this._f, { suche: "", konto: "", richtung: "aus", kategorie: "", vertrag: "", steuer: art, seite: 1, zeitraum: `j${jahr}` });
+      this._tab = "buchungen";
+      this._darstellen();
+      this._suchen();
+    }
+
+    _a_filterleeren() {
+      Object.assign(this._f, { suche: "", konto: "", kategorie: "", richtung: "", zeitraum: "12m", seite: 1, vertrag: "", steuer: "" });
+      this._darstellen();
+      this._suchen();
+    }
+
+    async _a_antwort(hid, antwort) {
+      try {
+        await this._dienst("antwort", { hinweis_id: hid, antwort });
+        await this._laden();
+      } catch (e) {
+        this._meldung(`Speichern fehlgeschlagen: ${e.message || e}`);
+      }
+    }
+
+    async _a_pruefen(neu) {
+      this._meldung(neu ? "Alle Exporte werden neu eingelesen …" : "Ordner wird geprüft …");
+      try {
+        const r = await this._dienst(neu ? "importieren" : "aktualisieren", neu ? { neu_lesen: true } : {});
+        this._meldung(r && r.importe && r.importe.length ? `${r.importe.length} Export(e) gelesen, ${r.neu} neue Buchungen.` : (r && r.meldungen && r.meldungen.join(" ")) || "Kein neuer Export im Ordner.");
+        await this._laden();
+      } catch (e) {
+        this._meldung(`Prüfung fehlgeschlagen: ${e.message || e}`);
+      }
+    }
+
+    async _a_vertragspeichern(vid, _x, knopf) {
+      const box = knopf.closest(".det");
+      const wert = (n) => box.querySelector(`[name="${n}"]`);
+      const daten = { id: vid, name: wert("name").value || null, kategorie: wert("kategorie").value || null, notiz: wert("notiz").value || null, gekuendigt: wert("gekuendigt").value || null, ignorieren: wert("ignorieren").checked };
+      try {
+        await this._dienst("vertrag", daten);
+        this._meldung("Vertrag gespeichert.");
+        await this._laden();
+      } catch (e) {
+        this._meldung(`Speichern fehlgeschlagen: ${e.message || e}`);
+      }
+    }
+
+    async _a_vertragzurueck(vid) {
+      try {
+        await this._dienst("vertrag", { id: vid, zuruecksetzen: true });
+        await this._laden();
+      } catch (e) {
+        this._meldung(`Fehlgeschlagen: ${e.message || e}`);
+      }
+    }
+
+    async _a_buchungspeichern(uid, _x, knopf) {
+      const box = knopf.closest(".det");
+      const katFeld = box.querySelector('[name="kategorie"]');
+      const kat = katFeld.value.trim();
+      const katGeaendert = kat !== (katFeld.dataset.alt || "");
+      const notizFeld = box.querySelector('[name="notiz"]');
+      const notiz = notizFeld.value.trim();
+      const regel = box.querySelector('[name="regel"]');
+      try {
+        if (regel && regel.checked && kat) {
+          const text = box.querySelector('[name="regeltext"]').value.trim();
+          if (text) await this._dienst("regel", { text, kategorie: kat });
+        } else {
+          const daten = { id: uid, notiz: notiz || null };
+          if (katGeaendert) daten.kategorie = kat || null;
+          await this._dienst("buchung", daten);
+        }
+        this._meldung("Gespeichert.");
+        await this._laden();
+      } catch (e) {
+        this._meldung(`Speichern fehlgeschlagen: ${e.message || e}`);
+      }
+    }
+
+    async _a_regelweg(text) {
+      try {
+        await this._dienst("regel", { text, loeschen: true });
+        await this._laden();
+      } catch (e) {
+        this._meldung(`Fehlgeschlagen: ${e.message || e}`);
+      }
+    }
+
+    async _a_csv(art) {
+      try {
+        let zeilen = [];
+        if (art === "auszug") {
+          zeilen = (this._auszug && this._auszug.buchungen) || [];
+        } else {
+          for (let seite = 1; seite <= 20; seite++) {
+            const r = await this._dienst("buchungen", { ...this._filterDaten(), seite, pro_seite: 1000 });
+            zeilen = zeilen.concat(r.buchungen);
+            if (seite >= r.seiten) break;
+          }
+        }
+        const kopf = ["Datum", "Konto", "Betrag", "Gegenpartei", "Verwendungszweck", "Kategorie", "Unterkategorie", "Vertrag", "Kontostand", "Notiz"];
+        const zelle = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+        const text = [kopf.join(";"), ...zeilen.map((b) => [b.datum, b.konto, String(b.betrag).replace(".", ","), b.gegenpartei, b.zweck, b.kategorie, b.unterkategorie, b.vertrag_name || "", b.stand ?? b.kontostand ?? "", b.notiz].map(zelle).join(";"))].join("\r\n");
+        const blob = new Blob([`﻿${text}`], { type: "text/csv;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = art === "auszug" ? `Kontoauszug_${(this._auszugKonto || "").replace(/[^\wäöüÄÖÜß-]+/g, "_")}_${this._auszugMonat}.csv` : "Buchungen.csv";
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 5000);
+      } catch (e) {
+        this._meldung(`Export fehlgeschlagen: ${e.message || e}`);
+      }
+    }
+
+    _meldung(text) {
+      this._hinweisText = text;
+      const el = this.shadowRoot.querySelector(".meldung");
+      if (el) {
+        el.textContent = text;
+        el.style.display = text ? "block" : "none";
+      }
+      clearTimeout(this._meldungTimer);
+      this._meldungTimer = setTimeout(() => {
+        this._hinweisText = "";
+        const x = this.shadowRoot.querySelector(".meldung");
+        if (x) x.style.display = "none";
+      }, 6000);
+    }
+
+    // ---------- Buchungen suchen
+
+    _filterDaten() {
+      const f = this._f;
+      const stand = this._d?.kennzahlen?.stand || new Date().toISOString().slice(0, 10);
+      const d = { suche: f.suche || null, konto: f.konto || null, kategorie: f.kategorie || null, richtung: f.richtung || null, vertrag: f.vertrag || null, steuer: f.steuer || null, sortierung: f.sortierung };
+      const z = f.zeitraum;
+      if (z === "30") d.von = plusTage(stand, -30);
+      else if (z === "90") d.von = plusTage(stand, -90);
+      else if (z === "12m") d.von = plusTage(stand, -365);
+      else if (z === "jahr") d.von = `${stand.slice(0, 4)}-01-01`;
+      else if (z === "vorjahr") {
+        d.von = `${Number(stand.slice(0, 4)) - 1}-01-01`;
+        d.bis = `${Number(stand.slice(0, 4)) - 1}-12-31`;
+      } else if (z && z.startsWith("j")) {
+        d.von = `${z.slice(1)}-01-01`;
+        d.bis = `${z.slice(1)}-12-31`;
+      }
+      return Object.fromEntries(Object.entries(d).filter(([, v]) => v !== null && v !== ""));
+    }
+
+    async _suchen() {
+      if (!this._d) return;
+      const nr = (this._sucheNr = (this._sucheNr || 0) + 1);
+      try {
+        const r = await this._dienst("buchungen", { ...this._filterDaten(), seite: this._f.seite, pro_seite: 50 });
+        if (nr !== this._sucheNr) return;
+        this._treffer = r;
+      } catch (e) {
+        this._treffer = { fehler: e.message || String(e) };
+      }
+      const el = this.shadowRoot.querySelector(".ergebnis");
+      if (el) el.innerHTML = this._trefferHtml();
+    }
+
+    async _auszugLaden(neu) {
+      const d = this._d;
+      if (!d || !d.auszuege || !d.auszuege.length) return;
+      if (!this._auszugKonto || !d.auszuege.some((a) => a.konto === this._auszugKonto)) this._auszugKonto = d.auszuege[0].konto;
+      const konto = d.auszuege.find((a) => a.konto === this._auszugKonto);
+      if (!this._auszugMonat || !konto.monate.some((m) => m.monat === this._auszugMonat)) this._auszugMonat = konto.monate[0]?.monat;
+      if (!this._auszugMonat) return;
+      try {
+        this._auszug = await this._dienst("auszug", { konto: this._auszugKonto, monat: this._auszugMonat });
+      } catch (e) {
+        this._auszug = { fehler: e.message || String(e) };
+      }
+      if (neu || this._tab === "auszug") this._darstellen(false);
+    }
+
+    // ---------- Darstellen
+
+    _darstellen() {
+      const root = this.shadowRoot;
+      if (!this._c) return;
+      const tipAlt = root.querySelector(".inhalt");
+      const scroll = tipAlt ? tipAlt.scrollTop : 0;
+      if (this._fehler && !this._d) {
+        root.innerHTML = `<style>${STIL}</style><ha-card><div class="fehler">${esc(this._fehler)}</div></ha-card>`;
+        return;
+      }
+      if (!this._d) {
+        root.innerHTML = `<style>${STIL}</style><ha-card><div class="lade">Kontoauszüge werden geladen …</div></ha-card>`;
+        return;
+      }
+      const d = this._d;
+      const kz = d.kennzahlen || {};
+      const offen = (d.hinweise || []).filter((h) => h.offen).length;
+      const tabs = TABS.map(([id, name, icon]) => `<button data-tab="${id}" class="${this._tab === id ? "an" : ""}"><ha-icon icon="${icon}"></ha-icon>${name}${id === "pruefungen" && offen ? ` <span class="zahl">${offen}</span>` : ""}</button>`).join("");
+      let inhalt = "";
+      try {
+        inhalt = this[`_tab_${this._tab}`]();
+      } catch (e) {
+        inhalt = `<div class="fehler">Darstellung fehlgeschlagen: ${esc(e.message)}</div>`;
+      }
+      root.innerHTML = `<style>${STIL}</style><ha-card>
+        <div class="kopf"><ha-icon icon="mdi:bank-outline"></ha-icon><div class="t">${esc(this._c.titel)}</div>
+          <div class="stand">Stand ${datum(kz.stand)}<br>${kz.buchungen ? `${zahlF(kz.buchungen)} Buchungen · ${kz.konten} Konten` : ""}</div></div>
+        <div class="tabs">${tabs}</div>
+        <div class="meldung box" style="display:${this._hinweisText ? "block" : "none"}">${esc(this._hinweisText || "")}</div>
+        <div class="inhalt">${inhalt}</div>
+        <div class="tip"></div>
+      </ha-card>`;
+      const neu = root.querySelector(".inhalt");
+      if (neu) neu.scrollTop = scroll;
+      requestAnimationFrame(() => this._zeichnen());
+    }
+
+    _breiteVon(sel) {
+      const el = this.shadowRoot.querySelector(sel);
+      return el ? Math.max(260, el.clientWidth || this.clientWidth - 40) : 300;
+    }
+
+    _setze(name, html) {
+      const el = this.shadowRoot.querySelector(`.chart[data-chart="${name}"]`);
+      if (el) el.innerHTML = html;
+    }
+
+    // Diagramme nach dem Aufbau zeichnen (Breite ist dann bekannt)
+    _zeichnen() {
+      const d = this._d;
+      if (!d) return;
+      const b = (n) => this._breiteVon(`.chart[data-chart="${n}"]`);
+      const monate = (d.monate || []).slice(-24);
+      const hat = (n) => this.shadowRoot.querySelector(`.chart[data-chart="${n}"]`);
+      if (hat("monate")) {
+        this._setze("monate", saeulen({
+          breite: b("monate"), hoehe: 210, labels: monate.map((m) => monatK(m.monat)), tipLabel: (i) => monatL(monate[i].monat) + (monate[i].laufend ? " (läuft)" : ""),
+          gruppen: [
+            { name: "Einnahmen", farbe: "#43a047", werte: monate.map((m) => m.einnahmen) },
+            { name: "Ausgaben", farbe: "#e53935", werte: monate.map((m) => -m.ausgaben) },
+            { name: "Sparen", farbe: "#fb8c00", werte: monate.map((m) => -m.sparen) },
+          ],
+          linie: { name: "Übrig", farbe: BLAU, werte: monate.map((m) => m.netto) },
+          blass: (i) => monate[i].laufend,
+        }));
+      }
+      if (hat("saldo")) {
+        const gs = d.gesamtsaldo || {};
+        const reihen = [{ name: "Alle Konten", farbe: BLAU, punkte: gs.verlauf || [], dicke: 2.4, flaeche: true }];
+        (d.konten || []).filter((k) => k.verlauf && k.verlauf.length > 1).forEach((k, i) => reihen.push({ name: k.name, farbe: FARBEN[(i + 2) % FARBEN.length], punkte: k.verlauf, dicke: 1.3 }));
+        this._setze("saldo", linien({ breite: b("saldo"), hoehe: 220, reihen }));
+      }
+      if (hat("verlauf") && d.monatsverlauf && d.monatsverlauf.monat) {
+        const mv = d.monatsverlauf;
+        const tage = (mv.schnitt || []).map((_, i) => `${mv.monat}-${String(i + 1).padStart(2, "0")}`).filter((iso) => !Number.isNaN(new Date(`${iso}T12:00:00`).getTime()) && new Date(`${iso}T12:00:00`).getMonth() + 1 === Number(mv.monat.slice(5, 7)));
+        this._setze("verlauf", linien({
+          breite: b("verlauf"), hoehe: 180, abNull: true,
+          reihen: [
+            { name: "Schnitt 6 Monate", farbe: "#9e9e9e", punkte: tage.map((t, i) => [t, mv.schnitt[i]]), strich: "5 4" },
+            { name: monatL(mv.monat), farbe: ROT, punkte: (mv.aktuell || []).map((v, i) => [tage[i], v]).filter((p) => p[0]), dicke: 2.4 },
+          ],
+        }));
+      }
+      if (hat("prognose") && d.prognose) {
+        const p = d.prognose;
+        this._setze("prognose", linien({
+          breite: b("prognose"), hoehe: 190,
+          reihen: [{ name: "Girokonten", farbe: BLAU, punkte: p.verlauf, flaeche: true }],
+          hlinien: [{ v: 0, farbe: ROT, text: "0 €" }],
+          marker: [{ d: p.tiefpunkt.datum, v: p.tiefpunkt.saldo, farbe: ROT, tip: `<b>Tiefster Stand</b><br>${datum(p.tiefpunkt.datum)}: ${eur(p.tiefpunkt.saldo)}` }],
+        }));
+      }
+      if (hat("vertragring")) {
+        const z = d.vertraege_zusammenfassung || {};
+        const teile = Object.entries(z.je_kategorie || {}).map(([k, v]) => ({ label: k, wert: v, farbe: farbeFuer(k) }));
+        this._setze("vertragring", ring(teile, 170, eurK(z.fixkosten_jahr), "Fixkosten im Jahr"));
+      }
+      if (hat("katring")) {
+        const z = (d.kategorien || {})[this._zeitraum] || {};
+        const teile = (z.kategorien || []).filter((k) => !k.sparen && k.summe > 0).map((k) => ({ label: k.name, wert: k.summe, farbe: farbeFuer(k.name) }));
+        this._setze("katring", ring(teile, 180, eurK(z.summe), ZEITRAUM_NAMEN[this._zeitraum]));
+      }
+      if (hat("katverlauf")) {
+        const v = (d.kategorien || {}).verlauf || { monate: [], reihen: [] };
+        this._setze("katverlauf", saeulen({
+          breite: b("katverlauf"), hoehe: 220, gestapelt: true, labels: v.monate.map(monatK), tipLabel: (i) => monatL(v.monate[i]),
+          gruppen: v.reihen.map((r) => ({ name: r.name, farbe: farbeFuer(r.name), werte: r.werte })),
+          blass: (i) => i === v.monate.length - 1,
+        }));
+      }
+      if (hat("fixvar")) {
+        this._setze("fixvar", saeulen({
+          breite: b("fixvar"), hoehe: 190, gestapelt: true, labels: monate.map((m) => monatK(m.monat)), tipLabel: (i) => monatL(monate[i].monat),
+          gruppen: [
+            { name: "Fix (Verträge)", farbe: "#5e35b1", werte: monate.map((m) => m.fix) },
+            { name: "Variabel", farbe: "#00acc1", werte: monate.map((m) => m.variabel) },
+          ],
+          blass: (i) => monate[i].laufend,
+        }));
+      }
+      if (hat("sparquote")) {
+        const voll = monate.filter((m) => !m.laufend && ok(m.sparquote));
+        this._setze("sparquote", saeulen({
+          breite: b("sparquote"), hoehe: 170, labels: voll.map((m) => monatK(m.monat)), tipLabel: (i) => monatL(voll[i].monat), yFmt: (v) => `${zahlF(v * 100)} %`, tipFmt: (v) => pct(v),
+          gruppen: [{ name: "Sparquote", farbe: "#43a047", werte: voll.map((m) => m.sparquote) }],
+        }));
+      }
+      if (hat("bargeld")) {
+        this._setze("bargeld", saeulen({
+          breite: b("bargeld"), hoehe: 160, labels: monate.map((m) => monatK(m.monat)), tipLabel: (i) => monatL(monate[i].monat),
+          gruppen: [
+            { name: "Bargeld", farbe: "#6d4c41", werte: monate.map((m) => m.bargeld) },
+            { name: "Gebühren", farbe: "#e53935", werte: monate.map((m) => m.gebuehren) },
+          ],
+        }));
+      }
+      if (hat("wochentage")) {
+        const w = (d.muster || {}).wochentage || [];
+        this._setze("wochentage", saeulen({ breite: b("wochentage"), hoehe: 160, labels: w.map((x) => x.tag), gruppen: [{ name: "Ø je Woche", farbe: "#3949ab", werte: w.map((x) => x.je_woche) }] }));
+      }
+      if (hat("stufen")) {
+        const st = (d.muster || {}).stufen || [];
+        this._setze("stufen", saeulen({
+          breite: b("stufen"), hoehe: 160, labels: st.map((x) => (x.bis ? `<${zahlF(x.bis)}` : `>${zahlF(x.von)}`)), yFmt: (v) => zahlF(v), tipFmt: (v) => zahlF(v),
+          tipLabel: (i) => (st[i].bis ? `${zahlF(st[i].von)}–${zahlF(st[i].bis)} €` : `ab ${zahlF(st[i].von)} €`) + ` · zusammen ${eur(st[i].summe)}`,
+          gruppen: [{ name: "Anzahl", farbe: "#00897b", werte: st.map((x) => x.anzahl) }],
+        }));
+      }
+      if (hat("kalender")) {
+        const m = d.muster || {};
+        this._setze("kalender", kalender(m.tage || [], m.von, d.kennzahlen.stand, b("kalender")));
+      }
+      if (hat("jahre")) {
+        const j = d.jahre || [];
+        this._setze("jahre", saeulen({
+          breite: b("jahre"), hoehe: 190, labels: j.map((x) => x.jahr),
+          gruppen: [
+            { name: "Einnahmen", farbe: "#43a047", werte: j.map((x) => x.einnahmen) },
+            { name: "Ausgaben", farbe: "#e53935", werte: j.map((x) => x.ausgaben) },
+            { name: "Sparen", farbe: "#fb8c00", werte: j.map((x) => x.sparen) },
+          ],
+        }));
+      }
+      if (hat("vertragdetail")) {
+        for (const el of this.shadowRoot.querySelectorAll('.chart[data-chart="vertragdetail"]')) {
+          const v = (d.vertraege || []).find((x) => x.id === el.dataset.id);
+          if (!v) continue;
+          el.innerHTML = saeulen({ breite: Math.max(260, el.clientWidth || 300), hoehe: 140, labels: v.verlauf.map((p) => datumK(p[0])), tipLabel: (i) => datum(v.verlauf[i][0]), gruppen: [{ name: "Betrag", farbe: v.richtung === "einnahme" ? "#43a047" : "#5e35b1", werte: v.verlauf.map((p) => p[1]) }] });
+        }
+      }
+    }
+
+    // ---------- Tabs
+
+    _kpi(icon, label, wert, unter = "", klasse = "") {
+      return `<div class="kpi"><div class="l"><ha-icon icon="${icon}"></ha-icon>${esc(label)}</div><div class="w ${klasse}">${wert}</div><div class="s">${unter || "&nbsp;"}</div></div>`;
+    }
+
+    _ablageBox(kurz = false) {
+      const a = this._d.ablage || {};
+      const kz = this._d.kennzahlen || {};
+      return `<div class="ablage"><div class="klein">Neuen Finanzguru-Export hier ablegen:</div><div class="pfad">📁 ${esc(a.text || "Synology Drive")}</div>
+        ${kurz ? `<div class="klein">Letzter Export vom ${datum(kz.stand)}${ok(kz.export_alter_tage) ? ` (${kz.export_alter_tage} Tage alt)` : ""} · wird automatisch übernommen</div>` : `<div class="klein">${esc(a.hilfe || "")}</div>`}</div>`;
+    }
+
+    _hinweisHtml(h) {
+      const q = h.q && this._d.quellen && this._d.quellen[h.q];
+      return `<div class="hinweis ${h.schwere} ${h.offen ? "" : "zu"}"><div class="ht">${esc(h.titel)}${h.offen ? "" : ` <span class="marke grau">${esc(h.antwort?.art || "erledigt")}</span>`}</div>
+        <div class="hx">${esc(h.text)}</div>
+        ${q ? `<div class="klein">Quelle: ${q.url ? `<a href="${esc(q.url)}" target="_blank" rel="noreferrer">${esc(q.titel)}</a>` : esc(q.titel)} (${esc(q.stand)})</div>` : ""}
+        <div class="knoepfe">${h.offen ? `<button data-aktion="antwort|${esc(h.id)}|erledigt">Erledigt</button><button data-aktion="antwort|${esc(h.id)}|spaeter">Später</button><button data-aktion="antwort|${esc(h.id)}|ignorieren">Ignorieren</button>` : `<button data-aktion="antwort|${esc(h.id)}|zuruecksetzen">Wieder zeigen</button>`}
+        ${h.vertrag ? `<button data-aktion="filtervertrag|${esc(h.vertrag)}">Buchungen</button>` : ""}${h.buchungen && h.buchungen.length ? `<button data-aktion="filtersuche|${esc(h.titel.split(": ").slice(-1)[0].split(" +")[0])}">Buchungen</button>` : ""}</div></div>`;
+    }
+
+    _tab_uebersicht() {
+      const d = this._d;
+      const kz = d.kennzahlen || {};
+      const nab = kz.naechste_abbuchung;
+      const kpis = [
+        this._kpi("mdi:bank", "Kontostand", eur(kz.kontostand_gesamt, 0), ok(kz.liquide) ? `verfügbar ${eur(kz.liquide, 0)}` : ""),
+        this._kpi("mdi:cash-plus", "Einnahmen Vormonat", eur(kz.einnahmen_vormonat, 0), `Ø ${eur(kz.schnitt_einnahmen, 0)}`, "plus"),
+        this._kpi("mdi:cash-minus", "Ausgaben Vormonat", eur(kz.ausgaben_vormonat, 0), `Ø ${eur(kz.schnitt_ausgaben, 0)}`, "minus"),
+        this._kpi("mdi:piggy-bank-outline", "Sparquote 12 M", pct(kz.sparquote_12m), `Vormonat ${pct(kz.sparquote_vormonat)}`, vz(kz.sparquote_12m)),
+        this._kpi("mdi:file-sign", "Fixkosten / Monat", eur(kz.fixkosten_monat, 0), `${kz.vertraege_aktiv || 0} Verträge · ${eur(kz.fixkosten_jahr, 0)}/Jahr`),
+        this._kpi("mdi:wallet-outline", "Frei verfügbar", eur(kz.frei_verfuegbar, 0), "fixe Einnahmen − Fixkosten − Sparen", vz(kz.frei_verfuegbar)),
+        this._kpi("mdi:calendar-arrow-right", "Nächste Abbuchung", nab ? eur(nab.betrag) : "–", nab ? `${datumK(nab.datum)} ${esc(nab.name)}` : ""),
+        this._kpi("mdi:lifebuoy", "Rücklage reicht", ok(kz.liquiditaet_monate) ? `${zahlF(kz.liquiditaet_monate, 1)} Mon.` : "–", "bei Ø-Ausgaben"),
+        this._kpi("mdi:cash-fast", "Laufender Monat", eur(kz.ausgaben_monat, 0), `Einnahmen ${eur(kz.einnahmen_monat, 0)}`, "minus"),
+        this._kpi("mdi:alert-circle-outline", "Offene Hinweise", String(kz.hinweise_offen ?? 0), kz.hinweise_hoch ? `${kz.hinweise_hoch} wichtig` : "", kz.hinweise_hoch ? "minus" : ""),
+      ].join("");
+      const hinweise = (d.hinweise || []).filter((h) => h.offen).slice(0, 4);
+      const termine = (d.termine || []).slice(0, 8);
+      const p = d.prognose;
+      return `
+        <div class="kpis">${kpis}</div>
+        ${hinweise.length ? `<h3><ha-icon icon="mdi:lightbulb-on-outline"></ha-icon>Wichtig<span class="r"><a href="#" data-tab="pruefungen">alle ${(d.hinweise || []).filter((h) => h.offen).length}</a></span></h3>${hinweise.map((h) => this._hinweisHtml(h)).join("")}` : ""}
+        <h3><ha-icon icon="mdi:chart-bar"></ha-icon>Einnahmen und Ausgaben je Monat</h3>
+        <div class="leg"><span><i style="background:#43a047"></i>Einnahmen</span><span><i style="background:#e53935"></i>Ausgaben</span><span><i style="background:#fb8c00"></i>Sparen</span><span><i style="background:${BLAU}"></i>Übrig</span></div>
+        <div class="chart" data-chart="monate"></div>
+        <div class="grid2">
+          <div><h3><ha-icon icon="mdi:chart-line"></ha-icon>Kontostände</h3><div class="chart" data-chart="saldo"></div></div>
+          <div><h3><ha-icon icon="mdi:calendar-month-outline"></ha-icon>Ausgaben diesen Monat<span class="r">gegen Ø</span></h3><div class="chart" data-chart="verlauf"></div></div>
+        </div>
+        ${p ? `<h3><ha-icon icon="mdi:crystal-ball"></ha-icon>Prognose Girokonto 90 Tage<span class="r">tiefster Stand ${eur(p.tiefpunkt.saldo, 0)} am ${datumK(p.tiefpunkt.datum)}</span></h3><div class="chart" data-chart="prognose"></div><div class="klein">Regelmäßige Buchungen der Verträge plus übliche sonstige Ausgaben (${eur(p.je_tag_sonstiges)} am Tag).</div>` : ""}
+        <h3><ha-icon icon="mdi:calendar-clock"></ha-icon>Nächste Zahlungen</h3>
+        ${termine.length ? termine.map((t) => `<div class="zeile klickbar" data-aktion="filtervertrag|${esc(t.vertrag)}"><div><div class="n">${esc(t.name)}</div><div class="u">${datum(t.datum)} · ${esc(t.zyklus)}</div></div><div class="b ${t.richtung === "einnahme" ? "plus" : ""}">${t.richtung === "einnahme" ? "+" : "−"}${t.variabel ? "ca. " : ""}${eur(t.betrag)}</div></div>`).join("") : `<div class="leer">Keine Termine erkannt</div>`}
+        ${this._ablageBox(true)}`;
+    }
+
+    _tab_buchungen() {
+      const d = this._d;
+      const f = this._f;
+      const konten = (d.konten || []).map((k) => `<option value="${esc(k.name)}" ${f.konto === k.name ? "selected" : ""}>${esc(k.name)}</option>`).join("");
+      const haupt = [...new Set((d.kategorien_namen || []).map((k) => k.split("/")[0]))];
+      const kats = haupt.map((h) => `<option value="${esc(h)}" ${f.kategorie === h ? "selected" : ""}>${esc(h)}</option>`).join("") + (f.kategorie && f.kategorie.includes("/") ? `<option value="${esc(f.kategorie)}" selected>${esc(f.kategorie)}</option>` : "");
+      const zeitraeume = [["30", "30 Tage"], ["90", "90 Tage"], ["12m", "12 Monate"], ["jahr", "Dieses Jahr"], ["vorjahr", "Vorjahr"], ["alle", "Alles"]];
+      if (f.zeitraum && f.zeitraum.startsWith("j") && f.zeitraum !== "jahr") zeitraeume.push([f.zeitraum, `Jahr ${f.zeitraum.slice(1)}`]);
+      const vertrag = f.vertrag && (d.vertraege || []).find((v) => v.id === f.vertrag);
+      return `
+        <div class="filter">
+          <input class="suche" data-filter="suche" type="search" placeholder="Suchen: Händler, Zweck, Betrag … (mit -wort ausschließen)" value="${esc(f.suche)}">
+          <select data-filter="konto"><option value="">Alle Konten</option>${konten}</select>
+          <select data-filter="kategorie"><option value="">Alle Kategorien</option>${kats}</select>
+          <select data-filter="richtung"><option value="">Ein- und Ausgänge</option><option value="aus" ${f.richtung === "aus" ? "selected" : ""}>nur Abbuchungen</option><option value="ein" ${f.richtung === "ein" ? "selected" : ""}>nur Gutschriften</option></select>
+          <select data-filter="zeitraum">${zeitraeume.map(([k, n]) => `<option value="${k}" ${f.zeitraum === k ? "selected" : ""}>${n}</option>`).join("")}</select>
+          <select data-filter="sortierung"><option value="datum_ab">Neueste zuerst</option><option value="datum_auf" ${f.sortierung === "datum_auf" ? "selected" : ""}>Älteste zuerst</option><option value="betrag_ab" ${f.sortierung === "betrag_ab" ? "selected" : ""}>Größte Beträge</option><option value="betrag_auf" ${f.sortierung === "betrag_auf" ? "selected" : ""}>Kleinste Beträge</option></select>
+        </div>
+        ${vertrag || f.steuer ? `<div class="chips">${vertrag ? `<button class="an" data-aktion="filterleeren">Vertrag: ${esc(vertrag.name)} ✕</button>` : ""}${f.steuer ? `<button class="an" data-aktion="filterleeren">${esc(STEUER_NAMEN[f.steuer] || f.steuer)} ✕</button>` : ""}</div>` : ""}
+        <div class="knoepfe"><button data-aktion="filterleeren">Filter zurücksetzen</button><button data-aktion="csv|buchungen">Als CSV herunterladen</button></div>
+        <div class="ergebnis">${this._trefferHtml()}</div>`;
+    }
+
+    _trefferHtml() {
+      const r = this._treffer;
+      if (!r) return `<div class="lade">Suche …</div>`;
+      if (r.fehler) return `<div class="fehler">${esc(r.fehler)}</div>`;
+      const kat = (r.kategorien || []).slice(0, 8).map(([k, v]) => ({ label: k, wert: v, farbe: farbeFuer(k), klick: `filterkat|${k}` }));
+      const zeilen = r.buchungen.map((b) => this._buchungZeile(b)).join("");
+      return `
+        <div class="kpis">
+          ${this._kpi("mdi:counter", "Treffer", zahlF(r.anzahl), r.von ? `${datum(r.von)} – ${datum(r.bis)}` : "")}
+          ${this._kpi("mdi:arrow-down-bold", "Abbuchungen", eur(r.summe_aus, 0), "", "minus")}
+          ${this._kpi("mdi:arrow-up-bold", "Gutschriften", eur(r.summe_ein, 0), "", "plus")}
+          ${this._kpi("mdi:scale-balance", "Saldo", eurVz(r.saldo, 0), "", vz(r.saldo))}
+        </div>
+        ${kat.length > 1 ? `<div class="box">${hbalken(kat)}</div>` : ""}
+        ${zeilen || `<div class="leer">Keine Buchungen gefunden</div>`}
+        ${r.seiten > 1 ? `<div class="seiten"><button class="k" data-aktion="seite|${r.seite - 1}" ${r.seite <= 1 ? "disabled" : ""}>‹</button>Seite ${r.seite} von ${r.seiten}<button class="k" data-aktion="seite|${r.seite + 1}" ${r.seite >= r.seiten ? "disabled" : ""}>›</button></div>` : ""}`;
+    }
+
+    _buchungZeile(b, mitStand) {
+      const id = `b:${b.id}`;
+      const auf = this._offen.has(id);
+      const marken = [
+        b.vertrag_name ? `<span class="marke">Vertrag</span>` : "",
+        b.umbuchung ? `<span class="marke grau">Umbuchung</span>` : "",
+        b.steuer ? `<span class="marke orange">Steuer</span>` : "",
+        b.kategorie_quelle === "eigen" || b.kategorie_quelle === "regel" ? `<span class="marke gruen">eigene Kategorie</span>` : "",
+      ].join("");
+      const name = b.gegenpartei || (b.zweck || "").slice(0, 50) || "Buchung";
+      const katText = `${b.kategorie}${b.unterkategorie && b.unterkategorie !== b.kategorie ? `/${b.unterkategorie}` : ""}`;
+      return `<div class="zeile klickbar" data-aktion="umschalten|${esc(id)}">
+        <div><div class="n">${esc(name)}${marken}</div><div class="u">${datum(b.datum)} · ${esc(b.kategorie)}${b.unterkategorie && b.unterkategorie !== b.kategorie ? ` / ${esc(b.unterkategorie)}` : ""} · ${esc(b.konto)}</div></div>
+        <div><div class="b ${b.betrag > 0 ? "plus" : ""}">${eurVz(b.betrag)}</div><div class="bu">${mitStand && ok(b.stand) ? `Stand ${eur(b.stand)}` : esc(b.umsatzart || "")}</div></div>
+        ${auf ? `<div class="det" data-aktion="nichts">
+          <div>${esc(b.zweck || "–")}</div>
+          ${b.vertrag_name ? `<div class="klein">Vertrag: <a href="#" data-aktion="filtervertrag|${esc(b.vertrag)}">${esc(b.vertrag_name)}</a></div>` : ""}
+          ${ok(b.kontostand) ? `<div class="klein">Kontostand danach: ${eur(b.kontostand)}</div>` : ""}
+          <div class="feld"><div><label>Kategorie (Haupt/Unter)</label><input name="kategorie" list="katliste" value="${esc(katText)}" data-alt="${esc(katText)}"></div>
+          <div><label>Notiz</label><input name="notiz" value="${esc(b.notiz || "")}"></div></div>
+          <label class="klein"><input type="checkbox" name="regel"> als Regel für alle Buchungen mit dem Text</label> <input name="regeltext" value="${esc((b.gegenpartei || "").toLowerCase().split(" ").slice(0, 2).join(" "))}" style="font:inherit;font-size:.8rem;padding:3px 6px;border-radius:8px;border:1px solid var(--divider-color);background:var(--card-background-color);color:var(--primary-text-color)">
+          <datalist id="katliste">${(this._d.kategorien_namen || []).map((k) => `<option value="${esc(k)}">`).join("")}</datalist>
+          <div class="knoepfe"><button class="k haupt" data-aktion="buchungspeichern|${esc(b.id)}">Speichern</button><button data-aktion="filtersuche|${esc(name.split(" ").slice(0, 2).join(" "))}">Ähnliche Buchungen</button></div>
+        </div>` : ""}
+      </div>`;
+    }
+
+    _tab_auszug() {
+      const d = this._d;
+      const liste = d.auszuege || [];
+      if (!liste.length) return `<div class="leer">Noch keine Buchungen</div>${this._ablageBox()}`;
+      const konto = liste.find((a) => a.konto === this._auszugKonto) || liste[0];
+      const a = this._auszug;
+      const monate = konto.monate.map((m) => `<option value="${m.monat}" ${m.monat === this._auszugMonat ? "selected" : ""}>${monatL(m.monat)} (${m.anzahl})</option>`).join("");
+      let tabelle = `<div class="lade">Auszug wird geladen …</div>`;
+      if (a && a.fehler) tabelle = `<div class="fehler">${esc(a.fehler)}</div>`;
+      else if (a && a.konto === konto.konto) {
+        tabelle = `
+          <div class="kpis">
+            ${this._kpi("mdi:ray-start", "Anfangsstand", eur(a.anfang), `1. ${monatL(a.monat)}`)}
+            ${this._kpi("mdi:arrow-up-bold", "Gutschriften", eur(a.ein), "", "plus")}
+            ${this._kpi("mdi:arrow-down-bold", "Abbuchungen", eur(a.aus), "", "minus")}
+            ${this._kpi("mdi:ray-end", "Endstand", eur(a.ende), `${a.anzahl} Buchungen`)}
+          </div>
+          <div class="knoepfe"><button data-aktion="csv|auszug">Als CSV herunterladen</button></div>
+          ${a.buchungen.map((b) => this._buchungZeile(b, true)).join("") || `<div class="leer">Keine Buchungen in diesem Monat</div>`}`;
+      }
+      return `<div class="filter">
+          <select data-auszug="konto">${liste.map((x) => `<option value="${esc(x.konto)}" ${x.konto === konto.konto ? "selected" : ""}>${esc(x.konto)}</option>`).join("")}</select>
+          <select data-auszug="monat">${monate}</select>
+        </div>${tabelle}`;
+    }
+
+    _vertragZeile(v) {
+      const id = `v:${v.id}`;
+      const auf = this._offen.has(id);
+      const pa = (v.preisaenderungen || []).slice(-1)[0];
+      const status = v.status === "aktiv" ? "" : v.status === "überfällig" ? `<span class="marke rot">ausgeblieben</span>` : `<span class="marke grau">beendet ${datumK(v.letzte)}</span>`;
+      const marken = [
+        status,
+        v.gekuendigt ? `<span class="marke grau">gekündigt</span>` : "",
+        v.variabel ? `<span class="marke orange">variabel</span>` : "",
+        pa && pa.neu > pa.alt && v.status !== "beendet" ? `<span class="marke rot">+${zahlF(pa.prozent, 1)} % seit ${datumK(pa.datum)}</span>` : "",
+        v.quelle === "finanzguru" ? `<span class="marke grau">Finanzguru</span>` : "",
+        v.sicherheit === "niedrig" ? `<span class="marke grau">unsicher</span>` : "",
+        v.umbuchung ? `<span class="marke grau">Umbuchung</span>` : "",
+      ].join("");
+      return `<div class="zeile klickbar" data-aktion="umschalten|${esc(id)}">
+        <div><div class="n">${esc(v.name)}${marken}</div><div class="u">${esc(v.zyklus)} · ${esc(v.kategorie)}${v.unterkategorie && v.unterkategorie !== v.kategorie ? ` / ${esc(v.unterkategorie)}` : ""} · ${esc(v.zahlart)}${v.naechste ? ` · nächste ${datumK(v.naechste)}` : ""}</div></div>
+        <div><div class="b ${v.richtung === "einnahme" ? "plus" : ""}">${v.variabel ? "ca. " : ""}${eur(v.betrag)}</div><div class="bu">${eur(v.jahresbetrag, 0)} / Jahr</div></div>
+        ${auf ? `<div class="det" data-aktion="nichts">
+          <div class="chart" data-chart="vertragdetail" data-id="${esc(v.id)}"></div>
+          <table><tr><td>Seit</td><td class="z">${datum(v.erste)}</td><td>Zahlungen</td><td class="z">${v.anzahl} · ${eur(v.summe, 0)}</td></tr>
+          <tr><td>Konto</td><td class="z">${esc(v.konto)}</td><td>Erkannt</td><td class="z">${esc(v.quelle)} · ${esc(v.sicherheit)}</td></tr>
+          ${v.spanne ? `<tr><td>Spanne</td><td class="z">${eur(v.spanne[0])} – ${eur(v.spanne[1])}</td><td>Monatlich</td><td class="z">${eur(v.monatsbetrag)}</td></tr>` : ""}</table>
+          ${(v.preisaenderungen || []).length ? `<div class="klein" style="margin-top:6px">Preisänderungen: ${v.preisaenderungen.map((p) => `${datum(p.datum)}: ${eur(p.alt)} → ${eur(p.neu)} (${p.prozent > 0 ? "+" : ""}${zahlF(p.prozent, 1)} %)`).join(" · ")}</div>` : ""}
+          <div class="feld">
+            <div><label>Name</label><input name="name" value="${esc((v.anpassung || {}).name || "")}" placeholder="${esc(v.name_erkannt || v.name)}"></div>
+            <div><label>Kategorie (Haupt/Unter)</label><input name="kategorie" list="katliste2" value="${esc((v.anpassung || {}).kategorie || "")}" placeholder="${esc(v.kategorie)}/${esc(v.unterkategorie)}"></div>
+            <div><label>Gekündigt zum</label><input name="gekuendigt" type="date" value="${esc(v.gekuendigt || "")}"></div>
+            <div><label>Notiz</label><input name="notiz" value="${esc(v.notiz || "")}"></div>
+          </div>
+          <datalist id="katliste2">${(this._d.kategorien_namen || []).map((k) => `<option value="${esc(k)}">`).join("")}</datalist>
+          <label class="klein"><input type="checkbox" name="ignorieren" ${v.ignoriert ? "checked" : ""}> kein Vertrag – ignorieren</label>
+          <div class="knoepfe"><button class="k haupt" data-aktion="vertragspeichern|${esc(v.id)}">Speichern</button><button data-aktion="filtervertrag|${esc(v.id)}">Alle Buchungen</button>${v.angepasst ? `<button data-aktion="vertragzurueck|${esc(v.id)}">Eigene Angaben löschen</button>` : ""}</div>
+        </div>` : ""}
+      </div>`;
+    }
+
+    _tab_vertraege() {
+      const d = this._d;
+      const z = d.vertraege_zusammenfassung || {};
+      const kz = d.kennzahlen || {};
+      const alle = d.vertraege || [];
+      const gruppen = {
+        ausgaben: alle.filter((v) => v.status !== "beendet" && v.richtung === "ausgabe" && !v.sparen && !v.umbuchung && !v.ignoriert),
+        einnahmen: alle.filter((v) => v.status !== "beendet" && v.richtung === "einnahme" && !v.umbuchung && !v.ignoriert),
+        sparen: alle.filter((v) => v.status !== "beendet" && (v.sparen || v.umbuchung) && !v.ignoriert),
+        beendet: alle.filter((v) => v.status === "beendet" && !v.ignoriert),
+        ignoriert: alle.filter((v) => v.ignoriert),
+      };
+      const namen = { ausgaben: "Ausgaben", einnahmen: "Einnahmen", sparen: "Sparen & Umbuchungen", beendet: "Beendet", ignoriert: "Ignoriert" };
+      const g = this._vertragGruppe;
+      const top = gruppen.ausgaben.slice().sort((a, b) => b.jahresbetrag - a.jahresbetrag).slice(0, 12).map((v) => ({ label: v.name, wert: v.jahresbetrag, farbe: farbeFuer(v.kategorie), text: `${eur(v.jahresbetrag, 0)}`, klick: `umschalten|v:${v.id}` }));
+      const zyklen = Object.entries(z.je_zyklus || {}).map(([k, v]) => ({ label: k, wert: v, farbe: "#5e35b1" }));
+      const termine = d.termine || [];
+      return `
+        <div class="kpis">
+          ${this._kpi("mdi:file-sign", "Fixkosten / Monat", eur(z.fixkosten_monat, 0), `${z.anzahl_fix || 0} Verträge`)}
+          ${this._kpi("mdi:calendar-range", "Fixkosten / Jahr", eur(z.fixkosten_jahr, 0), "")}
+          ${this._kpi("mdi:cash-plus", "Feste Einnahmen", eur(z.fixe_einnahmen_monat, 0), `${z.anzahl_einnahmen || 0} je Monat`, "plus")}
+          ${this._kpi("mdi:piggy-bank-outline", "Sparraten", eur(z.sparraten_monat, 0), "je Monat")}
+          ${this._kpi("mdi:play-box-multiple-outline", "Abos", eur(kz.abos_jahr, 0), `${kz.abos_anzahl || 0} Abos im Jahr`)}
+          ${this._kpi("mdi:alert-outline", "Ausgeblieben", String(z.ueberfaellig || 0), "Zahlung fehlt", z.ueberfaellig ? "minus" : "")}
+        </div>
+        <div class="grid2">
+          <div><h3><ha-icon icon="mdi:chart-donut"></ha-icon>Fixkosten nach Kategorie</h3><div class="ringbox"><div class="chart" data-chart="vertragring" style="width:auto"></div><div class="liste">${hbalken(Object.entries(z.je_kategorie || {}).map(([k, v]) => ({ label: k, wert: v, farbe: farbeFuer(k), text: `${eur(v, 0)}/J` })))}</div></div></div>
+          <div><h3><ha-icon icon="mdi:sort-descending"></ha-icon>Teuerste Verträge im Jahr</h3>${hbalken(top)}</div>
+        </div>
+        ${zyklen.length ? `<h3><ha-icon icon="mdi:sync"></ha-icon>Nach Zyklus (Jahressumme)</h3>${hbalken(zyklen)}` : ""}
+        <h3><ha-icon icon="mdi:format-list-bulleted"></ha-icon>Alle erkannten Verträge</h3>
+        <div class="chips">${Object.keys(gruppen).map((k) => `<button class="${g === k ? "an" : ""}" data-aktion="gruppe|${k}">${namen[k]} (${gruppen[k].length})</button>`).join("")}</div>
+        ${gruppen[g].map((v) => this._vertragZeile(v)).join("") || `<div class="leer">Keine</div>`}
+        <div class="klein" style="margin-top:6px">Automatisch erkannt aus wiederkehrenden Buchungen (gleicher Empfänger bzw. SEPA-Mandat, regelmäßiger Abstand, ähnlicher Betrag) und aus den Verträgen, die Finanzguru kennt. Antippen zum Umbenennen, Einordnen, Ignorieren oder als gekündigt Markieren.</div>
+        <h3><ha-icon icon="mdi:calendar-clock"></ha-icon>Zahlungen der nächsten Wochen</h3>
+        ${termine.map((t) => `<div class="zeile"><div><div class="n">${esc(t.name)}</div><div class="u">${datum(t.datum)} · ${esc(t.konto || "")}</div></div><div class="b ${t.richtung === "einnahme" ? "plus" : ""}">${t.richtung === "einnahme" ? "+" : "−"}${t.variabel ? "ca. " : ""}${eur(t.betrag)}</div></div>`).join("") || `<div class="leer">Keine</div>`}`;
+    }
+
+    _tab_kategorien() {
+      const d = this._d;
+      const k = d.kategorien || {};
+      const z = k[this._zeitraum] || {};
+      const chips = Object.keys(ZEITRAUM_NAMEN).map((x) => `<button class="${this._zeitraum === x ? "an" : ""}" data-aktion="zeitraum|${x}">${ZEITRAUM_NAMEN[x]}</button>`).join("");
+      const liste = (z.kategorien || []).map((x) => {
+        const id = `k:${x.name}`;
+        const auf = this._offen.has(id);
+        return `<div class="zeile klickbar" data-aktion="umschalten|${esc(id)}"><div><div class="n"><i style="display:inline-block;width:10px;height:10px;border-radius:3px;background:${farbeFuer(x.name)};margin-right:6px"></i>${esc(x.name)}${x.sparen ? ` <span class="marke">Sparen</span>` : ""}</div><div class="u">${x.anzahl} Buchungen${ok(x.anteil) ? ` · ${pct(x.anteil)}` : ""}</div></div><div class="b">${eur(x.summe, 0)}</div>
+          ${auf ? `<div class="det" data-aktion="nichts">${hbalken(x.unter.map(([n, v]) => ({ label: n, wert: v, farbe: farbeFuer(x.name), klick: `filterkat|${x.name}/${n}` })))}<div class="knoepfe"><button data-aktion="filterkat|${esc(x.name)}">Buchungen anzeigen</button></div></div>` : ""}</div>`;
+      }).join("");
+      const trend = (k.trend || []).map((t) => `<tr><td>${esc(t.name)}</td><td class="z">${eur(t.schnitt, 0)}</td><td class="z">${eur(t.letzter_monat, 0)}</td><td class="z ${ok(t.abweichung) ? (t.abweichung > 0.15 ? "minus" : t.abweichung < -0.15 ? "plus" : "") : ""}">${ok(t.abweichung) ? `${t.abweichung > 0 ? "+" : ""}${pct(t.abweichung)}` : "–"}</td><td class="z">${eur(t.laufend, 0)}</td></tr>`).join("");
+      const ein = (z.einnahmen || []).map(([n, v]) => ({ label: n, wert: v, farbe: "#43a047" }));
+      return `
+        <div class="chips">${chips}</div>
+        <div class="ringbox"><div class="chart" data-chart="katring" style="width:auto"></div><div class="liste">${liste || `<div class="leer">Keine Ausgaben</div>`}</div></div>
+        <h3><ha-icon icon="mdi:chart-bar-stacked"></ha-icon>Wichtigste Kategorien je Monat</h3>
+        <div class="leg">${((k.verlauf || {}).reihen || []).map((r) => `<span><i style="background:${farbeFuer(r.name)}"></i>${esc(r.name)}</span>`).join("")}</div>
+        <div class="chart" data-chart="katverlauf"></div>
+        <h3><ha-icon icon="mdi:trending-up"></ha-icon>Vergleich mit dem Schnitt</h3>
+        <table><tr><th>Kategorie</th><th class="z">Ø Monat</th><th class="z">Letzter Monat</th><th class="z">Abweichung</th><th class="z">Laufend</th></tr>${trend}</table>
+        ${ein.length ? `<h3><ha-icon icon="mdi:cash-plus"></ha-icon>Einnahmen ${esc(ZEITRAUM_NAMEN[this._zeitraum])}</h3>${hbalken(ein)}` : ""}`;
+    }
+
+    _tab_analysen() {
+      const d = this._d;
+      const h = (d.haendler || []).slice(0, 15).map((x) => ({ label: x.name, wert: x.summe, farbe: x.fix ? "#5e35b1" : farbeFuer(x.kategorie), text: `${eur(x.summe, 0)} · ${x.anzahl}×`, tip: `<b>${esc(x.name)}</b><br>${eur(x.summe)} in ${x.anzahl} Buchungen<br>Ø ${eur(x.schnitt)} · zuletzt ${datum(x.letzte)}<br>${esc(x.kategorie)}`, klick: `filtersuche|${x.name.split(" ").slice(0, 2).join(" ")}` }));
+      const jahre = (d.jahre || []).slice().reverse().map((j) => `<tr><td>${j.jahr}</td><td class="z plus">${eur(j.einnahmen, 0)}</td><td class="z minus">${eur(j.ausgaben, 0)}</td><td class="z">${eur(j.sparen, 0)}</td><td class="z ${vz(j.netto)}">${eurVz(j.netto, 0)}</td><td class="z">${pct(j.sparquote)}</td></tr>`).join("");
+      const konten = (d.konten || []).map((k) => `<div class="zeile"><div><div class="n">${esc(k.name)} <span class="marke grau">${esc(k.typ)}</span></div><div class="u">${zahlF(k.anzahl)} Buchungen · ${datum(k.von)} – ${datum(k.bis)}${k.negativ_tage ? ` · <span class="minus">${k.negativ_tage} Tage im Minus</span>` : ""}${k.luecken ? ` · ${k.luecken} Lücken` : ""}</div></div>
+          <div><div class="b">${ok(k.kontostand) ? eur(k.kontostand) : "–"}</div><div class="bu">${ok(k.veraenderung_30) ? `30 T: ${eurVz(k.veraenderung_30, 0)}` : ok(k.kontostand) ? "" : "ohne Kontostand"}</div></div>${k.verlauf ? `<div style="grid-column:1/-1">${spark(k.verlauf.slice(-26), BLAU, 220, 30)}</div>` : ""}</div>`).join("");
+      return `
+        <h3><ha-icon icon="mdi:calendar-blank-multiple"></ha-icon>Ausgaben je Tag (12 Monate, ohne Verträge)</h3>
+        <div class="chart" data-chart="kalender" style="overflow-x:auto"></div>
+        <div class="grid2">
+          <div><h3><ha-icon icon="mdi:calendar-week"></ha-icon>Wochentage (Ø je Woche)</h3><div class="chart" data-chart="wochentage"></div></div>
+          <div><h3><ha-icon icon="mdi:chart-histogram"></ha-icon>Größe der Ausgaben</h3><div class="chart" data-chart="stufen"></div></div>
+        </div>
+        <h3><ha-icon icon="mdi:store-outline"></ha-icon>Wo das Geld hingeht (12 Monate)</h3>${hbalken(h)}
+        <div class="grid2">
+          <div><h3><ha-icon icon="mdi:chart-bar-stacked"></ha-icon>Fix und variabel</h3><div class="leg"><span><i style="background:#5e35b1"></i>Fix (Verträge)</span><span><i style="background:#00acc1"></i>Variabel</span></div><div class="chart" data-chart="fixvar"></div></div>
+          <div><h3><ha-icon icon="mdi:piggy-bank-outline"></ha-icon>Sparquote je Monat</h3><div class="chart" data-chart="sparquote"></div></div>
+        </div>
+        <div class="grid2">
+          <div><h3><ha-icon icon="mdi:cash"></ha-icon>Bargeld und Gebühren</h3><div class="leg"><span><i style="background:#6d4c41"></i>Bargeld</span><span><i style="background:#e53935"></i>Gebühren</span></div><div class="chart" data-chart="bargeld"></div></div>
+          <div><h3><ha-icon icon="mdi:calendar-range"></ha-icon>Jahre</h3><div class="chart" data-chart="jahre"></div></div>
+        </div>
+        <table><tr><th>Jahr</th><th class="z">Einnahmen</th><th class="z">Ausgaben</th><th class="z">Sparen</th><th class="z">Übrig</th><th class="z">Sparquote</th></tr>${jahre}</table>
+        <h3><ha-icon icon="mdi:bank-outline"></ha-icon>Konten</h3>${konten}`;
+    }
+
+    _tab_pruefungen() {
+      const d = this._d;
+      const p = d.pruefungen || {};
+      const hinweise = d.hinweise || [];
+      const offen = hinweise.filter((h) => h.offen);
+      const zu = hinweise.filter((h) => !h.offen);
+      const ab = p.abgleich || {};
+      const erst = (d.erstattungen || []).slice(0, 15).map((e) => `<div class="zeile"><div><div class="n">${esc(e.name)}</div><div class="u">${datum(e.datum)} · ${e.kauf ? `zu Kauf vom ${datum(e.kauf.datum)} (${e.kauf.tage} Tage)` : "ohne passenden Kauf"}</div></div><div class="b plus">+${eur(e.betrag)}</div></div>`).join("");
+      const quellen = Object.entries(p.kategorie_quellen || {}).map(([k, v]) => `${{ finanzguru: "Finanzguru", peBs: "Stichwörter", eigen: "eigene", regel: "Regeln" }[k] || k}: ${zahlF(v)}`).join(" · ");
+      const regeln = (d.anpassungen?.regeln || []).map((r) => `<div class="zeile"><div><div class="n">„${esc(r.text)}“ → ${esc(r.kategorie)}</div></div><div><button class="k" data-aktion="regelweg|${esc(r.text)}">Löschen</button></div></div>`).join("");
+      return `
+        <h3><ha-icon icon="mdi:alert-circle-outline"></ha-icon>Hinweise und Vorschläge<span class="r">${offen.length} offen</span></h3>
+        ${offen.map((h) => this._hinweisHtml(h)).join("") || `<div class="leer">Alles in Ordnung 👍</div>`}
+        ${zu.length ? `<h3><ha-icon icon="mdi:check-all"></ha-icon>Erledigt und ignoriert</h3>${zu.map((h) => this._hinweisHtml(h)).join("")}` : ""}
+        <h3><ha-icon icon="mdi:link-variant"></ha-icon>Lücken im Export</h3>
+        ${(p.luecken || []).length ? `<table><tr><th>Konto</th><th>Zwischen</th><th class="z">fehlt</th></tr>${p.luecken.map((l) => `<tr><td>${esc(l.konto)}</td><td>${datum(l.nach)} – ${datum(l.bis)}</td><td class="z">${eurVz(l.differenz)}</td></tr>`).join("")}</table>` : `<div class="leer">Die Kontostände passen lückenlos zu den Buchungen.</div>`}
+        ${(p.ohne_kontostand || []).length ? `<div class="klein">Ohne Kontostand im Export (nicht prüfbar): ${p.ohne_kontostand.map(esc).join(", ")}</div>` : ""}
+        <h3><ha-icon icon="mdi:compare-horizontal"></ha-icon>Abgleich mit Finanzguru</h3>
+        <div class="box klein">${ab.beide || 0} Verträge erkennen beide. ${(ab.nur_pebs || []).length} nur peBs, ${(ab.nur_finanzguru || []).length} nur Finanzguru.</div>
+        ${(ab.nur_pebs || []).length ? `<div class="klein"><b>Nur von peBs erkannt:</b> ${ab.nur_pebs.map((v) => `${esc(v.name)} (${eur(v.betrag)} ${esc(v.zyklus)})`).join(", ")}</div>` : ""}
+        ${(ab.nur_finanzguru || []).length ? `<div class="klein"><b>Nur Finanzguru:</b> ${ab.nur_finanzguru.map((v) => `${esc(v.name)} (${eur(v.betrag)} ${esc(v.zyklus)})`).join(", ")}</div>` : ""}
+        <h3><ha-icon icon="mdi:cash-refund"></ha-icon>Erstattungen und Gutschriften (12 Monate)</h3>${erst || `<div class="leer">Keine</div>`}
+        <h3><ha-icon icon="mdi:tag-multiple-outline"></ha-icon>Kategorien</h3>
+        <div class="klein">Herkunft der Kategorien: ${quellen || "–"}${p.entfernt ? ` · ${p.entfernt} Buchungen von Finanzguru ersetzt` : ""}</div>
+        ${regeln ? `<div style="margin-top:6px"><b class="klein">Eigene Regeln</b>${regeln}</div>` : `<div class="klein">Eigene Regeln entstehen beim Ändern einer Kategorie in der Buchungsliste („als Regel“).</div>`}`;
+    }
+
+    _tab_steuer() {
+      const d = this._d;
+      const jahre = d.steuer || [];
+      if (!jahre.length) return `<div class="leer">Keine steuerlich interessanten Zahlungen gefunden.</div>`;
+      const q = d.quellen || {};
+      return `<div class="box klein">Zahlungen, die in der Steuererklärung eine Rolle spielen können – erkannt an Empfänger und Verwendungszweck. Das Finanzamt entscheidet im Einzelfall; Rechnungen aufheben. Keine Steuerberatung.</div>
+        ${jahre.map((j) => `<h3><ha-icon icon="mdi:calendar"></ha-icon>${j.jahr}${j.laufend ? " (läuft)" : ""}</h3>
+          ${j.arten.map((a) => {
+            const id = `s:${j.jahr}:${a.art}`;
+            const auf = this._offen.has(id);
+            const quelle = a.q && q[a.q];
+            return `<div class="zeile klickbar" data-aktion="umschalten|${esc(id)}"><div><div class="n">${esc(STEUER_NAMEN[a.art] || a.art)}</div><div class="u">${a.anzahl} Zahlungen${ok(a.max_ermaessigung) ? ` · bis ${eur(a.max_ermaessigung)} Steuerermäßigung möglich` : ""}${ok(a.sonderausgaben) ? ` · ${eur(a.sonderausgaben)} als Sonderausgaben` : ""}${ok(a.bis_300) ? ` · ${a.bis_300}× bis 300 €, ${a.ueber_300}× darüber` : ""}</div></div><div class="b">${eur(a.summe)}</div>
+              ${auf ? `<div class="det" data-aktion="nichts"><div>${esc(a.text || "")}</div>${quelle ? `<div class="klein">Quelle: ${quelle.url ? `<a href="${esc(quelle.url)}" target="_blank" rel="noreferrer">${esc(quelle.titel)}</a>` : esc(quelle.titel)} (${esc(quelle.stand)})</div>` : ""}
+                <table>${a.posten.map((p) => `<tr><td>${datum(p.datum)}</td><td>${esc(p.name)}<div class="klein">${esc(p.zweck)}</div></td><td class="z">${eur(p.betrag)}</td></tr>`).join("")}</table>
+                ${a.anzahl > a.posten.length ? `<div class="klein">… und ${a.anzahl - a.posten.length} weitere</div>` : ""}
+                ${!["versicherung", "kontofuehrung"].includes(a.art) ? `<div class="knoepfe"><button data-aktion="filtersteuer|${esc(a.art)}|${j.jahr}">Alle Buchungen</button></div>` : ""}</div>` : ""}</div>`;
+          }).join("")}`).join("")}`;
+    }
+
+    _tab_import() {
+      const d = this._d;
+      const st = d.status || {};
+      const importe = d.importe || [];
+      return `
+        ${this._ablageBox()}
+        <div class="box">
+          <b>So kommt ein neuer Export hinein</b>
+          <ol class="klein" style="margin:6px 0 0 18px;padding:0">
+            <li>Finanzguru-App öffnen → Startseite → Benutzer-Symbol oben rechts → <b>„Buchungen exportieren“</b> (braucht Finanzguru PLUS).</li>
+            <li>Die Excel-Datei in den Ordner oben speichern (z. B. über die Synology-Drive-App: Teilen → Drive). Den Namen nicht ändern – ältere Exporte dürfen liegen bleiben.</li>
+            <li>Home Assistant prüft den Ordner alle paar Minuten, übernimmt nur neue Buchungen (ohne Doppelte) und speichert sie dauerhaft – auch wenn ein späterer Export kürzer ist.</li>
+          </ol>
+        </div>
+        <div class="knoepfe"><button class="k haupt" data-aktion="pruefen">Jetzt prüfen</button><button data-aktion="pruefen|neu">Alle Exporte neu einlesen</button></div>
+        <h3><ha-icon icon="mdi:information-outline"></ha-icon>Status</h3>
+        <table>
+          <tr><td>Zustand</td><td>${esc(st.zustand || "–")}</td></tr>
+          <tr><td>Letzte Prüfung</td><td>${zeit(st.letzte_pruefung)}</td></tr>
+          <tr><td>Letzter Import</td><td>${zeit(st.letzter_import)}</td></tr>
+          <tr><td>Ordner</td><td>${(st.ordner || []).map(esc).join("<br>") || "–"}</td></tr>
+          <tr><td>Dateien im Ordner</td><td>${(st.dateien || []).map((x) => `${esc(x.name)} <span class="klein">(${zahlF(x.groesse / 1024)} KB)</span>`).join("<br>") || "–"}</td></tr>
+          ${(st.meldungen || []).length ? `<tr><td>Meldungen</td><td class="minus">${st.meldungen.map(esc).join("<br>")}</td></tr>` : ""}
+        </table>
+        <h3><ha-icon icon="mdi:history"></ha-icon>Importe</h3>
+        ${importe.length ? `<table><tr><th>Zeit</th><th>Datei</th><th class="z">neu</th><th class="z">geändert</th><th class="z">gesamt</th></tr>${importe.map((i) => `<tr><td>${zeit(i.zeit)}</td><td>${esc(i.datei)}<div class="klein">${datum(i.von)} – ${datum(i.bis)} · ${(i.konten || []).length} Konten</div></td><td class="z">${zahlF(i.neu)}</td><td class="z">${zahlF(i.geaendert)}</td><td class="z">${zahlF(i.gesamt)}</td></tr>`).join("")}</table>` : `<div class="leer">Noch kein Import</div>`}
+        <div class="klein" style="margin-top:10px">peBs Kontoauszüge ${VERSION} · Die Buchungen bleiben in Home Assistant gespeichert (nur lokal). IBANs werden nicht übernommen.</div>`;
+    }
+  }
+
+  customElements.define(TAG, KontoauszuegeKarte);
+  window.customCards = window.customCards || [];
+  if (!window.customCards.some((c) => c.type === TAG)) {
+    window.customCards.push({ type: TAG, name: "peBs Kontoauszüge", description: "Buchungen, Verträge, Kategorien, Prüfungen und Prognose aus Finanzguru-Exporten", preview: false, documentationURL: "https://github.com/bryce2071/peBs-kontoauszuege" });
+  }
+  console.info(`%c PEBS-KONTOAUSZUEGE %c ${VERSION} `, "background:#1565c0;color:#fff;font-weight:700", "background:#ddd;color:#000");
+})();

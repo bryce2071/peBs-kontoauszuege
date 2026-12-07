@@ -1,0 +1,61 @@
+"""Konstanten von peBs Kontoauszüge."""
+
+from __future__ import annotations
+
+from typing import Any
+
+DOMAIN = "pebs_kontoauszuege"
+NAME = "peBs Kontoauszüge"
+VERSION = "1.0.0"
+REPO = "https://github.com/bryce2071/peBs-kontoauszuege"
+
+# Ändert sich das Lesen des Exports so, dass alte Ergebnisse falsch wären: erhöhen → alle Exporte neu lesen
+LESER_VERSION = 1
+SPEICHER_VERSION = 1
+
+STATIC_URL = f"/{DOMAIN}_dateien"
+KARTE_URL = f"{STATIC_URL}/pebs-kontoauszuege-karte.js?v={VERSION}"
+SIGNAL_NEU = f"{DOMAIN}_neu"
+EREIGNIS_IMPORT = f"{DOMAIN}_import"
+
+WEBDAV_DOMAIN = "webdav"
+KEIN = "__kein__"
+
+CONF_WEBDAV = "webdav_eintrag"
+CONF_ORDNER = "ordner"
+CONF_INTERVALL = "intervall_minuten"
+CONF_PUFFER = "puffer"
+CONF_ANDERE = "andere_aktualisieren"
+
+STANDARD: dict[str, Any] = {
+    CONF_WEBDAV: "",
+    CONF_ORDNER: "",
+    CONF_INTERVALL: 30,
+    CONF_PUFFER: 300.0,
+    CONF_ANDERE: True,
+}
+
+# Andere peBs-Integrationen, die nach einem Import neu rechnen (sie lesen den Export bzw. die Buchungen selbst)
+ANDERE_DIENSTE = (("pebs_strom_wasser", "aktualisieren"), ("pebs_versicherungen", "aktualisieren"))
+
+ZEITLIMIT_S = 30
+MAX_GROESSE = 40 * 1024 * 1024
+SUCHE_TAGE = 7  # so oft wird der Ordner neu gesucht, wenn keiner eingetragen ist
+START_VERZOEGERUNG_S = 90
+
+DIENST_AKTUALISIEREN = "aktualisieren"
+DIENST_IMPORTIEREN = "importieren"
+DIENST_DATEN = "daten"
+DIENST_BUCHUNGEN = "buchungen"
+DIENST_AUSZUG = "auszug"
+DIENST_VERTRAG = "vertrag"
+DIENST_BUCHUNG = "buchung"
+DIENST_REGEL = "regel"
+DIENST_ANTWORT = "antwort"
+ANTWORTEN = ("erledigt", "ignorieren", "spaeter", "notiz", "zuruecksetzen")
+
+ABLAGE_HILFE = (
+    "Finanzguru-App → Startseite → Benutzer-Symbol oben rechts → „Buchungen exportieren“ (Finanzguru PLUS). "
+    "Die Excel-Datei unverändert (Name z. B. „20261207-Export-Alle_Buchungen.xlsx“) in den Ordner in Synology Drive "
+    "legen – Home Assistant prüft den Ordner regelmäßig und übernimmt neue Buchungen automatisch."
+)

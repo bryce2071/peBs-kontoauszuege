@@ -1,0 +1,26 @@
+# Hinweise für Claude
+
+## Versionsnummern und Releases
+
+- Jede Änderung an `custom_components/` bekommt eine neue Versionsnummer `x.y.z`: Fehlerbehebung → z, neue Funktion → y, große Umstellung → x.
+- Die Nummer steht an diesen Stellen und muss überall gleich sein (der Test `tests/test_paket.py` prüft das):
+  - `custom_components/pebs_kontoauszuege/manifest.json` („version“)
+  - `custom_components/pebs_kontoauszuege/const.py` (`VERSION`)
+  - `custom_components/pebs_kontoauszuege/frontend/pebs-kontoauszuege-karte.js` (`VERSION`)
+- Nach dem Push auf `main` legt die Action „Release“ (`.github/workflows/release.yml`) Tag und GitHub-Release mit dieser Nummer an (ohne „v“, z. B. `1.0.0`). Die Commit-Texte seit dem letzten Release werden zu den Release-Notes – deshalb als Betreff „x.y.z: Was ist neu“ und darunter kurz auf Deutsch, was sich ändert.
+- Ohne neue Nummer gibt es kein Release, und der Marketplace in Home Assistant bietet kein Update an. Tags und Releases nicht von Hand anlegen oder verschieben.
+- In Home Assistant installieren: warten, bis GitHub das Release zeigt (`git ls-remote --tags origin`), dann im Marketplace `update_information` und `download` für dieses Repo, danach Home Assistant neu starten.
+
+## Datenschutz
+
+- Das Repo ist öffentlich: keine echten Kontonummern, IBANs, Beträge, Namen, Händler aus echten Exporten oder Buchungstexte in Code, Tests oder Commits. Tests nutzen den erfundenen Haushalt in `tests/beispiel.py` (Musterstadt, Musterdorf).
+- Die Integration liest nur (WebDAV PROPFIND/GET) und speichert keine Zugangsdaten. IBANs werden nie gespeichert, nur `finanzguru.kennung()` (Prüfsumme).
+- Diagnose ohne Buchungstexte, Beträge, Kontonamen und Ordnerpfade.
+
+## Aufbau
+
+- Reine Logik ohne Home Assistant (testbar mit `python -m pytest tests`): `finanzguru.py` (Excel lesen – gleiche Datei wie in Strom & Wasser und Versicherungen, dort beim nächsten Release mitziehen), `buchungen.py` (zusammenführen ohne Doppelte, Suche, Monatsauszug, Kontostand-Kette), `kategorien.py` (Kategorie, Händler, Umbuchung, Steuer-Art), `vertraege.py` (wiederkehrende Buchungen → Verträge), `auswertung.py` (Monate, Jahre, Kategorien, Konten, Prognose, Steuer, Erstattungen), `pruefungen.py` (Hinweise mit fester ID), `gesamt.py` (alles zusammen), `wissen.py` (Steuerwerte und Richtwerte mit Quelle und Stand), `hilfen.py`.
+- Home-Assistant-Teil: `koordinator.py` (Ordner prüfen, Import, Speicher, Auswertung, Eingaben), `quellen.py` (WebDAV), `config_flow.py`, `sensor.py`, `button.py`, `calendar.py`, `diagnostics.py`, Karte in `frontend/`.
+- Die Karte bekommt das Ergebnis von `gesamt.berechnen` über den Dienst `daten`; Buchungen holt sie seitenweise über `buchungen`. Neue Felder in der Karte mit `?.`/`ok()` absichern.
+- Andere Integrationen nutzen `pebs_kontoauszuege.buchungen` (Suche, Zeitraum, Richtung, Betrag) mit `return_response`.
+- Ändert sich das Lesen so, dass alte Ergebnisse falsch wären: `LESER_VERSION` in `const.py` erhöhen – dann werden alle Exporte neu eingelesen.

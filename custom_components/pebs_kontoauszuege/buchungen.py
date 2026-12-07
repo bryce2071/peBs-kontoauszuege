@@ -1,0 +1,311 @@
+"""Buchungen dauerhaft halten: zusammenführen (ohne Doppelte), suchen, Monatsauszüge, Kontostand-Verlauf."""
+
+from __future__ import annotations
+
+import datetime as dt
+import math
+from typing import Any
+
+from .hilfen import kurz_id, monat, monate_zwischen, r2, text_norm
+
+# Felder, die eine Buchung im Speicher hat (alles andere aus dem Export wird nicht gespeichert)
+FELDER = ("datum", "betrag", "konto", "kontostand", "gegenpartei", "zweck", "glaeubiger", "haupt", "unter", "vertrag",
+          "turnus", "vertrag_id", "umbuchung", "umsatzart", "split", "id", "original_id", "mandat", "eref", "waehrung",
+          "ausgeschlossen", "analyse_betrag", "analyse_art", "tags", "notiz", "gegen_kennung", "konto_kennung")
+# Ändert Finanzguru diese Felder (z. B. neue Kategorie), wird die gespeicherte Buchung angepasst
+VERAENDERLICH = ("kontostand", "haupt", "unter", "vertrag", "turnus", "vertrag_id", "umbuchung", "umsatzart", "split",
+                 "ausgeschlossen", "analyse_betrag", "analyse_art", "tags", "notiz", "gegenpartei", "zweck")
+
+
+def konto_schluessel(b: dict[str, Any]) -> str:
+    return b.get("konto_kennung") or text_norm(b.get("konto"))
+
+
+def uid_fuer(b: dict[str, Any]) -> str:
+    """Stabile Kennung: Buchungs-ID aus dem Export, sonst Prüfsumme aus Konto, Tag, Betrag und Text."""
+    if b.get("id"):
+        return "fg:" + str(b["id"])
+    return "h:" + kurz_id(konto_schluessel(b), b["datum"], f"{b['betrag']:.2f}", b.get("gegenpartei"),
+                          (b.get("zweck") or "")[:120], laenge=16)
+
+
+def zusammenfuehren(bestand: dict[str, dict[str, Any]], neu: list[dict[str, Any]], stand: str) -> dict[str, Any]:
+    """Neue Buchungen in den Bestand übernehmen; gibt Zahlen zum Import zurück.
+
+    Buchungen, die im Zeitraum des neuen Exports (je Konto) fehlen, werden als entfernt markiert – etwa wenn
+    Finanzguru eine vorgemerkte Buchung ersetzt hat. Sie bleiben gespeichert, zählen aber nicht mehr mit.
+    """
+    gesehen: dict[str, int] = {}
+    neue_uids: set[str] = set()
+    bereiche: dict[str, list[str]] = {}
+    zahlen = {"neu": 0, "geaendert": 0, "entfernt": 0, "wieder": 0, "gesamt": len(neu)}
+    for roh in neu:
+        b = {f: roh.get(f) for f in FELDER}
+        basis = uid_fuer(b)
+        n = gesehen.get(basis, 0) + 1
+        gesehen[basis] = n
+        uid = basis if n == 1 else f"{basis}#{n}"
+        neue_uids.add(uid)
+        ks = konto_schluessel(b)
+        von_bis = bereiche.setdefault(ks, [b["datum"], b["datum"]])
+        von_bis[0] = min(von_bis[0], b["datum"])
+        von_bis[1] = max(von_bis[1], b["datum"])
+        alt = bestand.get(uid)
+        if alt is None:
+            bestand[uid] = {**b, "uid": uid, "erstmals": stand}
+            zahlen["neu"] += 1
+            continue
+        if alt.get("entfernt"):
+            alt.pop("entfernt", None)
+            zahlen["wieder"] += 1
+        if any(alt.get(f) != b.get(f) for f in VERAENDERLICH):
+            for f in VERAENDERLICH:
+                alt[f] = b.get(f)
+            zahlen["geaendert"] += 1
+    for uid, b in bestand.items():
+        if uid in neue_uids or b.get("entfernt"):
+            continue
+        von_bis = bereiche.get(konto_schluessel(b))
+        if von_bis and von_bis[0] <= b["datum"] <= von_bis[1]:
+            b["entfernt"] = stand
+            zahlen["entfernt"] += 1
+    return zahlen
+
+
+def aktiv(bestand: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+    """Alle gültigen Buchungen nach Datum."""
+    return sorted((b for b in bestand.values() if not b.get("entfernt")), key=lambda b: (b["datum"], b["uid"]))
+
+
+def echt(b: dict[str, Any]) -> bool:
+    """Sicht der Bank: Teile aufgeteilter Buchungen weglassen (das Original zählt)."""
+    return b.get("split") not in ("Teilbuchung", "Restbetrag")
+
+
+def fuer_analyse(b: dict[str, Any]) -> bool:
+    """Sicht der Auswertung: statt des aufgeteilten Originals zählen die Teile (mit eigenen Kategorien)."""
+    return b.get("split") != "Original"
+
+
+# ---------------------------------------------------------------- Kontostand
+
+def kette(tag_buchungen: list[dict[str, Any]], start: float | None) -> list[dict[str, Any]]:
+    """Buchungen eines Tages in die Reihenfolge bringen, in der die Kontostände aufeinander folgen."""
+    rest = [b for b in tag_buchungen]
+    if start is None or not all(b.get("kontostand") is not None for b in rest):
+        return rest
+    aus: list[dict[str, Any]] = []
+    aktuell = start
+    while rest:
+        treffer = next((b for b in rest if abs(b["kontostand"] - b["betrag"] - aktuell) < 0.005), None)
+        if treffer is None:
+            aus.extend(rest)
+            break
+        aus.append(treffer)
+        rest.remove(treffer)
+        aktuell = treffer["kontostand"]
+    return aus
+
+
+def salden(buchungen: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """Je Konto: Tagesendstände {Tag: Stand} aus der Spalte „Kontostand“, dazu Lücken in der Kette.
+
+    Eine Lücke heißt: Der Stand vor einer Buchung passt zu keinem Stand danach – im Export fehlen Buchungen.
+    """
+    je: dict[str, list[dict[str, Any]]] = {}
+    for b in buchungen:
+        if echt(b) and b.get("kontostand") is not None:
+            je.setdefault(b["konto"], []).append(b)
+    aus: dict[str, dict[str, Any]] = {}
+    for konto, liste in je.items():
+        liste.sort(key=lambda b: b["datum"])
+        tage: dict[str, float] = {}
+        luecken: list[dict[str, Any]] = []
+        nach_tag: dict[str, list[dict[str, Any]]] = {}
+        for b in liste:
+            nach_tag.setdefault(b["datum"], []).append(b)
+        stand: float | None = None
+        for t in sorted(nach_tag):
+            gruppe = nach_tag[t]
+            summe = round(sum(b["betrag"] for b in gruppe), 2)
+            if stand is None:
+                # erster Tag: Ende = der Stand, von dem aus die Summe des Tages aufgeht
+                kandidaten = [b["kontostand"] for b in gruppe]
+                ende = next((k for k in kandidaten if any(abs(k - summe - (x["kontostand"] - x["betrag"])) < 0.005
+                                                          for x in gruppe)), kandidaten[-1])
+            else:
+                erwartet = round(stand + summe, 2)
+                ende = next((b["kontostand"] for b in gruppe if abs(b["kontostand"] - erwartet) < 0.005), None)
+                if ende is None:
+                    geordnet = kette(gruppe, stand)
+                    ende = geordnet[-1]["kontostand"]
+                    differenz = round(ende - erwartet, 2)
+                    if abs(differenz) >= 0.01:
+                        luecken.append({"konto": konto, "nach": max(tage) if tage else t, "bis": t,
+                                        "differenz": differenz})
+            tage[t] = round(ende, 2)
+            stand = tage[t]
+        aus[konto] = {"tage": tage, "luecken": luecken, "letzter": (max(tage), tage[max(tage)]) if tage else None}
+    return aus
+
+
+def verlauf(tage: dict[str, float], von: str, bis: str, schritt: int = 1) -> list[list[Any]]:
+    """Tagesendstände lückenlos (der letzte bekannte Stand gilt weiter), optional jeden n-ten Tag."""
+    if not tage:
+        return []
+    erster = min(tage)
+    d = max(dt.date.fromisoformat(von), dt.date.fromisoformat(erster))
+    ende = dt.date.fromisoformat(bis)
+    aus: list[list[Any]] = []
+    stand = None
+    sortiert = sorted(tage)
+    i = 0
+    vorher = [t for t in sortiert if t < d.isoformat()]
+    if vorher:
+        stand = tage[vorher[-1]]
+        i = len(vorher)
+    n = (d - dt.date.fromisoformat(von)).days  # alle Reihen auf denselben Starttag ausrichten
+    while d <= ende:
+        iso = d.isoformat()
+        while i < len(sortiert) and sortiert[i] <= iso:
+            stand = tage[sortiert[i]]
+            i += 1
+        if stand is not None and (n % schritt == 0 or d == ende):
+            aus.append([iso, stand])
+        d += dt.timedelta(days=1)
+        n += 1
+    return aus
+
+
+# ---------------------------------------------------------------- Suche und Auszug
+
+def _passt(b: dict[str, Any], f: dict[str, Any], woerter: list[str]) -> bool:
+    if f.get("konto") and b["konto"] != f["konto"]:
+        return False
+    if f.get("von") and b["datum"] < f["von"]:
+        return False
+    if f.get("bis") and b["datum"] > f["bis"]:
+        return False
+    richtung = f.get("richtung")
+    if richtung == "ein" and b["betrag"] <= 0 or richtung == "aus" and b["betrag"] >= 0:
+        return False
+    betrag = abs(b["betrag"])
+    if f.get("min") is not None and betrag < float(f["min"]):
+        return False
+    if f.get("max") is not None and betrag > float(f["max"]):
+        return False
+    if f.get("kategorie"):
+        haupt, _, unter = str(f["kategorie"]).partition("/")
+        if b.get("_haupt") != haupt or unter and b.get("_unter") != unter:
+            return False
+    if f.get("vertrag") and b.get("_vertrag") != f["vertrag"]:
+        return False
+    if f.get("steuer") and b.get("_steuer") != f["steuer"]:
+        return False
+    if not f.get("umbuchungen", True) and b.get("_umbuchung"):
+        return False
+    if woerter:
+        text = text_norm(f"{b.get('gegenpartei')} {b.get('zweck')} {b.get('_haupt')} {b.get('_unter')} "
+                         f"{b.get('notiz')} {b.get('_notiz')} {b.get('konto')} {b.get('tags')} {b['betrag']:.2f}"
+                         .replace(".", ","))
+        if not all((w[1:] not in text) if w.startswith("-") and len(w) > 1 else (w in text) for w in woerter):
+            return False
+    return True
+
+
+def kurz(b: dict[str, Any]) -> dict[str, Any]:
+    """Buchung für Karte und andere Integrationen (ohne Kennungen)."""
+    return {"id": b["uid"], "datum": b["datum"], "konto": b["konto"], "betrag": b["betrag"],
+            "kontostand": b.get("kontostand"), "gegenpartei": b.get("gegenpartei") or "", "zweck": b.get("zweck") or "",
+            "kategorie": b.get("_haupt") or "", "unterkategorie": b.get("_unter") or "",
+            "kategorie_quelle": b.get("_kat_quelle") or "", "umsatzart": b.get("umsatzart") or "",
+            "umbuchung": bool(b.get("_umbuchung")), "vertrag": b.get("_vertrag"),
+            "vertrag_name": b.get("_vertrag_name"),
+            "steuer": b.get("_steuer"), "notiz": b.get("_notiz") or b.get("notiz") or "", "split": b.get("split") or "",
+            "mandat": bool(b.get("mandat")), "waehrung": b.get("waehrung") or "EUR"}
+
+
+def suchen(buchungen: list[dict[str, Any]], f: dict[str, Any]) -> dict[str, Any]:
+    woerter = [w for w in text_norm(f.get("suche")).replace(".", ",").split() if w]
+    treffer = [b for b in buchungen if _passt(b, f, woerter)]
+    sortierung = f.get("sortierung") or "datum_ab"
+    schluessel = {"datum_ab": (lambda b: (b["datum"], b["uid"]), True),
+                  "datum_auf": (lambda b: (b["datum"], b["uid"]), False),
+                  "betrag_ab": (lambda b: abs(b["betrag"]), True),
+                  "betrag_auf": (lambda b: abs(b["betrag"]), False)}.get(sortierung)
+    if schluessel:
+        treffer.sort(key=schluessel[0], reverse=schluessel[1])
+    pro_seite = max(1, min(1000, int(f.get("pro_seite") or 100)))
+    seiten = max(1, math.ceil(len(treffer) / pro_seite))
+    seite = max(1, min(seiten, int(f.get("seite") or 1)))
+    teil = treffer[(seite - 1) * pro_seite:seite * pro_seite]
+    ein = sum(b["betrag"] for b in treffer if b["betrag"] > 0)
+    aus = sum(-b["betrag"] for b in treffer if b["betrag"] < 0)
+    kategorien: dict[str, float] = {}
+    for b in treffer:
+        if b["betrag"] < 0 and not b.get("_umbuchung"):
+            kategorien[b.get("_haupt") or "Sonstiges"] = kategorien.get(b.get("_haupt") or "Sonstiges", 0) - b["betrag"]
+    return {"anzahl": len(treffer), "summe_ein": r2(ein), "summe_aus": r2(aus), "saldo": r2(ein - aus),
+            "seite": seite, "seiten": seiten, "pro_seite": pro_seite,
+            "kategorien": sorted(([k, r2(v)] for k, v in kategorien.items()), key=lambda x: -x[1])[:12],
+            "von": min((b["datum"] for b in treffer), default=None), "bis": max((b["datum"] for b in treffer),
+                                                                                default=None),
+            "buchungen": [kurz(b) for b in teil]}
+
+
+def auszug(buchungen: list[dict[str, Any]], konto: str, m: str) -> dict[str, Any]:
+    """Monatsauszug eines Kontos wie von der Bank: Anfangsstand, Buchungen mit laufendem Stand, Endstand."""
+    liste = [b for b in buchungen if b["konto"] == konto and echt(b)]
+    vorher = [b for b in liste if monat(b["datum"]) < m]
+    im = [b for b in liste if monat(b["datum"]) == m]
+    anfang = None
+    if im and im[0].get("kontostand") is not None:
+        nach_tag: dict[str, list[dict[str, Any]]] = {}
+        for b in im:
+            nach_tag.setdefault(b["datum"], []).append(b)
+        erster_tag = nach_tag[min(nach_tag)]
+        nachher = {round(b["kontostand"], 2) for b in erster_tag}
+        start = next((b for b in erster_tag if round(b["kontostand"] - b["betrag"], 2) not in nachher), erster_tag[0])
+        anfang = round(start["kontostand"] - start["betrag"], 2)
+    elif vorher and vorher[-1].get("kontostand") is not None:
+        anfang = vorher[-1]["kontostand"]
+    zeilen: list[dict[str, Any]] = []
+    stand = anfang
+    nach_tag2: dict[str, list[dict[str, Any]]] = {}
+    for b in im:
+        nach_tag2.setdefault(b["datum"], []).append(b)
+    for t in sorted(nach_tag2):
+        for b in kette(nach_tag2[t], stand):
+            if b.get("kontostand") is not None:
+                stand = b["kontostand"]
+            elif stand is not None:
+                stand = round(stand + b["betrag"], 2)
+            zeilen.append({**kurz(b), "stand": stand})
+    ein = sum(b["betrag"] for b in im if b["betrag"] > 0)
+    aus = sum(-b["betrag"] for b in im if b["betrag"] < 0)
+    return {"konto": konto, "monat": m, "anfang": anfang, "ende": stand if zeilen else anfang, "ein": r2(ein),
+            "aus": r2(aus), "anzahl": len(zeilen), "buchungen": zeilen}
+
+
+def auszuege_liste(buchungen: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Je Konto die Monate mit Buchungen (für die Auswahl des Monatsauszugs)."""
+    je: dict[str, dict[str, Any]] = {}
+    for b in buchungen:
+        if not echt(b):
+            continue
+        e = je.setdefault(b["konto"], {"konto": b["konto"], "monate": {}})
+        mo = e["monate"].setdefault(monat(b["datum"]), {"ein": 0.0, "aus": 0.0, "anzahl": 0})
+        mo["anzahl"] += 1
+        if b["betrag"] > 0:
+            mo["ein"] += b["betrag"]
+        else:
+            mo["aus"] -= b["betrag"]
+    aus = []
+    for e in je.values():
+        monate = sorted(e["monate"])
+        alle = monate_zwischen(monate[0], monate[-1]) if monate else []
+        aus.append({"konto": e["konto"], "monate": [{"monat": mo, "anzahl": e["monate"].get(mo, {}).get("anzahl", 0),
+                                                      "ein": r2(e["monate"].get(mo, {}).get("ein", 0.0)),
+                                                      "aus": r2(e["monate"].get(mo, {}).get("aus", 0.0))}
+                                                     for mo in reversed(alle)]})
+    return sorted(aus, key=lambda e: -sum(m["anzahl"] for m in e["monate"]))

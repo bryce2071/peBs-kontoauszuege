@@ -1,0 +1,30 @@
+"""Diagnose: Einstellungen, Status, Zahlen – ohne Buchungstexte, Beträge oder Kontonamen."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import HomeAssistant
+
+from .const import VERSION
+
+
+async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: ConfigEntry) -> dict[str, Any]:
+    ka = entry.runtime_data
+    e = ka.ergebnis or {}
+    kz = e.get("kennzahlen") or {}
+    return {
+        "version": VERSION,
+        "optionen": {k: v for k, v in dict(entry.options or {}).items() if k != "ordner"},
+        "status": {k: v for k, v in ka.status.items() if k not in ("ordner", "dateien")},
+        "buchungen": len(ka.daten.get("buchungen") or {}),
+        "entfernt": sum(1 for b in (ka.daten.get("buchungen") or {}).values() if b.get("entfernt")),
+        "importe": [{k: i.get(k) for k in ("zeit", "stand", "neu", "geaendert", "entfernt", "gesamt",
+                                           "fehlende_spalten")} for i in ka.daten.get("importe") or []][-10:],
+        "konten": kz.get("konten"),
+        "vertraege": kz.get("vertraege_aktiv"),
+        "hinweise": [{"art": h["art"], "schwere": h["schwere"], "offen": h.get("offen")} for h in
+                     e.get("hinweise") or []],
+        "kategorie_quellen": (e.get("pruefungen") or {}).get("kategorie_quellen"),
+    }

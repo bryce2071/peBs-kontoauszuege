@@ -1,0 +1,201 @@
+aktualisieren:
+importieren:
+  fields:
+    datei:
+      example: "20261207-Export-Alle_Buchungen.xlsx"
+      selector:
+        text:
+    neu_lesen:
+      default: true
+      selector:
+        boolean:
+daten:
+  fields:
+    teile:
+      example: '["kennzahlen", "vertraege"]'
+      selector:
+        object:
+buchungen:
+  fields:
+    suche:
+      example: "amazon -erstattung"
+      selector:
+        text:
+    konto:
+      selector:
+        text:
+    kategorie:
+      example: "Wohnen/Strom & Gas"
+      selector:
+        text:
+    von:
+      selector:
+        date:
+    bis:
+      selector:
+        date:
+    richtung:
+      selector:
+        select:
+          options:
+            - "ein"
+            - "aus"
+    min:
+      selector:
+        number:
+          min: 0
+          max: 1000000
+          step: 0.01
+          mode: box
+    max:
+      selector:
+        number:
+          min: 0
+          max: 1000000
+          step: 0.01
+          mode: box
+    vertrag:
+      selector:
+        text:
+    steuer:
+      selector:
+        select:
+          options:
+            - "handwerker"
+            - "haushaltsnah"
+            - "kinderbetreuung"
+            - "spende"
+            - "krankheit"
+            - "kirchensteuer"
+    umbuchungen:
+      default: true
+      selector:
+        boolean:
+    sortierung:
+      selector:
+        select:
+          options:
+            - "datum_ab"
+            - "datum_auf"
+            - "betrag_ab"
+            - "betrag_auf"
+    seite:
+      default: 1
+      selector:
+        number:
+          min: 1
+          max: 100000
+          mode: box
+    pro_seite:
+      default: 100
+      selector:
+        number:
+          min: 1
+          max: 1000
+          mode: box
+auszug:
+  fields:
+    konto:
+      required: true
+      selector:
+        text:
+    monat:
+      required: true
+      example: "2026-11"
+      selector:
+        text:
+vertrag:
+  fields:
+    id:
+      required: true
+      selector:
+        text:
+    name:
+      selector:
+        text:
+    kategorie:
+      example: "Versicherungen/Haftpflicht"
+      selector:
+        text:
+    ignorieren:
+      selector:
+        boolean:
+    gekuendigt:
+      selector:
+        date:
+    kuendigungsfrist:
+      example: "3 Monate zum Laufzeitende"
+      selector:
+        text:
+    laufzeit_bis:
+      selector:
+        date:
+    notiz:
+      selector:
+        text:
+          multiline: true
+    zuruecksetzen:
+      default: false
+      selector:
+        boolean:
+buchung:
+  fields:
+    id:
+      required: true
+      selector:
+        text:
+    kategorie:
+      selector:
+        text:
+    notiz:
+      selector:
+        text:
+          multiline: true
+    umbuchung:
+      selector:
+        boolean:
+    zuruecksetzen:
+      default: false
+      selector:
+        boolean:
+regel:
+  fields:
+    text:
+      required: true
+      example: "musterverein"
+      selector:
+        text:
+    kategorie:
+      example: "Freizeit/Sport"
+      selector:
+        text:
+    richtung:
+      selector:
+        select:
+          options:
+            - "ein"
+            - "aus"
+    loeschen:
+      default: false
+      selector:
+        boolean:
+antwort:
+  fields:
+    hinweis_id:
+      required: true
+      selector:
+        text:
+    antwort:
+      required: true
+      selector:
+        select:
+          options:
+            - "erledigt"
+            - "ignorieren"
+            - "spaeter"
+            - "notiz"
+            - "zuruecksetzen"
+    notiz:
+      selector:
+        text:
+          multiline: true

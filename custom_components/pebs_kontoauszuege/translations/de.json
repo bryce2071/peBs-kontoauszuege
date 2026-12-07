@@ -1,0 +1,263 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Kontoauszüge aus Finanzguru",
+        "description": "Woher die Finanzguru-Exporte kommen. Leg die Excel-Datei aus der Finanzguru-App (Startseite → Benutzer-Symbol → Buchungen exportieren) in einen Ordner in Synology Drive – ohne Ordnerangabe wird ein Ordner mit „finanzguru“ im Namen gesucht. Es wird nur gelesen.",
+        "data": {
+          "webdav_eintrag": "Synology Drive (WebDAV)",
+          "ordner": "Ordner",
+          "intervall_minuten": "Ordner prüfen alle",
+          "puffer": "Puffer auf dem Girokonto",
+          "andere_aktualisieren": "Andere peBs-Integrationen anstoßen"
+        },
+        "data_description": {
+          "webdav_eintrag": "Zugang der WebDAV-Integration.",
+          "ordner": "Pfad in Synology Drive, z. B. Gemeinsame Dateien/Finanzen/finanzguru export; leer = automatisch suchen.",
+          "intervall_minuten": "Neue Exporte werden automatisch übernommen.",
+          "puffer": "Unter diesem Stand warnt die Prognose.",
+          "andere_aktualisieren": "Nach einem Import rechnen Strom & Wasser und Versicherungen & Verträge neu."
+        }
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "peBs Kontoauszüge ist schon eingerichtet."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Kontoauszüge – Einstellungen",
+        "description": "Woher die Finanzguru-Exporte kommen und wie oft geprüft wird.",
+        "data": {
+          "webdav_eintrag": "Synology Drive (WebDAV)",
+          "ordner": "Ordner",
+          "intervall_minuten": "Ordner prüfen alle",
+          "puffer": "Puffer auf dem Girokonto",
+          "andere_aktualisieren": "Andere peBs-Integrationen anstoßen"
+        },
+        "data_description": {
+          "webdav_eintrag": "Zugang der WebDAV-Integration.",
+          "ordner": "Pfad in Synology Drive; leer = automatisch suchen.",
+          "intervall_minuten": "Neue Exporte werden automatisch übernommen.",
+          "puffer": "Unter diesem Stand warnt die Prognose.",
+          "andere_aktualisieren": "Nach einem Import rechnen Strom & Wasser und Versicherungen & Verträge neu."
+        }
+      }
+    }
+  },
+  "services": {
+    "aktualisieren": {
+      "name": "Jetzt prüfen",
+      "description": "Ordner prüfen und neue Finanzguru-Exporte übernehmen."
+    },
+    "importieren": {
+      "name": "Export einlesen",
+      "description": "Exporte im Ordner (neu) einlesen.",
+      "fields": {
+        "datei": {
+          "name": "Datei",
+          "description": "Nur diese Datei; leer = alle Exporte im Ordner."
+        },
+        "neu_lesen": {
+          "name": "Auch bekannte neu lesen",
+          "description": "Auch Dateien einlesen, die schon übernommen wurden."
+        }
+      }
+    },
+    "daten": {
+      "name": "Daten",
+      "description": "Auswertung für die Karte und andere Integrationen.",
+      "fields": {
+        "teile": {
+          "name": "Teile",
+          "description": "Nur diese Teile, z. B. kennzahlen, vertraege, hinweise."
+        }
+      }
+    },
+    "buchungen": {
+      "name": "Buchungen suchen",
+      "description": "Gespeicherte Buchungen suchen und filtern (auch für andere Integrationen).",
+      "fields": {
+        "suche": {
+          "name": "Suche",
+          "description": "Wörter in Gegenpartei, Verwendungszweck, Kategorie oder Betrag; mit Minus ausschließen."
+        },
+        "konto": {
+          "name": "Konto",
+          "description": "Name des Kontos."
+        },
+        "kategorie": {
+          "name": "Kategorie",
+          "description": "Hauptkategorie oder Haupt/Unter."
+        },
+        "von": {
+          "name": "Von",
+          "description": "Ab diesem Tag."
+        },
+        "bis": {
+          "name": "Bis",
+          "description": "Bis zu diesem Tag."
+        },
+        "richtung": {
+          "name": "Richtung",
+          "description": "ein = Gutschriften, aus = Abbuchungen."
+        },
+        "min": {
+          "name": "Betrag ab",
+          "description": "Mindestbetrag (ohne Vorzeichen)."
+        },
+        "max": {
+          "name": "Betrag bis",
+          "description": "Höchstbetrag (ohne Vorzeichen)."
+        },
+        "vertrag": {
+          "name": "Vertrag",
+          "description": "Kennung eines erkannten Vertrags."
+        },
+        "steuer": {
+          "name": "Steuer",
+          "description": "Nur steuerlich interessante Zahlungen dieser Art."
+        },
+        "umbuchungen": {
+          "name": "Umbuchungen",
+          "description": "Umbuchungen zwischen eigenen Konten mitzählen."
+        },
+        "sortierung": {
+          "name": "Sortierung",
+          "description": "Nach Datum oder Betrag."
+        },
+        "seite": {
+          "name": "Seite",
+          "description": "Seite der Trefferliste."
+        },
+        "pro_seite": {
+          "name": "Pro Seite",
+          "description": "Treffer je Seite."
+        }
+      }
+    },
+    "auszug": {
+      "name": "Monatsauszug",
+      "description": "Buchungen eines Kontos in einem Monat mit Anfangs-, End- und laufendem Kontostand.",
+      "fields": {
+        "konto": {
+          "name": "Konto",
+          "description": "Name des Kontos."
+        },
+        "monat": {
+          "name": "Monat",
+          "description": "JJJJ-MM."
+        }
+      }
+    },
+    "vertrag": {
+      "name": "Vertrag anpassen",
+      "description": "Erkannten Vertrag umbenennen, einordnen, ignorieren oder als gekündigt markieren.",
+      "fields": {
+        "id": {
+          "name": "Vertrag",
+          "description": "Kennung des Vertrags."
+        },
+        "name": {
+          "name": "Name",
+          "description": "Eigener Name."
+        },
+        "kategorie": {
+          "name": "Kategorie",
+          "description": "Haupt/Unter, z. B. Versicherungen/Haftpflicht."
+        },
+        "ignorieren": {
+          "name": "Ignorieren",
+          "description": "Kein Vertrag – nicht mehr zählen."
+        },
+        "gekuendigt": {
+          "name": "Gekündigt zum",
+          "description": "Datum der Kündigung."
+        },
+        "kuendigungsfrist": {
+          "name": "Kündigungsfrist",
+          "description": "Freitext."
+        },
+        "laufzeit_bis": {
+          "name": "Laufzeit bis",
+          "description": "Ende der Mindestlaufzeit."
+        },
+        "notiz": {
+          "name": "Notiz",
+          "description": "Eigene Notiz."
+        },
+        "zuruecksetzen": {
+          "name": "Zurücksetzen",
+          "description": "Eigene Angaben löschen."
+        }
+      }
+    },
+    "buchung": {
+      "name": "Buchung anpassen",
+      "description": "Kategorie oder Notiz einer Buchung ändern.",
+      "fields": {
+        "id": {
+          "name": "Buchung",
+          "description": "Kennung der Buchung."
+        },
+        "kategorie": {
+          "name": "Kategorie",
+          "description": "Haupt/Unter."
+        },
+        "notiz": {
+          "name": "Notiz",
+          "description": "Eigene Notiz."
+        },
+        "umbuchung": {
+          "name": "Umbuchung",
+          "description": "Zwischen eigenen Konten – zählt nicht als Einnahme oder Ausgabe."
+        },
+        "zuruecksetzen": {
+          "name": "Zurücksetzen",
+          "description": "Eigene Angaben löschen."
+        }
+      }
+    },
+    "regel": {
+      "name": "Kategorie-Regel",
+      "description": "Buchungen mit diesem Text immer so einordnen.",
+      "fields": {
+        "text": {
+          "name": "Text",
+          "description": "Teil von Gegenpartei oder Verwendungszweck."
+        },
+        "kategorie": {
+          "name": "Kategorie",
+          "description": "Haupt/Unter."
+        },
+        "richtung": {
+          "name": "Richtung",
+          "description": "Nur Gutschriften (ein) oder Abbuchungen (aus)."
+        },
+        "loeschen": {
+          "name": "Löschen",
+          "description": "Regel entfernen."
+        }
+      }
+    },
+    "antwort": {
+      "name": "Hinweis beantworten",
+      "description": "Hinweis erledigen, ignorieren, später zeigen oder notieren.",
+      "fields": {
+        "hinweis_id": {
+          "name": "Hinweis",
+          "description": "Kennung des Hinweises."
+        },
+        "antwort": {
+          "name": "Antwort",
+          "description": "erledigt, ignorieren, spaeter, notiz oder zuruecksetzen."
+        },
+        "notiz": {
+          "name": "Notiz",
+          "description": "Eigene Notiz."
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "domain": "pebs_kontoauszuege",
+  "name": "peBs Kontoauszüge",
+  "after_dependencies": ["webdav", "pebs_strom_wasser", "pebs_versicherungen"],
+  "codeowners": ["@bryce2071"],
+  "config_flow": true,
+  "dependencies": ["frontend", "http"],
+  "documentation": "https://github.com/bryce2071/peBs-kontoauszuege",
+  "integration_type": "service",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/bryce2071/peBs-kontoauszuege/issues",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "1.0.0"
+}

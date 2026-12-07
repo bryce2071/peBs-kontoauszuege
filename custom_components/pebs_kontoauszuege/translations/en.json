@@ -1,0 +1,263 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Bank statements from Finanzguru",
+        "description": "Where the Finanzguru exports come from. Put the Excel file from the Finanzguru app (home → user icon → export transactions) into a folder in Synology Drive – without a folder, one with “finanzguru” in its name is searched. Read only.",
+        "data": {
+          "webdav_eintrag": "Synology Drive (WebDAV)",
+          "ordner": "Folder",
+          "intervall_minuten": "Check folder every",
+          "puffer": "Buffer on the current account",
+          "andere_aktualisieren": "Refresh other peBs integrations"
+        },
+        "data_description": {
+          "webdav_eintrag": "Access of the WebDAV integration.",
+          "ordner": "Path in Synology Drive; empty = search automatically.",
+          "intervall_minuten": "New exports are imported automatically.",
+          "puffer": "The forecast warns below this balance.",
+          "andere_aktualisieren": "After an import, Strom & Wasser and Versicherungen & Verträge recalculate."
+        }
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "peBs Kontoauszüge is already set up."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Bank statements – settings",
+        "description": "Where the Finanzguru exports come from and how often to check.",
+        "data": {
+          "webdav_eintrag": "Synology Drive (WebDAV)",
+          "ordner": "Folder",
+          "intervall_minuten": "Check folder every",
+          "puffer": "Buffer on the current account",
+          "andere_aktualisieren": "Refresh other peBs integrations"
+        },
+        "data_description": {
+          "webdav_eintrag": "Access of the WebDAV integration.",
+          "ordner": "Path in Synology Drive; empty = search automatically.",
+          "intervall_minuten": "New exports are imported automatically.",
+          "puffer": "The forecast warns below this balance.",
+          "andere_aktualisieren": "After an import, Strom & Wasser and Versicherungen & Verträge recalculate."
+        }
+      }
+    }
+  },
+  "services": {
+    "aktualisieren": {
+      "name": "Check now",
+      "description": "Check the folder and import new Finanzguru exports."
+    },
+    "importieren": {
+      "name": "Import export",
+      "description": "(Re-)import exports in the folder.",
+      "fields": {
+        "datei": {
+          "name": "File",
+          "description": "Only this file; empty = all exports in the folder."
+        },
+        "neu_lesen": {
+          "name": "Re-read known files",
+          "description": "Also import files that were imported before."
+        }
+      }
+    },
+    "daten": {
+      "name": "Data",
+      "description": "Analysis for the card and other integrations.",
+      "fields": {
+        "teile": {
+          "name": "Parts",
+          "description": "Only these parts, e.g. kennzahlen, vertraege, hinweise."
+        }
+      }
+    },
+    "buchungen": {
+      "name": "Search transactions",
+      "description": "Search and filter stored transactions (also for other integrations).",
+      "fields": {
+        "suche": {
+          "name": "Search",
+          "description": "Words in counterparty, purpose, category or amount; exclude with a minus."
+        },
+        "konto": {
+          "name": "Account",
+          "description": "Account name."
+        },
+        "kategorie": {
+          "name": "Category",
+          "description": "Main category or main/sub."
+        },
+        "von": {
+          "name": "From",
+          "description": "From this day."
+        },
+        "bis": {
+          "name": "To",
+          "description": "Up to this day."
+        },
+        "richtung": {
+          "name": "Direction",
+          "description": "ein = credits, aus = debits."
+        },
+        "min": {
+          "name": "Amount from",
+          "description": "Minimum amount (absolute)."
+        },
+        "max": {
+          "name": "Amount to",
+          "description": "Maximum amount (absolute)."
+        },
+        "vertrag": {
+          "name": "Contract",
+          "description": "ID of a detected contract."
+        },
+        "steuer": {
+          "name": "Tax",
+          "description": "Only tax-relevant payments of this kind."
+        },
+        "umbuchungen": {
+          "name": "Transfers",
+          "description": "Include transfers between own accounts."
+        },
+        "sortierung": {
+          "name": "Sort",
+          "description": "By date or amount."
+        },
+        "seite": {
+          "name": "Page",
+          "description": "Result page."
+        },
+        "pro_seite": {
+          "name": "Per page",
+          "description": "Results per page."
+        }
+      }
+    },
+    "auszug": {
+      "name": "Monthly statement",
+      "description": "Transactions of one account in one month with opening, closing and running balance.",
+      "fields": {
+        "konto": {
+          "name": "Account",
+          "description": "Account name."
+        },
+        "monat": {
+          "name": "Month",
+          "description": "YYYY-MM."
+        }
+      }
+    },
+    "vertrag": {
+      "name": "Adjust contract",
+      "description": "Rename, categorise, ignore or mark a detected contract as cancelled.",
+      "fields": {
+        "id": {
+          "name": "Contract",
+          "description": "Contract ID."
+        },
+        "name": {
+          "name": "Name",
+          "description": "Own name."
+        },
+        "kategorie": {
+          "name": "Category",
+          "description": "Main/sub."
+        },
+        "ignorieren": {
+          "name": "Ignore",
+          "description": "Not a contract – stop counting."
+        },
+        "gekuendigt": {
+          "name": "Cancelled as of",
+          "description": "Cancellation date."
+        },
+        "kuendigungsfrist": {
+          "name": "Notice period",
+          "description": "Free text."
+        },
+        "laufzeit_bis": {
+          "name": "Term until",
+          "description": "End of the minimum term."
+        },
+        "notiz": {
+          "name": "Note",
+          "description": "Own note."
+        },
+        "zuruecksetzen": {
+          "name": "Reset",
+          "description": "Delete own settings."
+        }
+      }
+    },
+    "buchung": {
+      "name": "Adjust transaction",
+      "description": "Change category or note of a transaction.",
+      "fields": {
+        "id": {
+          "name": "Transaction",
+          "description": "Transaction ID."
+        },
+        "kategorie": {
+          "name": "Category",
+          "description": "Main/sub."
+        },
+        "notiz": {
+          "name": "Note",
+          "description": "Own note."
+        },
+        "umbuchung": {
+          "name": "Transfer",
+          "description": "Between own accounts – not income or expense."
+        },
+        "zuruecksetzen": {
+          "name": "Reset",
+          "description": "Delete own settings."
+        }
+      }
+    },
+    "regel": {
+      "name": "Category rule",
+      "description": "Always categorise transactions containing this text.",
+      "fields": {
+        "text": {
+          "name": "Text",
+          "description": "Part of counterparty or purpose."
+        },
+        "kategorie": {
+          "name": "Category",
+          "description": "Main/sub."
+        },
+        "richtung": {
+          "name": "Direction",
+          "description": "Only credits (ein) or debits (aus)."
+        },
+        "loeschen": {
+          "name": "Delete",
+          "description": "Remove rule."
+        }
+      }
+    },
+    "antwort": {
+      "name": "Answer hint",
+      "description": "Mark a hint done, ignore it, show later or add a note.",
+      "fields": {
+        "hinweis_id": {
+          "name": "Hint",
+          "description": "Hint ID."
+        },
+        "antwort": {
+          "name": "Answer",
+          "description": "erledigt, ignorieren, spaeter, notiz or zuruecksetzen."
+        },
+        "notiz": {
+          "name": "Note",
+          "description": "Own note."
+        }
+      }
+    }
+  }
+}

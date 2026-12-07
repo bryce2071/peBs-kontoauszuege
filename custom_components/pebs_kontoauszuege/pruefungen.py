@@ -1,0 +1,329 @@
+"""Gegenprüfungen und Vorschläge: Lücken im Export, doppelte Abbuchungen, Rücklastschriften, ausgebliebene Zahlungen,
+Preiserhöhungen, neue und doppelte Verträge, kleine Abos, Gebühren, Dispo, Prognose, Ausreißer, Notgroschen.
+
+Jeder Hinweis hat eine feste ID (für „erledigt“/„ignorieren“), eine Schwere (hoch, mittel, info), einen Bereich und
+bei Bedarf eine Quelle aus wissen.py.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+from . import wissen
+from .auswertung import LIQUIDE, fluss
+from .hilfen import datum_de as d
+from .hilfen import eur, kurz_id, monat, monat_plus, monatsname, plus_tage, prozent, r2, tage, text_norm
+
+# Vertragsarten, die ein Haushalt meist nur einmal braucht (Art aus Kategorie und Name)
+EINMAL_JE_HAUSHALT: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("Privathaftpflicht", re.compile(r"haftpflicht(?!.*(kfz|auto|hund|pferd|tier|bauherr|gewaesser))")),
+    ("Hausrat", re.compile(r"hausrat")),
+    ("Rechtsschutz", re.compile(r"rechtsschutz")),
+    ("Wohngebäude", re.compile(r"wohngebaeude|gebaeudeversicherung")),
+    ("Video-Streaming", re.compile(r"netflix|disney|prime video|\bsky\b|\bdazn\b|wow tv|rtl\+|\bjoyn\b|paramount|"
+                                   r"magenta tv|waipu")),
+    ("Musik-Streaming", re.compile(r"spotify|apple music|deezer|tidal|youtube music|amazon music")),
+    ("Cloud-Speicher", re.compile(r"google one|google storage|icloud|dropbox|onedrive|magentacloud")),
+    ("Internet-Anschluss", re.compile(r"\bdsl\b|glasfaser|kabel internet|festnetz")),
+    ("Fitnessstudio", re.compile(r"fitness|mcfit|clever fit")),
+)
+ABO_KATEGORIEN = re.compile(r"streaming|medien|software|cloud|freizeit|abo|zeitung|zeitschrift|app|spiele|musik|"
+                            r"mitglied", re.I)
+
+
+def _h(art: str, schluessel: Any, schwere: str, bereich: str, titel: str, text: str, **extra: Any) -> dict[str, Any]:
+    return {"id": f"{art}:{kurz_id(schluessel, laenge=8)}", "art": art, "schwere": schwere, "bereich": bereich,
+            "titel": titel, "text": text, **{k: v for k, v in extra.items() if v is not None}}
+
+
+def luecken(salden: dict[str, dict[str, Any]], stand: str) -> list[dict[str, Any]]:
+    aus = []
+    for konto, s in salden.items():
+        for lu in s.get("luecken") or []:
+            if tage(lu["bis"], stand) > 730:
+                continue
+            aus.append(_h("luecke", (konto, lu["bis"]), "mittel", "Prüfung",
+                          f"Lücke im Export: {konto}",
+                          f"Zwischen {d(lu['nach'])} und {d(lu['bis'])} passt der Kontostand nicht zu den Buchungen – "
+                          f"es fehlen Buchungen über {eur(lu['differenz'])}. Finanzguru hat das Konto in dieser Zeit "
+                          "vermutlich nicht vollständig abgerufen; die Auswertung ist dort unvollständig.",
+                          datum=lu["bis"], betrag=lu["differenz"], konto=konto))
+    return aus[-12:]
+
+
+def doppelte(buchungen: list[dict[str, Any]], stand: str) -> list[dict[str, Any]]:
+    """Gleiche Abbuchung (Konto, Betrag, Gegenpartei, Verwendungszweck) innerhalb von zwei Tagen."""
+    von = plus_tage(stand, -400)
+    gruppen: dict[tuple[Any, ...], list[dict[str, Any]]] = {}
+    for b in buchungen:
+        if b["datum"] < von or b["betrag"] > -5 or b.get("split") in ("Teilbuchung", "Restbetrag"):
+            continue
+        if b.get("_bargeld") or b.get("_umbuchung"):
+            continue
+        zweck = re.sub(r"\d", "", text_norm(b.get("zweck")))[:60]
+        gruppen.setdefault((b["konto"], round(b["betrag"], 2), b.get("_haendler"), zweck, b.get("mandat") or ""),
+                           []).append(b)
+    aus = []
+    for (konto, betrag, _haendler, _zweck, mandat), liste in gruppen.items():
+        liste.sort(key=lambda b: b["datum"])
+        for a, b in zip(liste, liste[1:], strict=False):
+            if tage(a["datum"], b["datum"]) > 2:
+                continue
+            if a.get("eref") and b.get("eref") and a["eref"] != b["eref"] and not mandat:
+                continue
+            aus.append(_h("doppelt", (a["uid"], b["uid"]), "mittel", "Prüfung",
+                          f"Doppelt abgebucht? {b.get('_name')}",
+                          f"{eur(-betrag)} wurde am {d(a['datum'])} und am {d(b['datum'])} vom Konto „{konto}“ "
+                          "abgebucht – "
+                          "gleicher Empfänger, gleicher Verwendungszweck. Bitte prüfen und ggf. zurückfordern "
+                          "(SEPA-Lastschriften lassen sich 8 Wochen lang zurückgeben).",
+                          datum=b["datum"], betrag=-betrag, buchungen=[a["uid"], b["uid"]]))
+    return aus[-15:]
+
+
+def ruecklastschriften(buchungen: list[dict[str, Any]], stand: str) -> list[dict[str, Any]]:
+    von = plus_tage(stand, -400)
+    aus = []
+    for b in buchungen:
+        if b["datum"] < von or not b.get("_ruecklastschrift"):
+            continue
+        if b["betrag"] > 0:
+            titel = f"Rücklastschrift: {b.get('_name')}"
+            text = (f"Am {d(b['datum'])} kamen {eur(b['betrag'])} zurück – eine Lastschrift wurde nicht eingelöst oder "
+                    "zurückgegeben. Die Forderung bleibt bestehen: Zahlung klären, damit keine Mahnung oder Kündigung "
+                    "folgt.")
+            schwere = "hoch"
+        else:
+            titel = f"Gebühr für Rücklastschrift: {b.get('_name')}"
+            text = f"Am {d(b['datum'])} wurden {eur(-b['betrag'])} für eine Rücklastschrift berechnet."
+            schwere = "mittel"
+        aus.append(_h("ruecklastschrift", b["uid"], schwere, "Prüfung", titel, text, datum=b["datum"],
+                      betrag=abs(b["betrag"]), buchungen=[b["uid"]], q="ruecklastschrift"))
+    return aus[-10:]
+
+
+def vertragshinweise(vertraege: list[dict[str, Any]], stand: str) -> list[dict[str, Any]]:
+    aus = []
+    aktive = [v for v in vertraege if not v.get("ignoriert") and not v.get("umbuchung")]
+    for v in aktive:
+        if v["status"] == "überfällig" and v["sicherheit"] != "niedrig":
+            einnahme = v["richtung"] == "einnahme"
+            versicherung = "versicher" in text_norm(f"{v['kategorie']} {v['unterkategorie']}")
+            schwere = "hoch" if einnahme or versicherung else "mittel"
+            erwartet = v.get("naechste")
+            if einnahme:
+                text = (f"{v['name']} kam zuletzt am {d(v['letzte'])} ({eur(v['betrag'])}, {v['zyklus']}). Die nächste "
+                        f"Gutschrift war um den {d(erwartet)} erwartet und fehlt im Export.")
+            else:
+                text = (f"{v['name']} wurde zuletzt am {d(v['letzte'])} abgebucht ({eur(v['betrag'])}, {v['zyklus']}). "
+                        f"Die nächste Abbuchung war um den {d(erwartet)} erwartet."
+                        + (" Bei Versicherungen kann der Schutz entfallen, wenn der Beitrag nicht bezahlt wird."
+                           if versicherung else " Gekündigt? Dann im Vertrag als gekündigt markieren."))
+            aus.append(_h("ausgeblieben", (v["id"], v["letzte"]), schwere, "Verträge",
+                          f"{'Gutschrift' if einnahme else 'Abbuchung'} ausgeblieben: {v['name']}", text,
+                          datum=erwartet, betrag=v["betrag"], vertrag=v["id"]))
+        for p in v.get("preisaenderungen") or []:
+            if v["variabel"] or tage(p["datum"], stand) > 365 or p["neu"] <= p["alt"] or v["status"] == "beendet":
+                continue
+            mehr = p.get("jahr_mehr") or 0
+            schwere = "mittel" if (p.get("prozent") or 0) >= 10 or mehr >= 30 else "info"
+            if v["richtung"] == "einnahme":
+                aus.append(_h("erhoehung_ein", (v["id"], p["datum"]), "info", "Verträge",
+                              f"Mehr Geld: {v['name']}",
+                              f"Seit {d(p['datum'])} kommen {eur(p['neu'])} statt {eur(p['alt'])} "
+                              f"({'+' if (p.get('prozent') or 0) >= 0 else ''}"
+                              f"{str(p.get('prozent')).replace('.', ',')} %"
+                              f", {eur(mehr)} im Jahr).", datum=p["datum"], betrag=mehr, vertrag=v["id"]))
+                continue
+            aus.append(_h("preiserhoehung", (v["id"], p["datum"]), schwere, "Verträge",
+                          f"Teurer: {v['name']} +{str(p.get('prozent')).replace('.', ',')} %",
+                          f"Seit {d(p['datum'])} {eur(p['neu'])} statt {eur(p['alt'])} je Zahlung ({v['zyklus']}) – "
+                          f"{eur(mehr)} mehr im Jahr. Angebote vergleichen; bei Preiserhöhungen gibt es oft ein "
+                          "Sonderkündigungsrecht.", datum=p["datum"], betrag=mehr, vertrag=v["id"],
+                          q="sonderkuendigung"))
+        if v["status"] != "beendet" and tage(v["erste"], stand) <= 90 and v["richtung"] == "ausgabe" \
+                and not v["sparen"]:
+            aus.append(_h("neu", v["id"], "info", "Verträge", f"Neu erkannt: {v['name']}",
+                          f"Seit {d(v['erste'])} {eur(v['betrag'])} {v['zyklus']} ({eur(v['jahresbetrag'])} im Jahr). "
+                          "Bewusst abgeschlossen? Probe-Abos laufen oft unbemerkt weiter.", datum=v["erste"],
+                          betrag=v["jahresbetrag"], vertrag=v["id"]))
+        # Zahlung seit Kurzem nicht mehr da – gekündigt oder ein Problem?
+        if v["status"] == "beendet" and not v.get("gekuendigt") and v["sicherheit"] != "niedrig" \
+                and tage(v["letzte"], stand) <= max(120, v["zyklus_tage"] * 3):
+            einnahme = v["richtung"] == "einnahme"
+            versicherung = "versicher" in text_norm(f"{v['kategorie']} {v['unterkategorie']} {v['name']}")
+            aus.append(_h("weg", (v["id"], v["letzte"]), "mittel" if einnahme or versicherung else "info", "Verträge",
+                          f"Seit {d(v['letzte'])} keine {'Gutschrift' if einnahme else 'Abbuchung'} mehr: {v['name']}",
+                          f"{v['name']} lief {v['zyklus']} über {eur(v['betrag'])} und ist seit {d(v['letzte'])} nicht "
+                          "mehr gekommen. Gekündigt? Dann als gekündigt markieren."
+                          + (" Bei Versicherungen kann der Schutz entfallen, wenn der Beitrag nicht bezahlt wird."
+                             if versicherung and not einnahme else ""),
+                          datum=v["letzte"], betrag=v["betrag"], vertrag=v["id"]))
+    # Doppelte Verträge gleicher Art
+    nach_art: dict[str, list[dict[str, Any]]] = {}
+    for v in aktive:
+        if v["status"] == "beendet" or v["richtung"] != "ausgabe":
+            continue
+        text = text_norm(f"{v['kategorie']} {v['unterkategorie']} {v['name']} {v.get('name_erkannt') or ''}")
+        art = next((name for name, muster in EINMAL_JE_HAUSHALT if muster.search(text)), None)
+        if art:
+            nach_art.setdefault(art, []).append(v)
+    for art, liste in nach_art.items():
+        namen = {text_norm(v["name"]) for v in liste}
+        if len(liste) >= 2 and len(namen) >= 2:
+            summe = sum(v["jahresbetrag"] for v in liste)
+            aus.append(_h("doppelt_vertrag", tuple(sorted(v["id"] for v in liste)), "info", "Verträge",
+                          f"Mehrfach: {art}",
+                          "Mehrere laufende Verträge gleicher Art: " + ", ".join(
+                              f"{v['name']} ({eur(v['betrag'])} {v['zyklus']})" for v in liste)
+                          + f" – zusammen {eur(summe)} im Jahr. Alle nötig?", betrag=summe,
+                          vertraege=[v["id"] for v in liste]))
+    # Kleine Abos
+    klein = [v for v in aktive if v["status"] != "beendet" and v["richtung"] == "ausgabe" and v["monatsbetrag"] < 25
+             and ABO_KATEGORIEN.search(text_norm(f"{v['kategorie']} {v['unterkategorie']}"))]
+    if len(klein) >= 3:
+        summe = sum(v["jahresbetrag"] for v in klein)
+        aus.append(_h("abos", len(klein), "info", "Verträge", f"{len(klein)} kleine Abos: {eur(summe)} im Jahr",
+                      "Kleinbeträge summieren sich: " + ", ".join(f"{v['name']} {eur(v['betrag'])}" for v in
+                                                                 sorted(klein, key=lambda v: -v["jahresbetrag"])[:8])
+                      + ". Welche werden wirklich genutzt?", betrag=summe, vertraege=[v["id"] for v in klein]))
+    return aus
+
+
+def gebuehren(buchungen: list[dict[str, Any]], stand: str) -> list[dict[str, Any]]:
+    von = plus_tage(stand, -365)
+    je: dict[str, float] = {}
+    dispo = 0.0
+    ausland = 0.0
+    for b in buchungen:
+        if b["datum"] < von or not b.get("_gebuehr") or b.get("split") in ("Teilbuchung", "Restbetrag"):
+            continue
+        je[b["konto"]] = je.get(b["konto"], 0.0) - b["betrag"]
+        t = text_norm(f"{b.get('gegenpartei')} {b.get('zweck')}")
+        if re.search(r"sollzins|dispo|ueberziehung", t):
+            dispo -= b["betrag"]
+        if re.search(r"auslandseinsatz|fremdwaehrung", t):
+            ausland -= b["betrag"]
+    summe = sum(je.values())
+    if summe < 10:
+        return []
+    teile = ", ".join(f"{k}: {eur(v)}" for k, v in sorted(je.items(), key=lambda x: -x[1]))
+    text = f"Bankentgelte und Zinsen der letzten 12 Monate: {teile}."
+    if dispo > 0:
+        text += f" Davon Dispo-/Sollzinsen {eur(dispo)} – Rücklage auf dem Konto spart diese Zinsen."
+    if ausland > 0:
+        text += f" Auslandseinsatzentgelte {eur(ausland)}."
+    text += " Ein Vergleich der Kontomodelle kann sich lohnen."
+    return [_h("gebuehren", stand[:4], "mittel" if summe >= 60 or dispo > 0 else "info", "Vorschlag",
+               f"Bankgebühren: {eur(summe)} in 12 Monaten", text, betrag=r2(summe))]
+
+
+def konto_hinweise(konten: list[dict[str, Any]], monate: list[dict[str, Any]], puffer: float, stand: str,
+                   prognose: dict[str, Any] | None) -> list[dict[str, Any]]:
+    aus = []
+    for k in konten:
+        if k.get("negativ_tage") and k["typ"] == "Girokonto":
+            aus.append(_h("minus", (k["name"], stand[:7]), "mittel", "Konten",
+                          f"Im Minus: {k['name']} an {k['negativ_tage']} Tagen",
+                          f"In den letzten 12 Monaten lag das Konto an {k['negativ_tage']} Tagen im Minus, am tiefsten "
+                          f"am {d(k.get('min_datum'))} mit {eur(k.get('min_12m'))}. Dispozinsen sind teuer – "
+                          "ein Puffer "
+                          "oder ein früherer Übertrag vom Tagesgeld hilft.", konto=k["name"], betrag=k.get("min_12m")))
+    if prognose and prognose["tiefpunkt"]["saldo"] < puffer:
+        tief = prognose["tiefpunkt"]
+        schwere = "hoch" if tief["saldo"] < 0 else "mittel"
+        aus.append(_h("prognose", (tief["datum"][:7], schwere), schwere, "Konten",
+                      f"Kontostand wird knapp: {eur(tief['saldo'])} am {d(tief['datum'])}",
+                      f"Nach den regelmäßigen Buchungen und den üblichen Ausgaben sinkt der Stand der Girokonten bis "
+                      f"{d(tief['datum'])} auf etwa {eur(tief['saldo'])} (Puffer: {eur(puffer)}). Rechtzeitig "
+                      "umbuchen oder Ausgaben verschieben.", datum=tief["datum"], betrag=tief["saldo"]))
+    ausgaben = [m["ausgaben"] for m in monate if not m.get("laufend")][-12:]
+    if ausgaben and konten:
+        je_monat = sum(ausgaben) / len(ausgaben)
+        liquide = sum(k["kontostand"] for k in konten if k.get("kontostand") is not None and k["typ"] in LIQUIDE)
+        giro = sum(k["kontostand"] for k in konten if k.get("kontostand") is not None and k["typ"] == "Girokonto")
+        if je_monat > 0:
+            reicht = liquide / je_monat
+            if reicht < wissen.NOTGROSCHEN_MONATE[0]:
+                aus.append(_h("notgroschen", stand[:7], "mittel", "Vorschlag",
+                              f"Rücklage reicht {str(round(reicht, 1)).replace('.', ',')} Monate",
+                              f"Auf Giro-, Tagesgeld- und PayPal-Konten liegen {eur(liquide)} – bei Ausgaben von "
+                              f"{eur(je_monat)} im Monat. Als Faustregel gelten zwei bis drei Netto-Monatsgehälter "
+                              "als Notgroschen.", betrag=r2(liquide), q="notgroschen"))
+            elif giro > je_monat * 6:
+                aus.append(_h("giro_viel", stand[:7], "info", "Vorschlag",
+                              f"Viel Geld auf dem Girokonto: {eur(giro)}",
+                              f"Das sind gut {int(giro // je_monat)} Monatsausgaben. Was nicht kurzfristig gebraucht "
+                              "wird, könnte auf ein Tagesgeldkonto mit Zinsen.", betrag=r2(giro), q="notgroschen"))
+    return aus
+
+
+def ausreisser(kat: dict[str, Any], buchungen: list[dict[str, Any]], stand: str) -> list[dict[str, Any]]:
+    aus = []
+    vm = monat_plus(monat(stand), -1)
+    for t in kat.get("trend") or []:
+        if t["abweichung"] is not None and t["abweichung"] >= 0.5 and t["letzter_monat"] - t["schnitt"] >= 100:
+            aus.append(_h("ausreisser", (t["name"], vm), "info", "Ausgaben",
+                          f"Mehr als sonst: {t['name']} im {monatsname(vm)}",
+                          f"{eur(t['letzter_monat'])} statt üblich {eur(t['schnitt'])} im Monat "
+                          f"(+{prozent(t['abweichung'])}).", datum=f"{vm}-28", betrag=t["letzter_monat"]))
+    # einzelne große Ausgaben der letzten 45 Tage
+    von = plus_tage(stand, -45)
+    werte = sorted(-b["betrag"] for b in buchungen if b["betrag"] < 0 and not b.get("_umbuchung")
+                   and plus_tage(stand, -365) <= b["datum"])
+    grenze = max(500.0, werte[int(len(werte) * 0.98)] if len(werte) >= 50 else 500.0)
+    for b in buchungen:
+        if b["datum"] >= von and b["betrag"] < -grenze and not b.get("_umbuchung") and not b.get("_vertrag"):
+            f = fluss(b)
+            if not f or f[0] != "ausgabe":
+                continue
+            aus.append(_h("gross", b["uid"], "info", "Ausgaben", f"Große Ausgabe: {eur(-b['betrag'])}",
+                          f"{b.get('_name')} am {d(b['datum'])} ({b.get('_haupt')}).", datum=b["datum"],
+                          betrag=-b["betrag"], buchungen=[b["uid"]]))
+    return aus[-8:]
+
+
+def export_alt(stand: str | None, heute: str, ablage: str) -> list[dict[str, Any]]:
+    if not stand:
+        return [_h("kein_export", "start", "hoch", "Import", "Noch kein Finanzguru-Export",
+                   f"Bitte den Export aus der Finanzguru-App ablegen: {ablage}.")]
+    alter = tage(stand, heute)
+    if alter <= 35:
+        return []
+    return [_h("export_alt", stand, "mittel" if alter > 60 else "info", "Import",
+               f"Export ist {alter} Tage alt",
+               f"Der letzte Finanzguru-Export ist vom {d(stand)}. Für aktuelle Zahlen einen neuen Export "
+               f"ablegen: {ablage}.",
+               datum=stand)]
+
+
+def finanzguru_abgleich(vertraege: list[dict[str, Any]]) -> dict[str, Any]:
+    nur_pebs = [v for v in vertraege if v["quelle"] == "peBs" and v["status"] != "beendet" and not v.get("ignoriert")]
+    nur_fg = [v for v in vertraege if v["quelle"] == "finanzguru" and v["status"] != "beendet"]
+    beide = [v for v in vertraege if v["quelle"] == "beide" and v["status"] != "beendet"]
+    return {"nur_pebs": [{"id": v["id"], "name": v["name"], "betrag": v["betrag"], "zyklus": v["zyklus"]}
+                         for v in nur_pebs[:40]],
+            "nur_finanzguru": [{"id": v["id"], "name": v["name"], "betrag": v["betrag"], "zyklus": v["zyklus"]}
+                               for v in nur_fg[:40]],
+            "beide": len(beide)}
+
+
+def antworten_anwenden(hinweise: list[dict[str, Any]], antworten: dict[str, dict[str, Any]], heute: str) -> None:
+    for h in hinweise:
+        a = antworten.get(h["id"])
+        h["offen"] = True
+        if not a:
+            continue
+        h["antwort"] = a
+        spaeter = a.get("art") == "spaeter" and a.get("zeit") and tage(a["zeit"][:10], heute) < 30
+        if a.get("art") in ("erledigt", "ignorieren") or spaeter:
+            h["offen"] = False
+
+
+SCHWERE = {"hoch": 0, "mittel": 1, "info": 2}
+
+
+def sortieren(hinweise: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return sorted(hinweise, key=lambda h: (not h.get("offen", True), SCHWERE.get(h["schwere"], 3),
+                                           -(abs(h.get("betrag") or 0))))
