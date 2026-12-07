@@ -11,7 +11,7 @@
  */
 (() => {
   const TAG = "pebs-kontoauszuege-karte";
-  const VERSION = "1.0.2";
+  const VERSION = "1.0.3";
   if (customElements.get(TAG)) return;
   const DOMAIN = "pebs_kontoauszuege";
 
@@ -1184,6 +1184,7 @@
           <tr><td>Konto</td><td class="z">${esc(v.konto)}</td><td>Erkannt</td><td class="z">${esc(v.quelle)} · ${esc(v.sicherheit)}</td></tr>
           ${v.spanne ? `<tr><td>Spanne</td><td class="z">${eur(v.spanne[0])} – ${eur(v.spanne[1])}</td><td>Monatlich</td><td class="z">${eur(v.monatsbetrag)}</td></tr>` : ""}</table>
           ${(v.preisaenderungen || []).length ? `<div class="klein" style="margin-top:6px">Preisänderungen: ${v.preisaenderungen.map((p) => `${datum(p.datum)}: ${eur(p.alt)} → ${eur(p.neu)} (${p.prozent > 0 ? "+" : ""}${zahlF(p.prozent, 1)} %)`).join(" · ")}</div>` : ""}
+          ${(v.zusatz || []).length ? `<div class="klein" style="margin-top:6px;color:var(--warning-color,#ffa600)">Zusätzlich abgebucht (nicht im Zyklus): ${v.zusatz.map((z) => `${datum(z[0])} ${eur(z[1])}`).join(" · ")} – siehe Prüfungen.</div>` : ""}
           <div class="feld">
             <div><label>Name</label><input name="name" value="${esc((v.anpassung || {}).name || "")}" placeholder="${esc(v.name_erkannt || v.name)}"></div>
             <div><label>Kategorie (Haupt/Unter)</label><input name="kategorie" list="katliste2" value="${esc((v.anpassung || {}).kategorie || "")}" placeholder="${esc(v.kategorie)}/${esc(v.unterkategorie)}"></div>

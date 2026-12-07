@@ -56,9 +56,20 @@ def luecken(salden: dict[str, dict[str, Any]], stand: str) -> list[dict[str, Any
     return aus[-12:]
 
 
+def _referenz(b: dict[str, Any]) -> str | None:
+    """Verwendungszweck mit Rechnungs-/Belegnummer (mindestens 5 Ziffern) – gleiche Referenz heißt gleiche Rechnung."""
+    z = re.sub(r"\s+", " ", text_norm(b.get("zweck"))).strip()
+    return z if re.search(r"\d{5,}", z) else None
+
+
 def doppelte(buchungen: list[dict[str, Any]], stand: str) -> list[dict[str, Any]]:
-    """Gleiche Abbuchung (Konto, Betrag, Gegenpartei, Verwendungszweck) innerhalb von zwei Tagen."""
+    """Gleiche Abbuchung (Konto, Betrag, Gegenpartei, Verwendungszweck) innerhalb von zwei Tagen – oder mit gleicher
+    Rechnungsnummer im Verwendungszweck bis 45 Tage auseinander. Kam der Betrag zurück, ist es kein Hinweis."""
     von = plus_tage(stand, -400)
+    gutschriften: dict[tuple[Any, ...], list[str]] = {}
+    for b in buchungen:
+        if b["betrag"] > 0 and b["datum"] >= von:
+            gutschriften.setdefault((b.get("_haendler"), round(b["betrag"], 2)), []).append(b["datum"])
     gruppen: dict[tuple[Any, ...], list[dict[str, Any]]] = {}
     for b in buchungen:
         if b["datum"] < von or b["betrag"] > -10 or b.get("split") in ("Teilbuchung", "Restbetrag"):
@@ -72,20 +83,30 @@ def doppelte(buchungen: list[dict[str, Any]], stand: str) -> list[dict[str, Any]
         gruppen.setdefault((b["konto"], round(b["betrag"], 2), b.get("_haendler"), zweck, b.get("mandat") or ""),
                            []).append(b)
     aus = []
-    for (konto, betrag, _haendler, _zweck, mandat), liste in gruppen.items():
+    for (konto, betrag, haendler, _zweck, mandat), liste in gruppen.items():
         liste.sort(key=lambda b: b["datum"])
         for a, b in zip(liste, liste[1:], strict=False):
-            if tage(a["datum"], b["datum"]) > 2:
+            abstand = tage(a["datum"], b["datum"])
+            ref = _referenz(a)
+            gleiche_ref = bool(ref) and ref == _referenz(b)
+            if abstand > 2 and not (gleiche_ref and abstand <= 45):
                 continue
-            if a.get("eref") and b.get("eref") and a["eref"] != b["eref"] and not mandat:
+            if a.get("eref") and b.get("eref") and a["eref"] != b["eref"] and not mandat and not gleiche_ref:
                 continue
-            aus.append(_h("doppelt", (a["uid"], b["uid"]), "mittel", "Prüfung",
-                          f"Doppelt abgebucht? {b.get('_name')}",
+            bis_erstattung = plus_tage(b["datum"], 60)
+            if any(a["datum"] <= g <= bis_erstattung for g in gutschriften.get((haendler, round(-betrag, 2)), [])):
+                continue  # Betrag kam zurück
+            frist = plus_tage(b["datum"], 56)
+            rueckgabe = (f"SEPA-Lastschriften lassen sich 8 Wochen lang zurückgeben – diese bis {d(frist)}."
+                         if frist >= stand else "SEPA-Lastschriften lassen sich 8 Wochen lang zurückgeben.")
+            grund = (f"gleiche Rechnungsnummer im Verwendungszweck („{(b.get('zweck') or '').strip()[:40]}“)"
+                     if gleiche_ref and abstand > 2 else "gleicher Empfänger, gleicher Verwendungszweck")
+            aus.append(_h("doppelt", (a["uid"], b["uid"]), "hoch" if gleiche_ref and frist >= stand else "mittel",
+                          "Prüfung", f"Doppelt abgebucht? {b.get('_name')}",
                           f"{eur(-betrag)} wurde am {d(a['datum'])} und am {d(b['datum'])} vom Konto „{konto}“ "
-                          "abgebucht – "
-                          "gleicher Empfänger, gleicher Verwendungszweck. Bitte prüfen und ggf. zurückfordern "
-                          "(SEPA-Lastschriften lassen sich 8 Wochen lang zurückgeben).",
-                          datum=b["datum"], betrag=-betrag, buchungen=[a["uid"], b["uid"]]))
+                          f"abgebucht – {grund}, keine Erstattung gefunden. Beim Empfänger nachfragen oder "
+                          f"zurückgeben lassen: {rueckgabe}",
+                          datum=b["datum"], betrag=-betrag, buchungen=[a["uid"], b["uid"]], frist=frist))
     return aus[-15:]
 
 

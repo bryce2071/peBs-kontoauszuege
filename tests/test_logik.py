@@ -285,3 +285,32 @@ def test_gewinnsparen_ist_sparen_und_suche_ueber_wortgrenzen():
     assert round(nov["sparen"] - nov_ohne["sparen"], 2) == 30.0
     treffer = bu.suchen(erg["_buchungen"], {"suche": "mediamarkt", "richtung": "ein"})
     assert treffer["anzahl"] == 1 and treffer["buchungen"][0]["betrag"] == 24.99
+
+
+def _leasing(doppelt_zurueck: bool = False) -> dict:
+    daten = [("2025-08-11", 325.65), ("2025-09-05", 325.65), ("2025-10-15", 325.65), ("2025-12-05", 363.24),
+             ("2026-01-14", 363.24), ("2026-02-06", 363.24), ("2026-03-06", 363.24), ("2026-04-10", 363.24),
+             ("2026-05-08", 363.24), ("2026-06-11", 363.24), ("2026-07-10", 363.24), ("2026-08-07", 363.24),
+             ("2026-09-07", 363.24), ("2026-10-13", 363.24), ("2026-11-09", 363.24), ("2026-11-13", 363.24),
+             ("2026-12-04", 363.24)]
+    extra = [beispiel._b(d, -b, "Leasing Muster", f"Rechnung {4000000 + (14 if i == 15 else i)}", haupt="Mobilität",
+                         unter="Leasing", umsatzart="SEPA-Lastschrift", mandat="M-1", gl="DE00ZZZ0001", bid=f"L{i}")
+             for i, (d, b) in enumerate(daten)]
+    if doppelt_zurueck:
+        extra.append(beispiel._b("2026-11-20", 363.24, "Leasing Muster", "Erstattung", umsatzart="Gutschrift",
+                                 bid="L99"))
+    bestand: dict = {}
+    bu.zusammenfuehren(bestand, beispiel.haushalt() + extra, beispiel.STAND)
+    return gesamt.berechnen(bestand, KONTEXT)
+
+
+def test_doppelte_abbuchung_mit_gleicher_rechnungsnummer():
+    """Eine doppelte Abbuchung verhindert den Vertrag nicht und wird gemeldet – bis die Erstattung kommt."""
+    erg = _leasing()
+    v = vertrag(erg, "Leasing Muster")
+    assert v["zyklus"] == "monatlich" and v["status"] == "aktiv" and v["zusatz"] == [["2026-11-13", 363.24]]
+    assert sum(1 for b in erg["_buchungen"] if b.get("_vertrag") == v["id"]) == 17
+    h = next(h for h in erg["hinweise"] if h["art"] == "doppelt" and "Leasing" in h["titel"])
+    assert h["schwere"] == "hoch" and h["frist"] == "2027-01-08" and "Rechnungsnummer" in h["text"]
+    zurueck = _leasing(doppelt_zurueck=True)["hinweise"]
+    assert not [h for h in zurueck if h["art"] == "doppelt" and "Leasing" in h["titel"]]

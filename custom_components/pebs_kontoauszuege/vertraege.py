@@ -114,6 +114,20 @@ def _teilreihen(liste: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
     return [liste]
 
 
+def _ohne_zusatz(reihe: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Einzelne Buchungen kurz nach der vorigen (doppelte Abbuchung, Nachbuchung) für die Zykluserkennung abtrennen."""
+    if len(reihe) < 4:
+        return reihe, []
+    abst = [tage(a["datum"], b["datum"]) for a, b in zip(reihe, reihe[1:], strict=False)]
+    grenze = max(5.0, (median(abst) or 0) * 0.35)
+    kern, zusatz = [reihe[0]], []
+    for b in reihe[1:]:
+        (zusatz if tage(kern[-1]["datum"], b["datum"]) < grenze else kern).append(b)
+    if not zusatz or len(zusatz) > max(1, len(reihe) * 0.15) or len(kern) < 3:
+        return reihe, []
+    return kern, zusatz
+
+
 def _glaubwuerdig(reihe: list[dict[str, Any]], z: dict[str, Any]) -> bool:
     """Regelmäßigkeit allein reicht nicht: gleiche Beträge beim selben Händler gibt es auch zufällig.
 
@@ -301,9 +315,18 @@ def erkennen(buchungen: list[dict[str, Any]], kontext: dict[str, Any]) -> list[d
         for cluster in _cluster(liste):
             for reihe in _teilreihen(cluster):
                 z = zyklus_erkennen([b["datum"] for b in reihe])
+                zusatz: list[dict[str, Any]] = []
+                if not z:
+                    reihe, zusatz = _ohne_zusatz(reihe)
+                    z = zyklus_erkennen([b["datum"] for b in reihe]) if zusatz else None
                 if not z or not _glaubwuerdig(reihe, z):
                     continue
                 v = _vertrag(reihe, z, schluessel, kontext, variabel=False)
+                if zusatz:
+                    # gehört zum Vertrag, zählt aber nicht für Zyklus und Betrag (Hinweis kommt aus den Prüfungen)
+                    v["uids"] += [b["uid"] for b in zusatz]
+                    v["zusatz"] = [[b["datum"], r2(abs(b["betrag"]))] for b in zusatz]
+                    v["summe"] = r2(v["summe"] + sum(abs(b["betrag"]) for b in zusatz))
                 v["_familie"] = familie[schluessel]
                 kandidaten.append(v)
                 gefunden = True
