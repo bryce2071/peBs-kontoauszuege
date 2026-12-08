@@ -11,7 +11,7 @@
  */
 (() => {
   const TAG = "pebs-kontoauszuege-karte";
-  const VERSION = "1.2.1";
+  const VERSION = "1.3.0";
   if (customElements.get(TAG)) return;
   const DOMAIN = "pebs_kontoauszuege";
 
@@ -416,6 +416,18 @@
     .zeile .b { text-align:right; font-weight:600; font-variant-numeric:tabular-nums; white-space:nowrap; }
     .zeile .bu { text-align:right; font-size:.76rem; color:var(--secondary-text-color); white-space:nowrap; }
     .zeile .det { grid-column:1/-1; font-size:.82rem; background:var(--secondary-background-color, rgba(127,127,127,.06)); border-radius:10px; padding:8px 10px; margin-top:4px; cursor:default; }
+    /* Home Assistant sperrt im Dashboard das Markieren (hui-root: user-select:none) – Texte der Karte wieder markierbar */
+    ha-card { -webkit-user-select:text; user-select:text; -webkit-touch-callout:default; }
+    .tabs, button, select, label, summary, .chips, .seiten, svg, .tip { -webkit-user-select:none; user-select:none; }
+    .zeile .n ha-icon.eigen { --mdc-icon-size:14px; color:var(--secondary-text-color); margin-left:4px; vertical-align:-2px; }
+    .zweck { display:flex; gap:4px; align-items:flex-start; }
+    .zweck span { min-width:0; word-break:break-word; }
+    button.kopie { flex:none; border:0; background:transparent; color:var(--secondary-text-color); padding:2px 4px; margin:-2px 0; border-radius:8px; cursor:pointer; line-height:0; }
+    button.kopie ha-icon { --mdc-icon-size:18px; }
+    button.kopie:hover { color:var(--primary-color); }
+    .knoepfe button ha-icon { --mdc-icon-size:15px; vertical-align:-3px; }
+    .knoepfe button.kopiert, button.kopie.kopiert { color:${GRUEN}; }
+    label.haken { display:block; margin:4px 0; }
     .marke { display:inline-block; font-size:.68rem; font-weight:600; padding:1px 6px; border-radius:8px; margin-left:4px; vertical-align:middle; background:rgba(30,136,229,.15); color:${BLAU}; }
     .marke.rot { background:rgba(229,57,53,.15); color:${ROT}; } .marke.gruen { background:rgba(67,160,71,.15); color:${GRUEN}; }
     .marke.grau { background:rgba(127,127,127,.15); color:var(--secondary-text-color); } .marke.orange { background:rgba(251,140,0,.15); color:#fb8c00; }
@@ -475,6 +487,7 @@
       this._proSeiteJetzt = null; // in dieser Ansicht gewählt; sonst gilt der gespeicherte Standard
       this._zeitraum = "12m";
       this._offen = new Set();
+      this._gezeigt = new Map(); // Buchungen, die gerade in einer Liste stehen (Kennung → Buchung)
       this._vertragGruppe = "ausgaben";
       this.shadowRoot.addEventListener("click", (e) => this._klick(e));
       this.shadowRoot.addEventListener("change", (e) => this._aenderung(e));
@@ -514,7 +527,7 @@
       if (erst || schluessel !== this._schluessel) {
         this._schluessel = schluessel;
         clearTimeout(this._ladeTimer);
-        this._ladeTimer = setTimeout(() => this._laden(), erst ? 0 : 1500);
+        this._ladeTimer = setTimeout(() => this._laden(!erst), erst ? 0 : 1500);
       }
     }
 
@@ -544,7 +557,8 @@
       return r && r.response;
     }
 
-    async _laden() {
+    // hintergrund: neue Daten von Home Assistant, nicht vom Antippen – dann Markierung und Eingaben nicht zerstören
+    async _laden(hintergrund = false) {
       if (!this._hass) return;
       if (!this._hass.services?.[DOMAIN]?.daten) {
         this._fehler = "Die Integration „peBs Kontoauszüge“ ist nicht eingerichtet.";
@@ -557,9 +571,46 @@
       } catch (e) {
         this._fehler = `Daten nicht lesbar: ${e.message || e}`;
       }
+      if (hintergrund && this._d && this._beschaeftigt()) {
+        this._nachholen(true);
+        return;
+      }
+      this._neuZeichnen();
+    }
+
+    _neuZeichnen() {
+      this._wartet = false;
+      clearTimeout(this._nachholTimer);
       this._darstellen();
       if (this._tab === "buchungen") this._suchen();
       if (this._tab === "auszug") this._auszugLaden();
+    }
+
+    // Neu zeichnen, sobald nichts mehr markiert ist und kein Feld bearbeitet wird
+    _nachholen(start = false) {
+      if (start) this._wartet = true;
+      clearTimeout(this._nachholTimer);
+      if (!this._wartet) return;
+      if (this._beschaeftigt()) {
+        this._nachholTimer = setTimeout(() => this._nachholen(), 2000);
+        return;
+      }
+      this._wartet = false;
+      this._neuZeichnen();
+    }
+
+    // Markierter Text in dieser Karte (oder null)
+    _auswahl() {
+      const s = this.shadowRoot.getSelection ? this.shadowRoot.getSelection() : document.getSelection();
+      if (!s || s.type !== "Range" || !String(s).trim()) return null;
+      const n = s.anchorNode;
+      return !n || this.shadowRoot.contains(n) || n === this || n.contains?.(this) ? s : null;
+    }
+
+    _beschaeftigt() {
+      if (this._auswahl()) return true;
+      const el = this.shadowRoot.activeElement;
+      return !!el && el.matches("textarea, input:not([type=checkbox]):not([type=radio])");
     }
 
     // ---------- Ereignisse
@@ -580,6 +631,8 @@
         this._tipWeg();
         return;
       }
+      // Wer Text markiert (ziehen, doppelt oder dreifach klicken), will kopieren – Zeilen dann nicht auf- und zuklappen
+      if (!a.matches("button, a, input, select, label") && (e.detail > 1 || this._auswahl())) return;
       const [art, wert, extra] = a.dataset.aktion.split("|");
       if (art !== "nichts") e.stopPropagation();
       this[`_a_${art}`]?.(wert, extra, a);
@@ -739,26 +792,85 @@
 
     async _a_buchungspeichern(uid, _x, knopf) {
       const box = knopf.closest(".det");
-      const katFeld = box.querySelector('[name="kategorie"]');
+      const feld = (n) => box.querySelector(`[name="${n}"]`);
+      const katFeld = feld("kategorie");
       const kat = katFeld.value.trim();
       const katGeaendert = kat !== (katFeld.dataset.alt || "");
-      const notizFeld = box.querySelector('[name="notiz"]');
-      const notiz = notizFeld.value.trim();
-      const regel = box.querySelector('[name="regel"]');
+      const notiz = feld("notiz").value.trim();
+      const name = (feld("name")?.value || "").trim();
+      const alle = feld("namealle");
+      const regel = feld("regel");
+      const regelText = regel && regel.checked && kat ? feld("regeltext").value.trim() : "";
       try {
-        if (regel && regel.checked && kat) {
-          const text = box.querySelector('[name="regeltext"]').value.trim();
-          if (text) await this._dienst("regel", { text, kategorie: kat });
-        } else {
-          const daten = { id: uid, notiz: notiz || null };
-          if (katGeaendert) daten.kategorie = kat || null;
-          await this._dienst("buchung", daten);
-        }
+        if (regelText) await this._dienst("regel", { text: regelText, kategorie: kat });
+        // Name, Notiz und Kategorie dieser Buchung; leerer Name = wieder der Name aus dem Export
+        const daten = { id: uid, notiz: notiz || null, name: name || null };
+        if (katGeaendert && !regelText) daten.kategorie = kat || null;
+        // „für alle“ angehakt: Name gilt für die ganze Gegenpartei; Haken entfernt: nur noch für diese Buchung
+        if (alle && (alle.checked || alle.dataset.alt === "1")) daten.name_alle = alle.checked;
+        await this._dienst("buchung", daten);
         this._meldung("Gespeichert.");
         await this._laden();
       } catch (e) {
         this._meldung(`Speichern fehlgeschlagen: ${e.message || e}`);
       }
+    }
+
+    async _a_nameweg(i) {
+      const r = (this._d?.anpassungen?.namen || [])[Number(i)];
+      if (!r) return;
+      try {
+        await this._dienst("umbenennen", { gegenpartei: r.gegenpartei, loeschen: true });
+        await this._laden();
+      } catch (e) {
+        this._meldung(`Fehlgeschlagen: ${e.message || e}`);
+      }
+    }
+
+    async _a_kopieren(art, uid, knopf) {
+      const b = this._gezeigt.get(uid);
+      if (!b) return;
+      const text = art === "zweck" ? b.zweck || "" : this._buchungText(b);
+      if (!text || !(await this._inZwischenablage(text))) {
+        this._meldung("Kopieren ging hier nicht – den Text lange antippen bzw. mit der Maus markieren und kopieren.");
+        return;
+      }
+      const vorher = knopf.innerHTML;
+      knopf.innerHTML = `<ha-icon icon="mdi:check"></ha-icon>${art === "zweck" ? "" : " Kopiert"}`;
+      knopf.classList.add("kopiert");
+      setTimeout(() => {
+        if (!knopf.isConnected) return;
+        knopf.innerHTML = vorher;
+        knopf.classList.remove("kopiert");
+      }, 1600);
+    }
+
+    // In die Zwischenablage – ohne HTTPS (z. B. http://homeassistant.local:8123) über ein unsichtbares Textfeld
+    async _inZwischenablage(text) {
+      try {
+        if (navigator.clipboard && window.isSecureContext) {
+          await navigator.clipboard.writeText(text);
+          return true;
+        }
+      } catch (e) {
+        /* weiter mit dem Ersatzweg */
+      }
+      const feld = document.createElement("textarea");
+      feld.value = text;
+      feld.setAttribute("readonly", "");
+      feld.style.cssText = "position:fixed;top:0;left:0;width:2em;height:2em;padding:0;border:0;opacity:0;";
+      this.shadowRoot.appendChild(feld);
+      let kopiert = false;
+      try {
+        feld.focus({ preventScroll: true });
+        feld.select();
+        feld.setSelectionRange(0, text.length);
+        kopiert = document.execCommand("copy");
+      } catch (e) {
+        kopiert = false;
+      }
+      feld.remove();
+      return kopiert;
     }
 
     async _a_regelweg(text) {
@@ -782,9 +894,9 @@
             if (seite >= r.seiten) break;
           }
         }
-        const kopf = ["Datum", "Konto", "Betrag", "Gegenpartei", "Verwendungszweck", "Kategorie", "Unterkategorie", "Vertrag", "Kontostand", "Notiz"];
+        const kopf = ["Datum", "Konto", "Betrag", "Gegenpartei", "Eigener Name", "Verwendungszweck", "Kategorie", "Unterkategorie", "Vertrag", "Kontostand", "Notiz"];
         const zelle = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
-        const text = [kopf.join(";"), ...zeilen.map((b) => [b.datum, b.konto, String(b.betrag).replace(".", ","), b.gegenpartei, b.zweck, b.kategorie, b.unterkategorie, b.vertrag_name || "", b.stand ?? b.kontostand ?? "", b.notiz].map(zelle).join(";"))].join("\r\n");
+        const text = [kopf.join(";"), ...zeilen.map((b) => [b.datum, b.konto, String(b.betrag).replace(".", ","), b.gegenpartei, b.name_eigen || "", b.zweck, b.kategorie, b.unterkategorie, b.vertrag_name || "", b.stand ?? b.kontostand ?? "", b.notiz].map(zelle).join(";"))].join("\r\n");
         const blob = new Blob([`﻿${text}`], { type: "text/csv;charset=utf-8" });
         const url = URL.createObjectURL(blob);
         const link = document.createElement("a");
@@ -969,13 +1081,16 @@
           "Diagramme: Einnahmen und Ausgaben je Monat, Kontostände im Verlauf, Ausgaben diesen Monat und die Prognose des Girokontos für 90 Tage aus den erwarteten Buchungen.",
         ],
         buchungen: [
-          "Die Suche findet Händler, Verwendungszweck und Beträge; mit -wort schließt du etwas aus. Filter nach Konto, Kategorie, Einnahmen oder Ausgaben und Zeitraum, dazu die Sortierung; „Filter zurücksetzen“ hebt sie auf.",
-          "Eine Buchung antippen: Kategorie oder Notiz ändern. Mit „als Regel“ gilt die Kategorie künftig für alle Buchungen mit diesem Text.",
-          "Einträge pro Seite (10 bis 500) unten unter der Liste; „Als Standard speichern“ legt das für alle Geräte fest. „Als CSV herunterladen“ exportiert die gefilterte Liste.",
+          "Die Suche findet Händler, eigene Namen, Verwendungszweck und Beträge; mit -wort schließt du etwas aus. Filter nach Konto, Kategorie, Einnahmen oder Ausgaben und Zeitraum, dazu die Sortierung; „Filter zurücksetzen“ hebt sie auf.",
+          "Eine Buchung antippen: Name (Überschrift), Kategorie oder Notiz ändern. Mit „als Regel“ gilt die Kategorie künftig für alle Buchungen mit diesem Text.",
+          "<b>Umbenennen:</b> Im Feld „Name (Überschrift)“ einen eigenen Namen eintragen und „Speichern“ – leer heißt wieder der Name aus dem Export. Mit „Name für alle Buchungen von …“ gilt er für alle Buchungen dieser Gegenpartei, auch für künftige. Der Stift hinter der Überschrift zeigt einen eigenen Namen, „Im Export“ in der geöffneten Buchung den ursprünglichen. Namen für alle stehen unter „Prüfungen“ und lassen sich dort löschen; Verträge benennst du im Tab „Verträge“ um.",
+          "<b>Markieren und kopieren:</b> Text lange antippen (Handy, Tablet) oder mit der Maus ziehen bzw. doppelt klicken – dann wie gewohnt kopieren, die Buchung klappt dabei nicht zu. In der geöffneten Buchung kopiert das Symbol neben dem Verwendungszweck genau diesen, „Kopieren“ die ganze Buchung (Datum, Name, Betrag, Verwendungszweck, Konto, Kategorie, Notiz).",
+          "Einträge pro Seite (10 bis 500) unten unter der Liste; „Als Standard speichern“ legt das für alle Geräte fest. „Als CSV herunterladen“ exportiert die gefilterte Liste, mit Spalte „Eigener Name“.",
         ],
         auszug: [
           "Der Monatsauszug eines Kontos mit laufendem Kontostand – wie ein Kontoauszug der Bank.",
           "Konto und Monat wählst du oben; „Als CSV herunterladen“ speichert den Auszug.",
+          "Eine Buchung antippen wie unter „Buchungen“: umbenennen, Kategorie oder Notiz ändern, Text markieren und kopieren.",
         ],
         vertraege: [
           "Fixkosten je Monat und Jahr, feste Einnahmen, Sparraten und Abos; „Ausgeblieben“ zählt Verträge, deren Zahlung fehlt.",
@@ -993,7 +1108,7 @@
         pruefungen: [
           "Hinweise und Vorschläge: Lücken im Export (Kontostand passt nicht), doppelte Abbuchungen, Rücklastschriften, ausgebliebene Gehälter oder Beiträge, Preiserhöhungen, neue oder kleine Abos, doppelte Verträge, Gebühren und Dispo, knapper Kontostand, große Ausgaben.",
           "Je Hinweis: „Erledigt“, „Später“ oder „Ignorieren“; „Wieder zeigen“ holt ihn zurück.",
-          "Dazu der Abgleich mit den Verträgen von Finanzguru, Erstattungen mit dem passenden Kauf und woher die Kategorien kommen – samt deinen eigenen Regeln.",
+          "Dazu der Abgleich mit den Verträgen von Finanzguru, Erstattungen mit dem passenden Kauf und woher die Kategorien kommen – samt deinen eigenen Regeln und Namen (zum Löschen).",
         ],
         steuer: [
           "Je Jahr: Handwerkerleistungen, haushaltsnahe Dienstleistungen, Kinderbetreuung, Spenden (bis 300 € genügt der Kontoauszug), Krankheitskosten, Versicherungen und Bankentgelte – mit Quelle und Stand der Regeln.",
@@ -1268,31 +1383,56 @@
         </div>`;
     }
 
+    // Name aus dem Export (ohne eigenen Namen)
+    _originalName(b) {
+      return b.gegenpartei || (b.zweck || "").slice(0, 50) || "Buchung";
+    }
+
     _buchungZeile(b, mitStand) {
       const id = `b:${b.id}`;
       const auf = this._offen.has(id);
+      this._gezeigt.set(b.id, b); // für „Kopieren“
       const marken = [
         b.vertrag_name ? `<span class="marke">Vertrag</span>` : "",
         b.umbuchung ? `<span class="marke grau">Umbuchung</span>` : "",
         b.steuer ? `<span class="marke orange">Steuer</span>` : "",
         b.kategorie_quelle === "eigen" || b.kategorie_quelle === "regel" ? `<span class="marke gruen">eigene Kategorie</span>` : "",
       ].join("");
-      const name = b.gegenpartei || (b.zweck || "").slice(0, 50) || "Buchung";
+      const original = this._originalName(b);
+      const name = b.name_eigen || original;
+      const fuerAlle = b.name_quelle === "alle";
       const katText = `${b.kategorie}${b.unterkategorie && b.unterkategorie !== b.kategorie ? `/${b.unterkategorie}` : ""}`;
       return `<div class="zeile klickbar" data-aktion="umschalten|${esc(id)}">
-        <div><div class="n">${esc(name)}${marken}</div><div class="u">${datum(b.datum)} · ${esc(b.kategorie)}${b.unterkategorie && b.unterkategorie !== b.kategorie ? ` / ${esc(b.unterkategorie)}` : ""} · ${esc(b.konto)}</div></div>
+        <div><div class="n">${esc(name)}${b.name_eigen ? `<ha-icon class="eigen" icon="mdi:pencil-outline" title="${esc(`Eigener Name – im Export: ${original}`)}"></ha-icon>` : ""}${marken}</div><div class="u">${datum(b.datum)} · ${esc(b.kategorie)}${b.unterkategorie && b.unterkategorie !== b.kategorie ? ` / ${esc(b.unterkategorie)}` : ""} · ${esc(b.konto)}</div></div>
         <div><div class="b ${b.betrag > 0 ? "plus" : ""}">${eurVz(b.betrag)}</div><div class="bu">${mitStand && ok(b.stand) ? `Stand ${eur(b.stand)}` : esc(b.umsatzart || "")}</div></div>
         ${auf ? `<div class="det" data-aktion="nichts">
-          <div>${esc(b.zweck || "–")}</div>
+          <div class="zweck"><span>${esc(b.zweck || "–")}</span>${b.zweck ? `<button class="kopie" data-aktion="kopieren|zweck|${esc(b.id)}" title="Verwendungszweck kopieren"><ha-icon icon="mdi:content-copy"></ha-icon></button>` : ""}</div>
+          ${b.name_eigen ? `<div class="klein">Im Export: ${esc(original)}${fuerAlle ? " · eigener Name gilt für alle Buchungen davon" : ""}</div>` : ""}
           ${b.vertrag_name ? `<div class="klein">Vertrag: <a href="#" data-aktion="filtervertrag|${esc(b.vertrag)}">${esc(b.vertrag_name)}</a></div>` : ""}
           ${ok(b.kontostand) ? `<div class="klein">Kontostand danach: ${eur(b.kontostand)}</div>` : ""}
-          <div class="feld"><div><label>Kategorie (Haupt/Unter)</label><input name="kategorie" list="katliste" value="${esc(katText)}" data-alt="${esc(katText)}"></div>
+          <div class="feld"><div><label>Name (Überschrift)</label><input name="name" value="${esc(b.name_eigen || "")}" placeholder="${esc(original)}"></div>
+          <div><label>Kategorie (Haupt/Unter)</label><input name="kategorie" list="katliste" value="${esc(katText)}" data-alt="${esc(katText)}"></div>
           <div><label>Notiz</label><input name="notiz" value="${esc(b.notiz || "")}"></div></div>
+          ${b.gegenpartei ? `<label class="klein haken"><input type="checkbox" name="namealle" data-alt="${fuerAlle ? "1" : ""}" ${fuerAlle ? "checked" : ""}> Name für alle Buchungen von „${esc(b.gegenpartei)}“ – auch künftige</label>` : ""}
           <label class="klein"><input type="checkbox" name="regel"> als Regel für alle Buchungen mit dem Text</label> <input name="regeltext" value="${esc((b.gegenpartei || "").toLowerCase().split(" ").slice(0, 2).join(" "))}" style="font:inherit;font-size:.8rem;padding:3px 6px;border-radius:8px;border:1px solid var(--divider-color);background:var(--card-background-color);color:var(--primary-text-color)">
           <datalist id="katliste">${(this._d.kategorien_namen || []).map((k) => `<option value="${esc(k)}">`).join("")}</datalist>
-          <div class="knoepfe"><button class="k haupt" data-aktion="buchungspeichern|${esc(b.id)}">Speichern</button><button data-aktion="filtersuche|${esc(name.split(" ").slice(0, 2).join(" "))}">Ähnliche Buchungen</button></div>
+          <div class="knoepfe"><button class="k haupt" data-aktion="buchungspeichern|${esc(b.id)}">Speichern</button><button data-aktion="kopieren|alles|${esc(b.id)}" title="Datum, Name, Betrag, Verwendungszweck, Konto und Kategorie kopieren"><ha-icon icon="mdi:content-copy"></ha-icon> Kopieren</button><button data-aktion="filtersuche|${esc(original.split(" ").slice(0, 2).join(" "))}">Ähnliche Buchungen</button></div>
         </div>` : ""}
       </div>`;
+    }
+
+    // Ganze Buchung als Text für die Zwischenablage
+    _buchungText(b) {
+      const original = this._originalName(b);
+      const kat = `${b.kategorie}${b.unterkategorie && b.unterkategorie !== b.kategorie ? ` / ${b.unterkategorie}` : ""}`;
+      const betrag = ok(b.betrag) ? `${b.betrag < 0 ? "-" : "+"}${zahlF(Math.abs(b.betrag), 2)} €` : "";
+      return [
+        [datum(b.datum), b.name_eigen || original, betrag].filter(Boolean).join(" · "),
+        b.zweck || "",
+        b.name_eigen && b.name_eigen !== original ? `Im Export: ${original}` : "",
+        [b.konto, kat, b.vertrag_name ? `Vertrag: ${b.vertrag_name}` : ""].filter(Boolean).join(" · "),
+        b.notiz ? `Notiz: ${b.notiz}` : "",
+      ].filter(Boolean).join("\n");
     }
 
     _tab_auszug() {
@@ -1457,6 +1597,7 @@
       const erst = (d.erstattungen || []).slice(0, 15).map((e) => `<div class="zeile"><div><div class="n">${esc(e.name)}</div><div class="u">${datum(e.datum)} · ${e.kauf ? `zu Kauf vom ${datum(e.kauf.datum)} (${e.kauf.tage} Tage)` : "ohne passenden Kauf"}</div></div><div class="b plus">+${eur(e.betrag)}</div></div>`).join("");
       const quellen = Object.entries(p.kategorie_quellen || {}).map(([k, v]) => `${{ finanzguru: "Finanzguru", peBs: "Stichwörter", eigen: "eigene", regel: "Regeln" }[k] || k}: ${zahlF(v)}`).join(" · ");
       const regeln = (d.anpassungen?.regeln || []).map((r) => `<div class="zeile"><div><div class="n">„${esc(r.text)}“ → ${esc(r.kategorie)}</div></div><div><button class="k" data-aktion="regelweg|${esc(r.text)}">Löschen</button></div></div>`).join("");
+      const namen = (d.anpassungen?.namen || []).map((r, i) => `<div class="zeile"><div><div class="n">${esc(r.name)}</div><div class="u">für alle Buchungen von „${esc(r.gegenpartei)}“</div></div><div><button class="k" data-aktion="nameweg|${i}">Löschen</button></div></div>`).join("");
       return `
         <h3><ha-icon icon="mdi:alert-circle-outline"></ha-icon>Hinweise und Vorschläge<span class="r">${offen.length} offen</span></h3>
         ${offen.map((h) => this._hinweisHtml(h)).join("") || `<div class="leer">Alles in Ordnung 👍</div>`}
@@ -1471,7 +1612,9 @@
         <h3><ha-icon icon="mdi:cash-refund"></ha-icon>Erstattungen und Gutschriften (12 Monate)</h3>${erst || `<div class="leer">Keine</div>`}
         <h3><ha-icon icon="mdi:tag-multiple-outline"></ha-icon>Kategorien</h3>
         <div class="klein">Herkunft der Kategorien: ${quellen || "–"}${p.entfernt ? ` · ${p.entfernt} Buchungen von Finanzguru ersetzt` : ""}</div>
-        ${regeln ? `<div style="margin-top:6px"><b class="klein">Eigene Regeln</b>${regeln}</div>` : `<div class="klein">Eigene Regeln entstehen beim Ändern einer Kategorie in der Buchungsliste („als Regel“).</div>`}`;
+        ${regeln ? `<div style="margin-top:6px"><b class="klein">Eigene Regeln</b>${regeln}</div>` : `<div class="klein">Eigene Regeln entstehen beim Ändern einer Kategorie in der Buchungsliste („als Regel“).</div>`}
+        <h3><ha-icon icon="mdi:rename-box"></ha-icon>Eigene Namen<span class="r">${(d.anpassungen?.namen || []).length || ""}</span></h3>
+        ${namen || `<div class="klein">Namen für alle Buchungen einer Gegenpartei entstehen in der Buchungsliste: Buchung antippen, „Name (Überschrift)“ ändern und „Name für alle Buchungen von …“ anhaken. Namen einzelner Buchungen stehen nur dort.</div>`}`;
     }
 
     _tab_steuer() {

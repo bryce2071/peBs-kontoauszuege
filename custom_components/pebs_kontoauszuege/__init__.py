@@ -34,6 +34,7 @@ from .const import (
     DIENST_EINSTELLUNGEN,
     DIENST_IMPORTIEREN,
     DIENST_REGEL,
+    DIENST_UMBENENNEN,
     DIENST_VERTRAG,
     DOMAIN,
     KARTE_URL,
@@ -76,11 +77,16 @@ SCHEMA_VERTRAG = vol.Schema({
 })
 SCHEMA_BUCHUNG = vol.Schema({
     vol.Required("id"): cv.string, vol.Optional("kategorie"): _TEXT, vol.Optional("notiz"): _TEXT,
+    vol.Optional("name"): _TEXT, vol.Optional("name_alle"): vol.Any(None, cv.boolean),
     vol.Optional("umbuchung"): vol.Any(None, cv.boolean), vol.Optional("zuruecksetzen", default=False): cv.boolean,
 })
 SCHEMA_REGEL = vol.Schema({
     vol.Required("text"): cv.string, vol.Optional("kategorie"): _TEXT,
     vol.Optional("richtung"): vol.Any(None, vol.In(("ein", "aus"))),
+    vol.Optional("loeschen", default=False): cv.boolean,
+})
+SCHEMA_UMBENENNEN = vol.Schema({
+    vol.Required("gegenpartei"): cv.string, vol.Optional("name"): _TEXT,
     vol.Optional("loeschen", default=False): cv.boolean,
 })
 SCHEMA_EINSTELLUNGEN = vol.Schema({
@@ -150,6 +156,13 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
             raise ServiceValidationError("Bitte eine Kategorie angeben (z. B. „Freizeit/Sport“).")
         return await _ka(hass).async_regel(d["text"], d.get("kategorie"), d.get("richtung"), d["loeschen"])
 
+    async def _umbenennen(call: ServiceCall) -> ServiceResponse:
+        d = call.data
+        name = None if d["loeschen"] else (d.get("name") or "").strip()
+        if not d["loeschen"] and not name:
+            raise ServiceValidationError("Bitte einen Namen angeben – oder „loeschen“ setzen.")
+        return await _ka(hass).async_umbenennen(d["gegenpartei"], name)
+
     async def _antwort(call: ServiceCall) -> ServiceResponse:
         return await _ka(hass).async_antwort(call.data["hinweis_id"], call.data["antwort"], call.data.get("notiz"))
 
@@ -169,6 +182,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     anmelden(DIENST_VERTRAG, _vertrag, SCHEMA_VERTRAG, optional)
     anmelden(DIENST_BUCHUNG, _buchung, SCHEMA_BUCHUNG, optional)
     anmelden(DIENST_REGEL, _regel, SCHEMA_REGEL, optional)
+    anmelden(DIENST_UMBENENNEN, _umbenennen, SCHEMA_UMBENENNEN, optional)
     anmelden(DIENST_ANTWORT, _antwort, SCHEMA_ANTWORT, optional)
     anmelden(DIENST_EINSTELLUNGEN, _einstellungen, SCHEMA_EINSTELLUNGEN, optional)
     return True

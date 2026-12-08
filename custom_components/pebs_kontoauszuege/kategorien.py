@@ -117,6 +117,8 @@ PAYPAL_HAENDLER = re.compile(r"(?:ihr einkauf bei|einkauf bei|zahlung an)\s+([^,
 PAYPAL_PRAEFIX = re.compile(r"^paypal\s*[-:*]?\s+(?!\(?europe)(.{3,})$", re.I)
 GENERISCH = re.compile(r"^(?:gutschrift|abbuchung|lastschrift|ueberweisung|überweisung|zahlung|einzahlung|"
                        r"auszahlung|dauerauftrag|buchung|sonstige)\b", re.I)
+# Maskierte IBAN am Ende der Gegenpartei, z. B. „Erika Muster DE…1234“
+IBAN_ENDE = re.compile(r"\s+[A-Z]{2}…\d{4}$")
 
 # Steuerlich interessant (Stichwörter; das Finanzamt entscheidet im Einzelfall)
 STEUER: tuple[tuple[str, re.Pattern[str]], ...] = (
@@ -167,8 +169,27 @@ def haendler(b: dict[str, Any]) -> str:
     return zweck_norm(b.get("zweck"), 3) or n
 
 
+def gegenpartei_schluessel(text: Any) -> str:
+    """Gegenpartei für eigene Namen („für alle Buchungen von …“): ohne maskierte IBAN, klein, ohne Umlaute.
+
+    Bewusst genau statt ähnlich: „Stadtwerke Musterstadt Strom“ und „Stadtwerke Musterstadt Gas“ bleiben getrennt.
+    """
+    t = IBAN_ENDE.sub("", str(text or "").strip())
+    return re.sub(r"\s+", " ", text_norm(t)).strip()
+
+
+def namen_setzen(namen: list[dict[str, Any]], gegenpartei: Any, name: Any) -> list[dict[str, Any]]:
+    """Eigenen Namen für alle Buchungen einer Gegenpartei setzen; ohne Namen wird er entfernt. Gibt die neue Liste."""
+    schluessel = gegenpartei_schluessel(gegenpartei)
+    neu = [r for r in namen if gegenpartei_schluessel(r.get("gegenpartei")) != schluessel]
+    name = str(name or "").strip()
+    if schluessel and name:
+        neu.append({"gegenpartei": IBAN_ENDE.sub("", str(gegenpartei).strip()), "name": name})
+    return neu
+
+
 def anzeigename(b: dict[str, Any]) -> str:
-    gp = re.sub(r"\s+[A-Z]{2}…\d{4}$", "", (b.get("gegenpartei") or "").strip())
+    gp = IBAN_ENDE.sub("", (b.get("gegenpartei") or "").strip())
     pp = _paypal_haendler(b)
     if pp:
         return f"{pp[:50]} (PayPal)"

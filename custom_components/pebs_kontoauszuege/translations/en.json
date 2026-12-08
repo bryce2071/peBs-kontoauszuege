@@ -195,11 +195,19 @@
     },
     "buchung": {
       "name": "Adjust transaction",
-      "description": "Change category or note of a transaction.",
+      "description": "Change the name (heading), category or note of a transaction.",
       "fields": {
         "id": {
           "name": "Transaction",
           "description": "Transaction ID."
+        },
+        "name": {
+          "name": "Name",
+          "description": "Own heading of the transaction; empty: back to the name from the export."
+        },
+        "name_alle": {
+          "name": "Name for all",
+          "description": "On: the name applies to all transactions of this counterparty, including future ones. Off: only this transaction – a name for all is removed. Omit: leave unchanged."
         },
         "kategorie": {
           "name": "Category",
@@ -238,6 +246,24 @@
         "loeschen": {
           "name": "Delete",
           "description": "Remove rule."
+        }
+      }
+    },
+    "umbenennen": {
+      "name": "Rename counterparty",
+      "description": "Own name for all transactions of a counterparty, including future ones.",
+      "fields": {
+        "gegenpartei": {
+          "name": "Counterparty",
+          "description": "Name as in the export (case does not matter)."
+        },
+        "name": {
+          "name": "Name",
+          "description": "New display name."
+        },
+        "loeschen": {
+          "name": "Delete",
+          "description": "Remove own name."
         }
       }
     },

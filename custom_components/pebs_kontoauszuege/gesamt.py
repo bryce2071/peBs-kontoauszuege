@@ -12,6 +12,7 @@ from .kategorien import (
     anzeigename,
     einordnen,
     gebuehr_betrag,
+    gegenpartei_schluessel,
     haendler,
     ist_bargeld,
     ist_gebuehr,
@@ -28,6 +29,9 @@ def vorbereiten(liste: list[dict[str, Any]], anpassungen: dict[str, Any]) -> lis
     """Kopien der Buchungen mit den abgeleiteten Feldern (_…); der Speicher bleibt unverändert."""
     regeln = anpassungen.get("regeln") or []
     eigene_buchungen = anpassungen.get("buchungen") or {}
+    # Eigene Namen „für alle Buchungen von …“: Gegenpartei → Name (der Name einer einzelnen Buchung geht vor)
+    namen = {s: r["name"] for r in anpassungen.get("namen") or []
+             if r.get("name") and (s := gegenpartei_schluessel(r.get("gegenpartei")))}
     eigene_konten = {b.get("konto_kennung") for b in liste if b.get("konto_kennung")}
     kontonamen = {b["konto"] for b in liste}
     eigene_namen = {n for n in (name_norm(konto_name_rein(k), 6) for k in kontonamen) if len(n) >= 6}
@@ -58,6 +62,11 @@ def vorbereiten(liste: list[dict[str, Any]], anpassungen: dict[str, Any]) -> lis
         b["_echt"] = echt(b)
         if anp.get("notiz"):
             b["_notiz"] = anp["notiz"]
+        # Eigener Name nur für die Anzeige der Buchung – Verträge und Händler rechnen mit dem Original weiter
+        if anp.get("name"):
+            b["_name_eigen"], b["_name_quelle"] = anp["name"], "buchung"
+        elif namen and (n := namen.get(gegenpartei_schluessel(b.get("gegenpartei")))):
+            b["_name_eigen"], b["_name_quelle"] = n, "alle"
         aus.append(b)
     return aus
 

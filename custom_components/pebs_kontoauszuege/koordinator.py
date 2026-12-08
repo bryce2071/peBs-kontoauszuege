@@ -20,6 +20,7 @@ from homeassistant.util import dt as dt_util
 
 from . import buchungen as bu
 from . import finanzguru, gesamt, quellen
+from . import kategorien as kat
 from .const import (
     ABLAGE_HILFE,
     ANDERE_DIENSTE,
@@ -50,7 +51,8 @@ LEER: dict[str, Any] = {
     "importe": [],  # Verlauf der Importe
     "stand": None,  # Datum des neuesten Exports
     "ordner": {},  # {zeit, liste} – automatisch gefundene Ordner
-    "anpassungen": {"vertraege": {}, "buchungen": {}, "regeln": []},
+    # namen: [{gegenpartei, name}] – eigener Name für alle Buchungen einer Gegenpartei
+    "anpassungen": {"vertraege": {}, "buchungen": {}, "regeln": [], "namen": []},
     "antworten": {},
     "vertraege_bekannt": {},
     "einstellungen": {},  # Ansicht der Karte, z. B. {"pro_seite": 100}
@@ -264,6 +266,7 @@ class Kontoauszuege:
             erg["ablage"] = self.ablage()
             erg["importe"] = list(reversed(self.daten["importe"][-15:]))
             erg["anpassungen"] = {"regeln": self.daten["anpassungen"].get("regeln") or [],
+                                  "namen": self.daten["anpassungen"].get("namen") or [],
                                   "buchungen": len(self.daten["anpassungen"].get("buchungen") or {}),
                                   "vertraege": len(self.daten["anpassungen"].get("vertraege") or {})}
             self.ergebnis = erg
@@ -293,12 +296,23 @@ class Kontoauszuege:
         return {"vertrag": vid, "anpassung": anp.get(vid)}
 
     async def async_buchung(self, uid: str, felder: dict[str, Any]) -> dict[str, Any]:
-        if uid not in self.daten["buchungen"]:
+        buchung = self.daten["buchungen"].get(uid)
+        if buchung is None:
             return {"fehler": f"Buchung {uid} nicht gefunden"}
         anp = self.daten["anpassungen"]["buchungen"]
+        alle = felder.pop("name_alle", None)
         if felder.pop("zuruecksetzen", False):
             anp.pop(uid, None)
         else:
+            if isinstance(felder.get("name"), str):
+                felder["name"] = felder["name"].strip()
+            gegenpartei = buchung.get("gegenpartei")
+            if alle is True and "name" in felder and gegenpartei:
+                # Name für alle Buchungen der Gegenpartei (leer: entfernen); ein Name nur dieser Buchung entfällt
+                self._namen_setzen(gegenpartei, felder["name"])
+                felder["name"] = None
+            elif alle is False and gegenpartei:
+                self._namen_setzen(gegenpartei, None)  # gilt nicht mehr für alle, höchstens noch für diese Buchung
             eintrag = anp.setdefault(uid, {})
             for k, v in felder.items():
                 if v in (None, ""):
@@ -308,7 +322,17 @@ class Kontoauszuege:
             if not eintrag:
                 anp.pop(uid, None)
         await self.async_berechnen("Buchung geändert")
-        return {"buchung": uid, "anpassung": anp.get(uid)}
+        return {"buchung": uid, "anpassung": anp.get(uid), "namen": self.daten["anpassungen"]["namen"]}
+
+    def _namen_setzen(self, gegenpartei: str, name: str | None) -> None:
+        anp = self.daten["anpassungen"]
+        anp["namen"] = kat.namen_setzen(anp.get("namen") or [], gegenpartei, name)
+
+    async def async_umbenennen(self, gegenpartei: str, name: str | None) -> dict[str, Any]:
+        """Eigener Name für alle Buchungen einer Gegenpartei (auch künftige); ohne Namen wird er entfernt."""
+        self._namen_setzen(gegenpartei, name)
+        await self.async_berechnen("Name geändert")
+        return {"namen": self.daten["anpassungen"]["namen"]}
 
     async def async_regel(self, text: str, kategorie: str | None, richtung: str | None, loeschen: bool
                           ) -> dict[str, Any]:

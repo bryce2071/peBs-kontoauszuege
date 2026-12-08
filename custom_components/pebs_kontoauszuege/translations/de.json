@@ -195,11 +195,19 @@
     },
     "buchung": {
       "name": "Buchung anpassen",
-      "description": "Kategorie oder Notiz einer Buchung ändern.",
+      "description": "Name (Überschrift), Kategorie oder Notiz einer Buchung ändern.",
       "fields": {
         "id": {
           "name": "Buchung",
           "description": "Kennung der Buchung."
+        },
+        "name": {
+          "name": "Name",
+          "description": "Eigene Überschrift der Buchung; leer: wieder der Name aus dem Export."
+        },
+        "name_alle": {
+          "name": "Name für alle",
+          "description": "Ein: Der Name gilt für alle Buchungen dieser Gegenpartei, auch künftige. Aus: nur für diese Buchung – ein Name für alle entfällt. Weglassen: nichts daran ändern."
         },
         "kategorie": {
           "name": "Kategorie",
@@ -238,6 +246,24 @@
         "loeschen": {
           "name": "Löschen",
           "description": "Regel entfernen."
+        }
+      }
+    },
+    "umbenennen": {
+      "name": "Gegenpartei umbenennen",
+      "description": "Eigener Name für alle Buchungen einer Gegenpartei, auch künftige.",
+      "fields": {
+        "gegenpartei": {
+          "name": "Gegenpartei",
+          "description": "Name wie im Export (Groß- und Kleinschreibung egal)."
+        },
+        "name": {
+          "name": "Name",
+          "description": "Neuer Name für die Anzeige."
+        },
+        "loeschen": {
+          "name": "Löschen",
+          "description": "Eigenen Namen entfernen."
         }
       }
     },

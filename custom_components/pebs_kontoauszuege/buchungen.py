@@ -222,9 +222,9 @@ def _passt(b: dict[str, Any], f: dict[str, Any], woerter: list[str]) -> bool:
     if not f.get("umbuchungen", True) and b.get("_umbuchung"):
         return False
     if woerter:
-        text = text_norm(f"{b.get('gegenpartei')} {b.get('zweck')} {b.get('_haupt')} {b.get('_unter')} "
-                         f"{b.get('notiz')} {b.get('_notiz')} {b.get('konto')} {b.get('tags')} {b['betrag']:.2f}"
-                         .replace(".", ","))
+        text = text_norm(f"{b.get('gegenpartei')} {b.get('_name_eigen') or ''} {b.get('zweck')} {b.get('_haupt')} "
+                         f"{b.get('_unter')} {b.get('notiz')} {b.get('_notiz')} {b.get('konto')} {b.get('tags')} "
+                         f"{b['betrag']:.2f}".replace(".", ","))
         kompakt = text.replace(" ", "")
 
         def drin(w: str) -> bool:
@@ -239,6 +239,8 @@ def kurz(b: dict[str, Any]) -> dict[str, Any]:
     """Buchung für Karte und andere Integrationen (ohne Kennungen)."""
     return {"id": b["uid"], "datum": b["datum"], "konto": b["konto"], "betrag": b["betrag"],
             "kontostand": b.get("kontostand"), "gegenpartei": b.get("gegenpartei") or "", "zweck": b.get("zweck") or "",
+            # eigener Name (Überschrift) – aus der Buchung selbst oder „für alle Buchungen“ der Gegenpartei
+            "name_eigen": b.get("_name_eigen") or "", "name_quelle": b.get("_name_quelle") or "",
             "kategorie": b.get("_haupt") or "", "unterkategorie": b.get("_unter") or "",
             "kategorie_quelle": b.get("_kat_quelle") or "", "umsatzart": b.get("umsatzart") or "",
             "umbuchung": bool(b.get("_umbuchung")), "vertrag": b.get("_vertrag"),

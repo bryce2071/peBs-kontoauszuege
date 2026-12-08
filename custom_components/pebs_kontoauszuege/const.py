@@ -6,7 +6,7 @@ from typing import Any
 
 DOMAIN = "pebs_kontoauszuege"
 NAME = "peBs Kontoauszüge"
-VERSION = "1.2.1"
+VERSION = "1.3.0"
 REPO = "https://github.com/bryce2071/peBs-kontoauszuege"
 
 # Ändert sich das Lesen des Exports so, dass alte Ergebnisse falsch wären: erhöhen → alle Exporte neu lesen
@@ -51,6 +51,7 @@ DIENST_AUSZUG = "auszug"
 DIENST_VERTRAG = "vertrag"
 DIENST_BUCHUNG = "buchung"
 DIENST_REGEL = "regel"
+DIENST_UMBENENNEN = "umbenennen"
 DIENST_ANTWORT = "antwort"
 ANTWORTEN = ("erledigt", "ignorieren", "spaeter", "notiz", "zuruecksetzen")
 DIENST_EINSTELLUNGEN = "einstellungen"

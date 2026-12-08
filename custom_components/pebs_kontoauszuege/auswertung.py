@@ -379,7 +379,7 @@ def steuer(buchungen: list[dict[str, Any]], stand: str) -> list[dict[str, Any]]:
             e["summe"] += betrag
             e["anzahl"] += 1
             if len(e["posten"]) < 25:
-                e["posten"].append({"id": b["uid"], "datum": b["datum"], "name": b.get("_name"),
+                e["posten"].append({"id": b["uid"], "datum": b["datum"], "name": b.get("_name_eigen") or b.get("_name"),
                                     "betrag": r2(betrag), "zweck": (b.get("zweck") or "")[:90]})
         arten = []
         for e in je.values():
@@ -442,7 +442,8 @@ def erstattungen(buchungen: list[dict[str, Any]], stand: str) -> list[dict[str, 
         passend = next((k for k in reversed(kandidaten) if abs(-k["betrag"] - b["betrag"]) < 0.01), None)
         if passend:
             benutzt.add(passend["uid"])
-        aus.append({"id": b["uid"], "datum": b["datum"], "name": b.get("_name"), "betrag": r2(b["betrag"]),
+        aus.append({"id": b["uid"], "datum": b["datum"], "name": b.get("_name_eigen") or b.get("_name"),
+                    "betrag": r2(b["betrag"]),
                     "kauf": {"id": passend["uid"], "datum": passend["datum"], "betrag": r2(-passend["betrag"]),
                              "tage": tage(passend["datum"], b["datum"])} if passend else None,
                     "konto": b["konto"]})

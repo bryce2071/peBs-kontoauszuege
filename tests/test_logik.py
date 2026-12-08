@@ -6,7 +6,7 @@ import beispiel
 import pytest
 
 from custom_components.pebs_kontoauszuege import buchungen as bu
-from custom_components.pebs_kontoauszuege import gesamt, vertraege
+from custom_components.pebs_kontoauszuege import gesamt, kategorien, vertraege
 from custom_components.pebs_kontoauszuege.hilfen import name_norm, plus_monate
 
 KONTEXT = {"heute": "2026-12-07", "stand": beispiel.STAND, "puffer": 300, "ablage": "Drive › finanzguru export"}
@@ -152,6 +152,41 @@ def test_anpassungen(ergebnis):
     v = next(v for v in erg2["vertraege"] if v["id"] == netflix["id"])
     assert v["name"] == "Netflix Familie" and v["unterkategorie"] == "Video"
     assert any(k["name"] == "Auto" for k in erg2["kategorien"]["12m"]["kategorien"])
+
+
+def test_eigene_namen(ergebnis):
+    """Eigene Namen je Buchung oder für alle einer Gegenpartei; Verträge und Händler bleiben beim Original."""
+    erg, bestand = ergebnis
+    netflix = sorted((b for b in erg["_buchungen"] if b["gegenpartei"] == "NETFLIX.COM"), key=lambda b: b["datum"])
+    einzeln = netflix[-1]["uid"]
+    namen = kategorien.namen_setzen([], "netflix.com DE…1234", "Streaming Familie")  # Schreibweise, IBAN egal
+    namen = kategorien.namen_setzen(namen, "Amazon EU S.a.r.l.", "Versandhändler")
+    namen = kategorien.namen_setzen(namen, "AMAZON EU S.A.R.L.", "Online-Händler")  # ersetzt statt doppelt
+    assert [(n["gegenpartei"], n["name"]) for n in namen] == [("netflix.com", "Streaming Familie"),
+                                                               ("AMAZON EU S.A.R.L.", "Online-Händler")]
+    assert [n["name"] for n in kategorien.namen_setzen(namen, "Netflix.com", "")] == ["Online-Händler"]
+    assert kategorien.namen_setzen(namen, "", "Ohne Gegenpartei") == namen
+
+    anp = {"buchungen": {einzeln: {"name": "Netflix Geschenk"}}, "namen": namen}
+    erg2 = gesamt.berechnen(bestand, {**KONTEXT, "anpassungen": anp,
+                                      "bekannte_vertraege": erg["_bekannte_vertraege"]})
+    liste = erg2["_buchungen"]
+    alle = bu.suchen(liste, {"suche": "streaming familie", "pro_seite": 100})
+    assert alle["anzahl"] == len(netflix) - 1  # der eigene Name einer Buchung geht vor
+    assert {(b["name_eigen"], b["name_quelle"], b["gegenpartei"]) for b in alle["buchungen"]} == {
+        ("Streaming Familie", "alle", "NETFLIX.COM")}
+    geschenk = bu.suchen(liste, {"suche": "geschenk"})["buchungen"]
+    assert [(b["id"], b["name_eigen"], b["name_quelle"]) for b in geschenk] == [(einzeln, "Netflix Geschenk",
+                                                                                  "buchung")]
+    assert bu.suchen(liste, {"suche": "netflix.com"})["anzahl"] == len(netflix)  # das Original bleibt auffindbar
+    ohne = bu.suchen(liste, {"suche": "rewe", "pro_seite": 1})["buchungen"][0]
+    assert (ohne["name_eigen"], ohne["name_quelle"]) == ("", "")
+    assert any(z["name_eigen"] == "Netflix Geschenk" for z in bu.auszug(liste, beispiel.GIRO, "2026-11")["buchungen"])
+    assert any(z["name_eigen"] == "Streaming Familie" for z in bu.auszug(liste, beispiel.GIRO, "2026-10")["buchungen"])
+    # Buchungsnahe Listen zeigen den eigenen Namen, Verträge und Händler-Auswertung das Original
+    assert any(e["name"] == "Online-Händler" for e in erg2["erstattungen"])
+    assert not any(h["name"] == "Online-Händler" for h in erg2["haendler"])
+    assert vertrag(erg2, "NETFLIX")["id"] == vertrag(erg, "NETFLIX")["id"]
 
 
 def test_zusammenfuehren_ohne_doppelte():

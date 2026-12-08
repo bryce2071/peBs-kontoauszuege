@@ -24,6 +24,11 @@ vielen Auswertungen, Gegenprüfungen, Diagrammen und Vorschlägen.
 - **Buchungsliste:** Suche, Filter und Sortierung; **Einträge pro Seite** (10 bis 500) unten unter der Liste
   wählbar und mit „Als Standard speichern“ dauerhaft für alle Geräte festlegbar; Blättern auch zur ersten und
   letzten Seite.
+- **Umbenennen:** Jede Buchung kann eine eigene Überschrift bekommen – nur für sie oder für alle Buchungen
+  derselben Gegenpartei, auch künftige. Der Name aus dem Export bleibt sichtbar und durchsuchbar; Verträge und
+  Händler-Auswertung rechnen mit dem Original weiter.
+- **Markieren und kopieren:** Texte der Karte lassen sich markieren und kopieren (Home Assistant sperrt das sonst im
+  Dashboard); „Kopieren“ übernimmt eine ganze Buchung, das Symbol neben dem Verwendungszweck nur diesen.
 - **Steuer:** Handwerkerleistungen, haushaltsnahe Dienstleistungen, Kinderbetreuung, Spenden (bis 300 € genügt der
   Kontoauszug), Krankheitskosten, Versicherungen und Bankentgelte je Jahr – mit Quelle und Stand.
 
@@ -61,8 +66,9 @@ den erwarteten Buchungen; Knöpfe „Jetzt prüfen“ und „Alle Exporte neu ei
 | `pebs_kontoauszuege.buchungen` | Buchungen suchen und filtern – auch für andere Integrationen |
 | `pebs_kontoauszuege.auszug` | Monatsauszug eines Kontos |
 | `pebs_kontoauszuege.vertrag` | Vertrag umbenennen, einordnen, ignorieren, als gekündigt markieren |
-| `pebs_kontoauszuege.buchung` | Kategorie oder Notiz einer Buchung |
+| `pebs_kontoauszuege.buchung` | Name (Überschrift), Kategorie oder Notiz einer Buchung; `name_alle` für die ganze Gegenpartei |
 | `pebs_kontoauszuege.regel` | Kategorie-Regel für einen Text |
+| `pebs_kontoauszuege.umbenennen` | Eigener Name für alle Buchungen einer Gegenpartei (oder mit `loeschen` entfernen) |
 | `pebs_kontoauszuege.antwort` | Hinweis erledigen, ignorieren, später |
 | `pebs_kontoauszuege.einstellungen` | Ansicht der Karte dauerhaft speichern, z. B. `pro_seite` (Einträge pro Seite, 5–500) |
 
