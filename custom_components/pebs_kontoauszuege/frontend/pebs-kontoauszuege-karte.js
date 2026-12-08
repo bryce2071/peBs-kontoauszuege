@@ -11,7 +11,7 @@
  */
 (() => {
   const TAG = "pebs-kontoauszuege-karte";
-  const VERSION = "1.7.0";
+  const VERSION = "1.8.0";
   if (customElements.get(TAG)) return;
   const DOMAIN = "pebs_kontoauszuege";
   const HERKUNFT = "peBs Kontoauszüge";
@@ -993,14 +993,15 @@
   // Familienaufgaben fehlt der Knopf). „Claude fragen“ schickt eine Frage samt Text des Eintrags an den peBs Assistenten
   // (Dienst frage); dieselbe Claude-Aufgabe, die dort die Dokumente auswertet, beantwortet sie. Frage, Stand und Antwort
   // stehen danach unter dem Eintrag (Websocket pebs_assistent/fragen) – die Antwort wieder mit Kopieren, Teilen, Als
-  // Aufgabe. Angelegte Aufgaben merkt sich der Baustein auf diesem Gerät („Als Aufgabe angelegt: …“ mit Link).
+  // Aufgabe. Angelegte Aufgaben merkt sich peBs Familienaufgaben (ab 1.13.0, Feld „verweis“ = Schlüssel des Eintrags):
+  // „Als Aufgabe angelegt: …“ mit Link steht dann auf jedem Gerät (bei älteren Fassungen nur auf diesem Gerät).
   // Karte: PebsWeitergeben.knoepfe(this, { id, titel, text, quelle, tags, aufgabe, notiz, kopieren, betreff, fragen }[,
   // { klasse, kompakt }]) gibt die Leiste als HTML zurück – id = fester Schlüssel des Eintrags (sonst der Titel), quelle =
   // Name der Integration, aufgabe = Titel der Aufgabe (sonst titel), notiz = Notiz der Aufgabe (sonst Titel, Text und
   // Herkunft), kopieren = nur dieser Text beim Kopieren, fragen: false = ohne „Claude fragen“ (z. B. wo die Karte eigene
   // Rückfragen hat). Klicks und Eingaben fängt der Baustein selbst an this.shadowRoot ab, in der Erfassungsphase – so
   // klappt ein umgebender Klick-Bereich nichts auf oder zu. PebsWeitergeben.text(...teile) setzt Zeilen ohne leere Teile
-  // zusammen.
+  // zusammen. Optional frist bzw. geplant (JJJJ-MM-TT): Frist bzw. Termin der Aufgabe (ab peBs Familienaufgaben 1.13.0).
   class PebsWeitergeben {
     static knoepfe(karte, e, opt = {}) {
       if (!karte || !e || !(e.titel || e.text)) return "";
@@ -1062,6 +1063,9 @@
           /* ohne eigenen Stil */
         }
       }
+      if (!PebsWeitergeben.karten) PebsWeitergeben.karten = new Set();
+      PebsWeitergeben.karten.add(karte);
+      PebsWeitergeben.verweiseLaden(karte);
       if (w.__pebsWgAn) return;
       w.__pebsWgAn = true;
       w.addEventListener("click", (ev) => {
@@ -1221,7 +1225,11 @@
         notiz: PebsWeitergeben.kuerzen(e.notiz || PebsWeitergeben.teilText(e), 5000),
         tags: Array.isArray(e.tags) ? e.tags : e.tags ? [e.tags] : [],
         quelle: e.quelle || "",
+        verweis: k,
       };
+      const tag = (x) => (/^\d{4}-\d{2}-\d{2}$/.test(String(x || "")) ? String(x) : "");
+      if (tag(e.frist)) vorlage.frist = tag(e.frist);
+      if (tag(e.geplant)) vorlage.geplant = tag(e.geplant);
       const K = typeof customElements !== "undefined" ? customElements.get(PebsWeitergeben.FA_KARTE) : null;
       let r = null;
       el.disabled = true;
@@ -1231,7 +1239,10 @@
         } else if (hass && hass.services && hass.services.familienaufgaben && hass.services.familienaufgaben.speichern) {
           // eslint-disable-next-line no-alert
           if (!confirm(`Aufgabe „${vorlage.titel}“ in peBs Familienaufgaben anlegen?`)) return;
-          const w = await hass.callWS({ type: "call_service", domain: "familienaufgaben", service: "speichern", service_data: { aufgabe: { titel: vorlage.titel, notiz: vorlage.notiz, tags: vorlage.tags } }, return_response: true });
+          const aufgabe = { titel: vorlage.titel, notiz: vorlage.notiz, tags: vorlage.tags, verweis: k };
+          if (vorlage.frist) aufgabe.frist = vorlage.frist;
+          if (vorlage.geplant) aufgabe.geplant = vorlage.geplant;
+          const w = await hass.callWS({ type: "call_service", domain: "familienaufgaben", service: "speichern", service_data: { aufgabe }, return_response: true });
           const a = (w && w.response) || {};
           if (!a.ok || !a.aufgabe) throw new Error(a.fehler || "Speichern ging nicht.");
           r = { id: a.aufgabe.id, titel: a.aufgabe.titel };
@@ -1245,9 +1256,70 @@
         el.disabled = false;
       }
       if (r && r.id) {
-        PebsWeitergeben.merken(k, { id: r.id, titel: r.titel || vorlage.titel, link: r.link || PebsWeitergeben.faLink(hass, r.id) });
+        const mitVerweis = !!(hass && hass.services && hass.services.familienaufgaben && hass.services.familienaufgaben.verweise);
+        PebsWeitergeben.merken(k, { id: r.id, titel: r.titel || vorlage.titel, link: r.link || PebsWeitergeben.faLink(hass, r.id), verweis: mitVerweis });
         PebsWeitergeben.aktualisieren(karte, k);
+        PebsWeitergeben.verweiseLaden(karte, true);
       }
+    }
+
+    // Angelegte Aufgaben aus peBs Familienaufgaben (ab 1.13.0): Verweis → { id, titel, status, link } – für alle Karten
+    // der Seite zusammen, höchstens einmal je Minute (sofort = nach dem Anlegen); ohne den Dienst bleibt es beim Gerät
+    static async verweiseLaden(karte, sofort = false) {
+      const hass = karte && karte._hass;
+      if (!hass || !hass.services || !hass.services.familienaufgaben || !hass.services.familienaufgaben.verweise) return;
+      const s = PebsWeitergeben.server || (PebsWeitergeben.server = { zeit: 0, laeuft: null, liste: null });
+      if (s.laeuft) {
+        if (!sofort) return;
+        await s.laeuft;
+      }
+      if (!sofort && Date.now() - s.zeit < 60000) return;
+      const start = Date.now();
+      s.zeit = start;
+      s.laeuft = (async () => {
+        try {
+          const w = await hass.callWS({ type: "call_service", domain: "familienaufgaben", service: "verweise", service_data: {}, return_response: true });
+          const v = w && w.response && w.response.verweise;
+          if (v && typeof v === "object") {
+            s.liste = v;
+            s.stand = start;
+          }
+        } catch (x) {
+          /* ohne Liste: nur, was dieses Gerät sich gemerkt hat */
+        }
+      })();
+      await s.laeuft;
+      s.laeuft = null;
+      // nur den Hinweis unter den Knöpfen ersetzen – ein offenes Frage-Feld bleibt, wie es ist
+      for (const kt of [...PebsWeitergeben.karten || []]) {
+        if (!kt.isConnected) PebsWeitergeben.karten.delete(kt);
+        else if (kt.shadowRoot && typeof kt.shadowRoot.querySelectorAll === "function") {
+          kt.shadowRoot.querySelectorAll("[data-pebs-wg-unten]").forEach((u) => {
+            const alt = [...u.children].find((c) => c.classList && c.classList.contains("pebs-wg-angelegt"));
+            const neu = PebsWeitergeben.angelegtSpan(u.dataset.pebsWgUnten);
+            if (alt) alt.outerHTML = neu;
+            else if (neu) u.insertAdjacentHTML("afterbegin", neu);
+          });
+        }
+      }
+    }
+
+    // Aufgabe zu einem Eintrag: aus peBs Familienaufgaben (jedes Gerät), sonst was sich dieses Gerät gemerkt hat
+    static angelegt(k) {
+      const liste = PebsWeitergeben.server && PebsWeitergeben.server.liste;
+      const a = liste && liste[k];
+      if (a && a.id) return { id: a.id, titel: a.titel, link: a.link, erledigt: a.status === "erledigt" };
+      const g = PebsWeitergeben.gemerkt()[k] || null;
+      // mit Verweis angelegt, laut der Liste (geholt nach dem Anlegen) aber nicht mehr da: inzwischen gelöscht
+      if (g && g.verweis && liste && (PebsWeitergeben.server.stand || 0) > (g.zeit || 0)) return null;
+      return g;
+    }
+
+    static angelegtSpan(k) {
+      const a = PebsWeitergeben.angelegt(k);
+      if (!a || !a.link) return "";
+      const esc = PebsWeitergeben.esc;
+      return `<span class="pebs-wg-angelegt"><ha-icon icon="mdi:clipboard-check-outline"></ha-icon><span>Als Aufgabe angelegt: <a href="${esc(a.link)}" data-pebs-wg="oeffnen" title="In peBs Familienaufgaben öffnen">${esc(a.titel || "öffnen")}</a>${a.erledigt ? " · erledigt" : ""}</span></span>`;
     }
 
     // Angelegte Aufgaben je Eintrag – nur auf diesem Gerät (Browser bzw. App)
@@ -1281,8 +1353,7 @@
     static untenHtml(karte, k, e) {
       const esc = PebsWeitergeben.esc;
       let html = "";
-      const a = PebsWeitergeben.gemerkt()[k];
-      if (a && a.link) html += `<span class="pebs-wg-angelegt"><ha-icon icon="mdi:clipboard-check-outline"></ha-icon><span>Als Aufgabe angelegt: <a href="${esc(a.link)}" data-pebs-wg="oeffnen" title="In peBs Familienaufgaben öffnen">${esc(a.titel || "öffnen")}</a></span></span>`;
+      html += PebsWeitergeben.angelegtSpan(k);
       if (!e || e.fragen === false) return html;
       const h = PebsWeitergeben.hinweise.get(k);
       if (h && Date.now() - h.zeit < 120000) html += `<div class="pebs-wg-klein">${esc(h.text)}</div>`;
@@ -1506,6 +1577,8 @@
   PebsWeitergeben.SPEICHER = "pebs-weitergeben-aufgaben";
   PebsWeitergeben.OFFEN = ["geplant", "faellig", "laeuft"];
   PebsWeitergeben.liste = null;
+  PebsWeitergeben.server = null; // angelegte Aufgaben laut peBs Familienaufgaben (für alle Karten der Seite)
+  PebsWeitergeben.karten = null; // Karten mit Leisten – nach dem Laden der Liste die Hinweise auffrischen
   PebsWeitergeben.fragenCache = new Map(); // Herkunft → { zeit, liste, darf, sofort, naechster, laedt, karten, uhr }
   PebsWeitergeben.hinweise = new Map(); // Schlüssel → Hinweis nach dem Senden
   PebsWeitergeben.neuGezeigt = new Set(); // Antworten, die beim Zeigen neu waren (bleiben bis zum Neuladen markiert)
@@ -2198,7 +2271,7 @@
           "Antippen oder darüberfahren zeigt die Werte.",
         ],
         pruefungen: [
-          "Unter jedem Hinweis (auch auf der Übersicht): <b>Kopieren</b>, <b>Teilen</b>, <b>Als Aufgabe</b> und <b>Claude fragen</b> – mit Text, Quelle und deiner Antwort; als Aufgabe mit Titel = Hinweis und Tag #Finanzen. Danach steht dort „Als Aufgabe angelegt: …“ mit Link (gemerkt auf diesem Gerät).",
+          "Unter jedem Hinweis (auch auf der Übersicht): <b>Kopieren</b>, <b>Teilen</b>, <b>Als Aufgabe</b> und <b>Claude fragen</b> – mit Text, Quelle und deiner Antwort; als Aufgabe mit Titel = Hinweis und Tag #Finanzen. Danach steht dort „Als Aufgabe angelegt: …“ mit Link – auf jedem Gerät (die Aufgabe merkt sich in peBs Familienaufgaben ab 1.13.0, aus welchem Eintrag sie kommt; erledigt mit „erledigt“ dahinter, gelöscht ohne Hinweis; vorher angelegte nur auf dem Gerät, mit dem sie angelegt wurden).",
           "Hinweise und Vorschläge: Lücken im Export (Kontostand passt nicht), doppelte Abbuchungen, Rücklastschriften, ausgebliebene Gehälter oder Beiträge, Preiserhöhungen, neue oder kleine Abos, doppelte Verträge, Gebühren und Dispo, knapper Kontostand, große Ausgaben.",
           "Je Hinweis: „Erledigt“, „Später“ oder „Ignorieren“; „Wieder zeigen“ holt ihn zurück.",
           "Dazu der Abgleich mit den Verträgen von Finanzguru, Erstattungen mit dem passenden Kauf und woher die Kategorien kommen – samt deinen eigenen Regeln und Namen (zum Löschen).",
