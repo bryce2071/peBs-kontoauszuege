@@ -29,6 +29,8 @@ vielen Auswertungen, Gegenprüfungen, Diagrammen und Vorschlägen.
   Händler-Auswertung rechnen mit dem Original weiter.
 - **Markieren und kopieren:** Texte der Karte lassen sich markieren und kopieren (Home Assistant sperrt das sonst im
   Dashboard); „Kopieren“ übernimmt eine ganze Buchung, das Symbol neben dem Verwendungszweck nur diesen.
+- **✕ zum Leeren:** Such- und Eingabefelder zeigen rechts ein ✕, sobald etwas drinsteht (Suchfelder immer, andere
+  Felder beim Schreiben). Ein Tipp darauf leert das Feld – das Suchfeld, ohne dass die Tastatur aufgeht.
 - **Steuer:** Handwerkerleistungen, haushaltsnahe Dienstleistungen, Kinderbetreuung, Spenden (bis 300 € genügt der
   Kontoauszug), Krankheitskosten, Versicherungen und Bankentgelte je Jahr – mit Quelle und Stand.
 
