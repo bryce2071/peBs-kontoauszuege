@@ -11,9 +11,10 @@
  */
 (() => {
   const TAG = "pebs-kontoauszuege-karte";
-  const VERSION = "1.5.0";
+  const VERSION = "1.6.0";
   if (customElements.get(TAG)) return;
   const DOMAIN = "pebs_kontoauszuege";
+  const HERKUNFT = "peBs Kontoauszüge";
 
   const GRUEN = "var(--success-color, #43a047)";
   const ROT = "var(--error-color, #e53935)";
@@ -983,6 +984,332 @@
     + "ha-icon, ha-svg-icon, ha-state-icon, ha-icon-button, ha-button, mwc-button, ha-switch, ha-checkbox, ha-radio, ha-slider, ha-select";
   // ------------------------------------------------------------------ Ende „Markieren und kopieren“
 
+  // ------------------------------------------------------------------ Weitergeben (gleich in allen peBs-Karten)
+  // Unter Einschätzungen – Befunden, Hinweisen, Empfehlungen, Auswertungen und Antworten von Claude – stehen drei Knöpfe:
+  // „Kopieren“ legt Titel und Text in die Zwischenablage (auch ohne HTTPS). „Teilen“ schickt sie an eine App: in der
+  // Android-App von Home Assistant über die Android-Auswahl „Teilen mit …“ (ein intent:-Link, den die App an Android
+  // weiterreicht), im Browser mit HTTPS über die Teilen-Funktion des Systems, sonst wird kopiert. „Als Aufgabe“ öffnet das
+  // Formular „Neue Aufgabe“ von peBs Familienaufgaben vorausgefüllt über der Seite (ohne Familienaufgaben fehlt der Knopf).
+  // Angelegte Aufgaben merkt sich der Baustein auf diesem Gerät; in der Leiste steht dann „Als Aufgabe angelegt: …“ mit Link.
+  // Karte: PebsWeitergeben.knoepfe(this, { id, titel, text, quelle, tags, aufgabe, notiz, kopieren, betreff }) gibt die
+  // Leiste als HTML zurück – id = fester Schlüssel des Eintrags (sonst der Titel), quelle = Name der Integration, aufgabe =
+  // Titel der Aufgabe (sonst titel), notiz = Notiz der Aufgabe (sonst Titel, Text und Herkunft), kopieren = nur dieser Text
+  // beim Kopieren. Die Klicks fängt der Baustein selbst an this.shadowRoot ab, in der Erfassungsphase – so klappt ein
+  // umgebender Klick-Bereich nichts auf oder zu. PebsWeitergeben.text(...teile) setzt Zeilen ohne leere Teile zusammen.
+  class PebsWeitergeben {
+    static knoepfe(karte, e, opt = {}) {
+      if (!karte || !e || !(e.titel || e.text)) return "";
+      const k = PebsWeitergeben.schluessel(e);
+      PebsWeitergeben.ablegen(karte, k, e);
+      PebsWeitergeben.binden(karte);
+      const esc = PebsWeitergeben.esc;
+      const knopf = (art, icon, text, hinweis) => `<button type="button" class="pebs-wg-knopf" data-pebs-wg="${art}" data-pebs-wg-k="${k}" title="${esc(hinweis)}"><ha-icon icon="${icon}"></ha-icon><span>${text}</span></button>`;
+      return `<div class="pebs-wg${opt.klasse ? ` ${esc(opt.klasse)}` : ""}" data-pebs-wg-leiste="${k}">`
+        + knopf("kopieren", "mdi:content-copy", "Kopieren", "Text in die Zwischenablage kopieren")
+        + knopf("teilen", "mdi:share-variant", "Teilen", "An eine App senden, z. B. WhatsApp oder E-Mail")
+        + (PebsWeitergeben.aufgabenDa(karte) ? knopf("aufgabe", "mdi:clipboard-plus-outline", "Als Aufgabe", "Als Aufgabe in peBs Familienaufgaben anlegen – das Formular öffnet sich vorausgefüllt") : "")
+        + PebsWeitergeben.angelegtHtml(k) + "</div>";
+    }
+
+    // Zeilen zusammensetzen: leere Teile fallen weg, Listen werden aufgelöst
+    static text(...teile) {
+      return teile.flat(3).map((t) => (t === null || t === undefined || t === false ? "" : String(t).trim())).filter(Boolean).join("\n");
+    }
+
+    static schluessel(e) {
+      const s = `${e.quelle || ""}|${e.id || e.titel || e.text || ""}`;
+      let h = 0x811c9dc5;
+      for (let i = 0; i < s.length; i += 1) {
+        h ^= s.charCodeAt(i);
+        h = Math.imul(h, 0x01000193) >>> 0;
+      }
+      return `w${h.toString(36)}`;
+    }
+
+    static ablegen(karte, k, e) {
+      if (!karte.__pebsWg) karte.__pebsWg = new Map();
+      const m = karte.__pebsWg;
+      m.delete(k);
+      m.set(k, e);
+      if (m.size > 600) [...m.keys()].slice(0, 300).forEach((alt) => m.delete(alt));
+    }
+
+    static binden(karte) {
+      const w = karte.shadowRoot;
+      if (!w || typeof w.addEventListener !== "function") return;
+      if (!w.__pebsWgBlatt) {
+        try {
+          w.__pebsWgBlatt = new CSSStyleSheet();
+          w.__pebsWgBlatt.replaceSync(PebsWeitergeben.STIL);
+        } catch (x) {
+          w.__pebsWgBlatt = "ohne"; // ältere Browser: ohne eigenen Stil
+        }
+      }
+      // Setzt eine Karte ihre Stile später neu, den eigenen wieder dazunehmen
+      if (w.__pebsWgBlatt !== "ohne" && Array.isArray(w.adoptedStyleSheets) && !w.adoptedStyleSheets.includes(w.__pebsWgBlatt)) {
+        try {
+          w.adoptedStyleSheets = [...w.adoptedStyleSheets, w.__pebsWgBlatt];
+        } catch (x) {
+          /* ohne eigenen Stil */
+        }
+      }
+      if (w.__pebsWgAn) return;
+      w.__pebsWgAn = true;
+      w.addEventListener("click", (ev) => {
+        const el = ev.target && ev.target.closest ? ev.target.closest("[data-pebs-wg]") : null;
+        if (!el) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        PebsWeitergeben.klick(karte, el);
+      }, true);
+    }
+
+    static async klick(karte, el) {
+      const art = el.dataset.pebsWg;
+      if (art === "oeffnen") {
+        PebsWeitergeben.navigieren(el.getAttribute("href"));
+        return;
+      }
+      if (el.disabled) return;
+      const k = el.dataset.pebsWgK;
+      const e = karte.__pebsWg && karte.__pebsWg.get(k);
+      if (!e) return;
+      if (art === "kopieren") {
+        const ok = await PebsWeitergeben.kopieren(PebsWeitergeben.kopierText(e));
+        PebsWeitergeben.meldung(karte, el, ok ? "Kopiert" : "Kopieren ging nicht", ok);
+      } else if (art === "teilen") {
+        await PebsWeitergeben.teilen(karte, el, e);
+      } else if (art === "aufgabe") {
+        await PebsWeitergeben.alsAufgabe(karte, el, e, k);
+      }
+    }
+
+    static kopierText(e) {
+      if (e.kopieren !== undefined && e.kopieren !== null) return String(e.kopieren);
+      return [e.titel, e.text].map((x) => String(x || "").trim()).filter(Boolean).join("\n\n");
+    }
+
+    static teilText(e) {
+      const teile = [e.titel, e.text].map((x) => String(x || "").trim()).filter(Boolean);
+      if (e.quelle) teile.push(`– aus ${e.quelle} (Home Assistant)`);
+      return teile.join("\n\n");
+    }
+
+    static kuerzen(t, n) {
+      const x = String(t || "").trim();
+      return x.length <= n ? x : `${x.slice(0, n - 1).trimEnd()}…`;
+    }
+
+    // Zwischenablage – ohne HTTPS (lokale Adresse, VPN) gibt es navigator.clipboard nicht, dann über ein Textfeld
+    static async kopieren(text) {
+      try {
+        if (navigator.clipboard && window.isSecureContext) {
+          await navigator.clipboard.writeText(text);
+          return true;
+        }
+      } catch (x) {
+        /* weiter mit dem alten Weg */
+      }
+      const feld = document.createElement("textarea");
+      feld.value = text;
+      feld.setAttribute("readonly", "");
+      feld.style.cssText = "position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;";
+      document.body.appendChild(feld);
+      feld.select();
+      try {
+        feld.setSelectionRange(0, text.length);
+      } catch (x) {
+        /* nicht überall nötig */
+      }
+      let ok = false;
+      try {
+        ok = document.execCommand("copy");
+      } catch (x) {
+        ok = false;
+      }
+      feld.remove();
+      return ok;
+    }
+
+    // Android-App von Home Assistant (WebView mit der Schnittstelle „externalApp“)
+    static androidApp() {
+      const ua = (typeof navigator !== "undefined" && navigator.userAgent) || "";
+      return !!window.externalApp || (/Android/i.test(ua) && /Home ?Assistant\//i.test(ua));
+    }
+
+    // Die WebView der Android-App kennt navigator.share nicht – dort öffnet ein intent:-Link die Auswahl „Teilen mit …“
+    static async teilen(karte, el, e) {
+      const titel = e.betreff || e.titel || "";
+      const text = PebsWeitergeben.teilText(e);
+      if (PebsWeitergeben.androidApp()) {
+        const k = encodeURIComponent;
+        window.location.href = `intent:#Intent;action=android.intent.action.SEND;type=text/plain;S.android.intent.extra.SUBJECT=${k(titel)};S.android.intent.extra.TEXT=${k(text)};end`;
+        return;
+      }
+      if (navigator.share) {
+        try {
+          await navigator.share({ title: titel, text });
+          return;
+        } catch (err) {
+          if (err && err.name === "AbortError") return; // Auswahl geschlossen
+        }
+      }
+      const ok = await PebsWeitergeben.kopieren(text);
+      PebsWeitergeben.meldung(karte, el, ok ? "Kopiert – in der App einfügen" : "Teilen geht hier nicht", ok);
+    }
+
+    static aufgabenDa(karte) {
+      const h = karte && karte._hass;
+      return !!((h && h.services && h.services.familienaufgaben)
+        || (typeof customElements !== "undefined" && customElements.get(PebsWeitergeben.FA_KARTE)));
+    }
+
+    // Sprunglink zur Aufgabe auf der Seite mit der Karte von peBs Familienaufgaben (Option „Link“ der Integration)
+    static faLink(hass, id) {
+      const st = (hass && hass.states) || {};
+      let s = st["sensor.familienaufgaben"];
+      if (!s) {
+        const n = Object.keys(st).find((x) => x.startsWith("sensor.familienaufgaben") && "in_planung" in ((st[x] && st[x].attributes) || {}));
+        s = n ? st[n] : null;
+      }
+      const basis = (s && s.attributes && s.attributes.link) || "/familienaufgaben";
+      return `${basis}${basis.includes("?") ? "&" : "?"}aufgabe=${encodeURIComponent(id)}`;
+    }
+
+    // Formular von peBs Familienaufgaben vorausgefüllt über dieser Seite (ab Familienaufgaben 1.10.0); ältere Fassungen
+    // legen nach Rückfrage direkt an. Abbrechen, Schließen oder die Zurück-Taste legen nichts an.
+    static async alsAufgabe(karte, el, e, k) {
+      const hass = karte._hass;
+      const vorlage = {
+        titel: PebsWeitergeben.kuerzen(String(e.aufgabe || e.titel || e.text || "").replace(/\s+/g, " "), 120),
+        notiz: PebsWeitergeben.kuerzen(e.notiz || PebsWeitergeben.teilText(e), 5000),
+        tags: Array.isArray(e.tags) ? e.tags : e.tags ? [e.tags] : [],
+        quelle: e.quelle || "",
+      };
+      const K = typeof customElements !== "undefined" ? customElements.get(PebsWeitergeben.FA_KARTE) : null;
+      let r = null;
+      el.disabled = true;
+      try {
+        if (K && typeof K.neueAufgabe === "function") {
+          r = await K.neueAufgabe(hass, vorlage); // null = abgebrochen
+        } else if (hass && hass.services && hass.services.familienaufgaben && hass.services.familienaufgaben.speichern) {
+          // eslint-disable-next-line no-alert
+          if (!confirm(`Aufgabe „${vorlage.titel}“ in peBs Familienaufgaben anlegen?`)) return;
+          const w = await hass.callWS({ type: "call_service", domain: "familienaufgaben", service: "speichern", service_data: { aufgabe: { titel: vorlage.titel, notiz: vorlage.notiz, tags: vorlage.tags } }, return_response: true });
+          const a = (w && w.response) || {};
+          if (!a.ok || !a.aufgabe) throw new Error(a.fehler || "Speichern ging nicht.");
+          r = { id: a.aufgabe.id, titel: a.aufgabe.titel };
+          PebsWeitergeben.meldung(karte, el, "Aufgabe angelegt", true);
+        } else {
+          PebsWeitergeben.meldung(karte, el, "peBs Familienaufgaben fehlt", false);
+        }
+      } catch (err) {
+        PebsWeitergeben.meldung(karte, el, `Ging nicht: ${(err && err.message) || err}`, false);
+      } finally {
+        el.disabled = false;
+      }
+      if (r && r.id) {
+        PebsWeitergeben.merken(k, { id: r.id, titel: r.titel || vorlage.titel, link: r.link || PebsWeitergeben.faLink(hass, r.id) });
+        PebsWeitergeben.angelegtZeigen(karte, k);
+      }
+    }
+
+    // Angelegte Aufgaben je Eintrag – nur auf diesem Gerät (Browser bzw. App)
+    static gemerkt() {
+      if (!PebsWeitergeben.liste) {
+        let d = {};
+        try {
+          d = JSON.parse(window.localStorage.getItem(PebsWeitergeben.SPEICHER) || "{}") || {};
+        } catch (x) {
+          d = {};
+        }
+        PebsWeitergeben.liste = d && typeof d === "object" ? d : {};
+      }
+      return PebsWeitergeben.liste;
+    }
+
+    static merken(k, a) {
+      PebsWeitergeben.liste = null; // andere Karten haben vielleicht inzwischen etwas gemerkt
+      const d = PebsWeitergeben.gemerkt();
+      d[k] = { ...a, zeit: Date.now() };
+      const alle = Object.entries(d);
+      if (alle.length > 300) alle.sort((x, y) => (x[1].zeit || 0) - (y[1].zeit || 0)).slice(0, alle.length - 300).forEach(([n]) => delete d[n]);
+      try {
+        window.localStorage.setItem(PebsWeitergeben.SPEICHER, JSON.stringify(d));
+      } catch (x) {
+        /* ohne Speicher nur bis zum Neuladen */
+      }
+    }
+
+    static angelegtHtml(k) {
+      const a = PebsWeitergeben.gemerkt()[k];
+      if (!a || !a.link) return "";
+      const esc = PebsWeitergeben.esc;
+      return `<span class="pebs-wg-angelegt"><ha-icon icon="mdi:clipboard-check-outline"></ha-icon><span>Als Aufgabe angelegt: <a href="${esc(a.link)}" data-pebs-wg="oeffnen" title="In peBs Familienaufgaben öffnen">${esc(a.titel || "öffnen")}</a></span></span>`;
+    }
+
+    static angelegtZeigen(karte, k) {
+      const w = karte.shadowRoot;
+      if (!w || typeof w.querySelectorAll !== "function") return;
+      w.querySelectorAll(`[data-pebs-wg-leiste="${k}"]`).forEach((l) => {
+        const alt = l.querySelector(".pebs-wg-angelegt");
+        if (alt) alt.remove();
+        l.insertAdjacentHTML("beforeend", PebsWeitergeben.angelegtHtml(k));
+      });
+    }
+
+    // Kurze Rückmeldung am Knopf (ist er inzwischen neu gezeichnet, am neuen)
+    static meldung(karte, el, text, ok = true) {
+      const w = karte.shadowRoot;
+      if (el && !el.isConnected && w && typeof w.querySelector === "function") {
+        el = w.querySelector(`[data-pebs-wg="${el.dataset.pebsWg}"][data-pebs-wg-k="${el.dataset.pebsWgK}"]`) || el;
+      }
+      if (!el || !el.isConnected) return;
+      if (el.__pebsWgVorher === undefined) el.__pebsWgVorher = el.innerHTML;
+      el.innerHTML = `<ha-icon icon="${ok ? "mdi:check" : "mdi:alert-circle-outline"}"></ha-icon><span>${PebsWeitergeben.esc(text)}</span>`;
+      el.classList.toggle("pebs-wg-ok", !!ok);
+      el.classList.toggle("pebs-wg-fehler", !ok);
+      clearTimeout(el.__pebsWgUhr);
+      el.__pebsWgUhr = setTimeout(() => {
+        el.innerHTML = el.__pebsWgVorher;
+        el.__pebsWgVorher = undefined;
+        el.classList.remove("pebs-wg-ok", "pebs-wg-fehler");
+      }, 2500);
+    }
+
+    static navigieren(pfad) {
+      if (!pfad) return;
+      if (/^https?:/i.test(pfad)) {
+        window.open(pfad, "_blank", "noopener");
+        return;
+      }
+      window.history.pushState(null, "", pfad);
+      window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
+    }
+
+    static esc(s) {
+      return String(s === null || s === undefined ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    }
+  }
+  PebsWeitergeben.FA_KARTE = "familienaufgaben-karte";
+  PebsWeitergeben.SPEICHER = "pebs-weitergeben-aufgaben";
+  PebsWeitergeben.liste = null;
+  PebsWeitergeben.STIL = `.pebs-wg { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin:8px 0 2px; }
+    .pebs-wg .pebs-wg-knopf.pebs-wg-knopf { all:unset; box-sizing:border-box; display:inline-flex; align-items:center; gap:5px; min-height:30px;
+      padding:4px 12px; margin:0; border-radius:16px; border:1px solid var(--divider-color, #ddd); font:inherit; font-size:.85rem; line-height:1.2;
+      white-space:nowrap; color:var(--primary-color, #03a9f4); background:transparent; cursor:pointer; -webkit-user-select:none; user-select:none; }
+    .pebs-wg .pebs-wg-knopf.pebs-wg-knopf ha-icon { --mdc-icon-size:18px; width:18px; height:18px; display:inline-flex; flex:none; margin:0; color:inherit; }
+    .pebs-wg .pebs-wg-knopf.pebs-wg-knopf:hover { background:rgba(var(--rgb-primary-color, 3, 169, 244), .08); }
+    .pebs-wg .pebs-wg-knopf.pebs-wg-knopf:focus-visible { outline:2px solid var(--primary-color, #03a9f4); outline-offset:1px; }
+    .pebs-wg .pebs-wg-knopf.pebs-wg-knopf[disabled] { opacity:.55; cursor:progress; }
+    .pebs-wg .pebs-wg-knopf.pebs-wg-knopf.pebs-wg-ok { color:var(--success-color, #43a047); border-color:currentColor; }
+    .pebs-wg .pebs-wg-knopf.pebs-wg-knopf.pebs-wg-fehler { color:var(--error-color, #db4437); border-color:currentColor; white-space:normal; }
+    .pebs-wg .pebs-wg-angelegt { flex-basis:100%; display:flex; align-items:center; gap:6px; font-size:.82rem; color:var(--secondary-text-color, #727272); }
+    .pebs-wg .pebs-wg-angelegt ha-icon { --mdc-icon-size:16px; width:16px; height:16px; display:inline-flex; flex:none; margin:0; color:var(--success-color, #43a047); }
+    .pebs-wg .pebs-wg-angelegt a { color:var(--primary-color, #03a9f4); cursor:pointer; text-decoration:none; }
+    @media print { .pebs-wg { display:none !important; } }`;
+  // ------------------------------------------------------------------ Ende „Weitergeben“
+
   // ------------------------------------------------------------------ Karte
   class KontoauszuegeKarte extends HTMLElement {
     constructor() {
@@ -1594,6 +1921,7 @@
         "<b>Speichern:</b> Der gedrückte Knopf blinkt „Wird gespeichert …“ und zeigt danach „✓ Gespeichert“ – klappt es nicht, steht dort rot „✗ Nicht gespeichert“ mit dem Grund darunter.",
         "<b>Markieren und kopieren:</b> Texte und Zahlen lange antippen (Handy, Tablet) oder mit der Maus ziehen bzw. doppelt klicken – dann wie gewohnt kopieren. Solange etwas markiert ist, aktualisiert sich die Karte nicht, damit die Markierung bleibt; danach holt sie es nach. In Diagrammen zeigt ein Tipp auf einen Balken, Punkt oder ein Stück die Werte in einem Zettel: Er bleibt stehen, bis du daneben tippst, lässt sich markieren und hat „Kopieren“ für alles.",
         "<b>Freistellungsaufträge:</b> Zinsen, Dividenden und einbehaltene Kapitalertragsteuer wertet peBs Versicherungen &amp; Verträge in seinem Tab „Freistellungsaufträge“ aus – je Person und Bank, mit Prüfung und Vorschlag. Dafür liest es den Finanzguru-Export selbst; findet es keinen, holt es die Buchungen nur lesend über den Dienst <code>buchungen</code> von hier.",
+        "<b>Weitergeben:</b> Unter jedem Hinweis und jeder aufgeklappten Steuer-Art stehen <b>Kopieren</b>, <b>Teilen</b> (an eine App, z. B. WhatsApp oder E-Mail – in der Android-App von Home Assistant erscheint „Teilen mit …“, dort „Nur einmal“ wählen) und <b>Als Aufgabe</b> (Formular „Neue Aufgabe“ von peBs Familienaufgaben, vorausgefüllt über dieser Seite).",
       ]);
     }
 
@@ -1631,6 +1959,7 @@
           "Antippen oder darüberfahren zeigt die Werte.",
         ],
         pruefungen: [
+          "Unter jedem Hinweis (auch auf der Übersicht): <b>Kopieren</b>, <b>Teilen</b> und <b>Als Aufgabe</b> – mit Text, Quelle und deiner Antwort; als Aufgabe mit Titel = Hinweis und Tag #Finanzen. Danach steht dort „Als Aufgabe angelegt: …“ mit Link (gemerkt auf diesem Gerät).",
           "Hinweise und Vorschläge: Lücken im Export (Kontostand passt nicht), doppelte Abbuchungen, Rücklastschriften, ausgebliebene Gehälter oder Beiträge, Preiserhöhungen, neue oder kleine Abos, doppelte Verträge, Gebühren und Dispo, knapper Kontostand, große Ausgaben.",
           "Je Hinweis: „Erledigt“, „Später“ oder „Ignorieren“; „Wieder zeigen“ holt ihn zurück.",
           "Dazu der Abgleich mit den Verträgen von Finanzguru, Erstattungen mit dem passenden Kauf und woher die Kategorien kommen – samt deinen eigenen Regeln und Namen (zum Löschen).",
@@ -1638,6 +1967,7 @@
         steuer: [
           "Je Jahr: Handwerkerleistungen, haushaltsnahe Dienstleistungen, Kinderbetreuung, Spenden (bis 300 € genügt der Kontoauszug), Krankheitskosten, Versicherungen und Bankentgelte – mit Quelle und Stand der Regeln.",
           "Erkannt an Mustern in den Buchungen – für die Steuererklärung sind die Belege maßgeblich.",
+          "Eine Art aufklappen: darunter <b>Kopieren</b>, <b>Teilen</b> (z. B. an den Steuerberater) und <b>Als Aufgabe</b> – mit Summe, möglicher Ermäßigung, Erklärung, Quelle und allen gezeigten Zahlungen (Tags #Finanzen, #Steuern).",
           "Kapitalerträge (Zinsen, Dividenden, einbehaltene Kapitalertragsteuer) und die Freistellungsaufträge stehen in peBs Versicherungen &amp; Verträge im Tab „Freistellungsaufträge“ – dort auch, wie sich zu viel gezahlte Steuer zurückholen lässt.",
         ],
         import: [
@@ -1796,11 +2126,19 @@
         ${kurz ? `<div class="klein">Letzter Export vom ${datum(kz.stand)}${ok(kz.export_alter_tage) ? ` (${kz.export_alter_tage} Tage alt)` : ""} · wird automatisch übernommen</div>` : `<div class="klein">${esc(a.hilfe || "")}</div>`}</div>`;
     }
 
+    // Weitergeben (Kopieren, Teilen, Als Aufgabe): Hinweis mit Quelle und deiner Antwort
+    _hinweisWg(h, q) {
+      const art = h.antwort?.art || (h.offen ? "" : "erledigt");
+      const text = [h.text, q ? `Quelle: ${q.titel}${q.url ? ` – ${q.url}` : ""}${q.stand ? ` (Stand ${q.stand})` : ""}` : "", art ? `Deine Antwort: ${art}` : ""].filter(Boolean).join("\n\n");
+      return PebsWeitergeben.knoepfe(this, { id: `hinweis:${h.id}`, titel: `${{ hoch: "Wichtig", mittel: "Prüfen" }[h.schwere] || "Hinweis"}: ${h.titel}`, aufgabe: h.titel, text, quelle: HERKUNFT, tags: ["Finanzen"] });
+    }
+
     _hinweisHtml(h) {
       const q = h.q && this._d.quellen && this._d.quellen[h.q];
       return `<div class="hinweis ${h.schwere} ${h.offen ? "" : "zu"}"><div class="ht">${esc(h.titel)}${h.offen ? "" : ` <span class="marke grau">${esc(h.antwort?.art || "erledigt")}</span>`}</div>
         <div class="hx">${esc(h.text)}</div>
         ${q ? `<div class="klein">Quelle: ${q.url ? `<a href="${esc(q.url)}" target="_blank" rel="noreferrer">${esc(q.titel)}</a>` : esc(q.titel)} (${esc(q.stand)})</div>` : ""}
+        ${this._hinweisWg(h, q)}
         <div class="knoepfe">${h.offen ? `<button data-aktion="antwort|${esc(h.id)}|erledigt">Erledigt</button><button data-aktion="antwort|${esc(h.id)}|spaeter">Später</button><button data-aktion="antwort|${esc(h.id)}|ignorieren">Ignorieren</button>` : `<button data-aktion="antwort|${esc(h.id)}|zuruecksetzen">Wieder zeigen</button>`}
         ${h.vertrag ? `<button data-aktion="filtervertrag|${esc(h.vertrag)}">Buchungen</button>` : ""}${h.buchungen && h.buchungen.length ? `<button data-aktion="filtersuche|${esc(h.titel.split(": ").slice(-1)[0].split(" +")[0])}">Buchungen</button>` : ""}</div></div>`;
     }
@@ -2142,6 +2480,18 @@
         ${namen || `<div class="klein">Namen für alle Buchungen einer Gegenpartei entstehen in der Buchungsliste: Buchung antippen, „Name (Überschrift)“ ändern und „Name für alle Buchungen von …“ anhaken. Namen einzelner Buchungen stehen nur dort.</div>`}`;
     }
 
+    // Weitergeben: steuerlich interessante Zahlungen einer Art und eines Jahres (z. B. für die Steuererklärung)
+    _steuerWg(j, a, quelle) {
+      const name = STEUER_NAMEN[a.art] || a.art;
+      const zahlen = [`${a.anzahl} Zahlungen, zusammen ${eur(a.summe)}`, ok(a.max_ermaessigung) ? `bis ${eur(a.max_ermaessigung)} Steuerermäßigung möglich` : "",
+        ok(a.sonderausgaben) ? `${eur(a.sonderausgaben)} als Sonderausgaben` : "", ok(a.bis_300) ? `${a.bis_300}× bis 300 €, ${a.ueber_300}× darüber` : ""].filter(Boolean).join(" · ");
+      const posten = (a.posten || []).map((p) => `• ${datum(p.datum)} ${p.name}${p.zweck ? ` (${p.zweck})` : ""}: ${eur(p.betrag)}`);
+      if (a.anzahl > (a.posten || []).length) posten.push(`… und ${a.anzahl - (a.posten || []).length} weitere`);
+      const text = [zahlen, a.text, quelle ? `Quelle: ${quelle.titel}${quelle.url ? ` – ${quelle.url}` : ""}${quelle.stand ? ` (Stand ${quelle.stand})` : ""}` : "", posten.length ? `Zahlungen:\n${posten.join("\n")}` : ""]
+        .filter(Boolean).join("\n\n");
+      return PebsWeitergeben.knoepfe(this, { id: `steuer:${j.jahr}:${a.art}`, titel: `Steuererklärung ${j.jahr}: ${name}`, text, quelle: HERKUNFT, tags: ["Finanzen", "Steuern"] });
+    }
+
     _tab_steuer() {
       const d = this._d;
       const jahre = d.steuer || [];
@@ -2154,7 +2504,7 @@
             const auf = this._offen.has(id);
             const quelle = a.q && q[a.q];
             return `<div class="zeile klickbar" data-aktion="umschalten|${esc(id)}"><div><div class="n">${esc(STEUER_NAMEN[a.art] || a.art)}</div><div class="u">${a.anzahl} Zahlungen${ok(a.max_ermaessigung) ? ` · bis ${eur(a.max_ermaessigung)} Steuerermäßigung möglich` : ""}${ok(a.sonderausgaben) ? ` · ${eur(a.sonderausgaben)} als Sonderausgaben` : ""}${ok(a.bis_300) ? ` · ${a.bis_300}× bis 300 €, ${a.ueber_300}× darüber` : ""}</div></div><div class="b">${eur(a.summe)}</div>
-              ${auf ? `<div class="det" data-aktion="nichts"><div>${esc(a.text || "")}</div>${quelle ? `<div class="klein">Quelle: ${quelle.url ? `<a href="${esc(quelle.url)}" target="_blank" rel="noreferrer">${esc(quelle.titel)}</a>` : esc(quelle.titel)} (${esc(quelle.stand)})</div>` : ""}
+              ${auf ? `<div class="det" data-aktion="nichts"><div>${esc(a.text || "")}</div>${quelle ? `<div class="klein">Quelle: ${quelle.url ? `<a href="${esc(quelle.url)}" target="_blank" rel="noreferrer">${esc(quelle.titel)}</a>` : esc(quelle.titel)} (${esc(quelle.stand)})</div>` : ""}${this._steuerWg(j, a, quelle)}
                 <table>${a.posten.map((p) => `<tr><td>${datum(p.datum)}</td><td>${esc(p.name)}<div class="klein">${esc(p.zweck)}</div></td><td class="z">${eur(p.betrag)}</td></tr>`).join("")}</table>
                 ${a.anzahl > a.posten.length ? `<div class="klein">… und ${a.anzahl - a.posten.length} weitere</div>` : ""}
                 ${!["versicherung", "kontofuehrung"].includes(a.art) ? `<div class="knoepfe"><button data-aktion="filtersteuer|${esc(a.art)}|${j.jahr}">Alle Buchungen</button></div>` : ""}</div>` : ""}</div>`;
