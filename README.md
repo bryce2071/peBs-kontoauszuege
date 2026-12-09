@@ -50,6 +50,11 @@ vielen Auswertungen, Gegenprüfungen, Diagrammen und Vorschlägen.
 3. Fertig: Home Assistant prüft den Ordner (Standard alle 30 Minuten) und übernimmt neue Buchungen. Danach rechnen
    „peBs Strom & Wasser“ und „peBs Versicherungen & Verträge“ neu (abschaltbar).
 
+**Mit dem [peBs Assistenten](https://github.com/bryce2071/peBs-Assistent):** Den Export einfach in dessen Import-Ordner
+(„Eingang“, z. B. `00 Eingang`) legen. Der Assistent erkennt ihn nach etwa 5 Minuten, legt ihn in den Finanzguru-Ordner
+und lässt ihn hier sofort einlesen – ohne Paperless und Claude. Die Karte zeigt dann den Eingang als Ablage (Tab
+„Import & Hilfe“); der Finanzguru-Ordner bleibt die Ablage aller Exporte.
+
 ## Einrichtung
 
 Voraussetzung ist die WebDAV-Integration mit Zugang zu Synology Drive. Dann *Einstellungen → Geräte & Dienste →

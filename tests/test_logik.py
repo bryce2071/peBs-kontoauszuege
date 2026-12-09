@@ -387,3 +387,18 @@ def test_belege_an_buchungen(ergebnis):
         assert bu.belege_setzen(anp, [{"quelle": "pebs_assistent", "id": f"d{nr}", "entfernen": True}],
                                 set(bestand))["entfernt"] == [uid]
     assert uid not in anp and anp == {"andere": {"notiz": "bleibt"}}
+
+
+def test_ablage_texte():
+    from custom_components.pebs_kontoauszuege import hilfen
+
+    assert hilfen.drive_text("/home/Drive/00 Eingang") == "Synology Drive › Meine Dateien › 00 Eingang"
+    assert hilfen.drive_text("/Gemeinsam/Finanzen/finanzguru export/") == \
+        "Synology Drive › Gemeinsam › Finanzen › finanzguru export"
+    assert hilfen.drive_text("") == "Synology Drive"
+    # Eingang des peBs Assistenten: nur, wenn er seinen Import-Ordner beobachtet
+    assert hilfen.assistent_eingang({"import_ordner": "/home/Drive/00 Eingang/"}) == "/home/Drive/00 Eingang"
+    assert hilfen.assistent_eingang({}) == "/home/Drive/HA Dokumentenimport"
+    assert hilfen.assistent_eingang({"import_ordner": "/home/Drive/00 Eingang", "ordner_beobachten": False}) is None
+    assert hilfen.assistent_eingang(None) is None
+

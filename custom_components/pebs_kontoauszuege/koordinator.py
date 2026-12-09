@@ -10,7 +10,7 @@ import logging
 import re
 from typing import Any
 
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.dispatcher import async_dispatcher_send
@@ -19,10 +19,13 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from . import buchungen as bu
-from . import finanzguru, gesamt, quellen
+from . import finanzguru, gesamt, hilfen, quellen
 from . import kategorien as kat
 from .const import (
     ABLAGE_HILFE,
+    ABLAGE_HILFE_EINGANG,
+    ASSISTENT_DOMAIN,
+    EINGANG_RUHE_MIN,
     ANDERE_DIENSTE,
     CONF_ANDERE,
     CONF_INTERVALL,
@@ -125,13 +128,26 @@ class Kontoauszuege:
 
     # ------------------------------------------------------------------ Ordner und Import
 
+    def _assistent_optionen(self) -> dict[str, Any] | None:
+        """Optionen des geladenen peBs Assistenten (für seinen Import-Ordner), sonst None."""
+        for eintrag in self.hass.config_entries.async_entries(ASSISTENT_DOMAIN):
+            if eintrag.state is ConfigEntryState.LOADED:
+                return dict(eintrag.options or {})
+        return None
+
     def ablage(self) -> dict[str, Any]:
-        """Wo der Export hingehört – für Karte, Hinweise und Hilfe."""
+        """Wo der Export hingehört – für Karte, Hinweise und Hilfe. Mit peBs Assistent ist das dessen Eingang: Der
+        erkennt den Export dort und legt ihn in den Finanzguru-Ordner („ordner“), den diese Integration prüft."""
         ordner = self._ordner_eingetragen() or list((self.daten.get("ordner") or {}).get("liste") or [])
         zugang = quellen.webdav_zugang(self.hass, self.opt.get(CONF_WEBDAV))
-        return {"ordner": ordner, "webdav": zugang["titel"] if zugang else None, "hilfe": ABLAGE_HILFE,
-                "text": f"Synology Drive › {ordner[0].strip('/').replace('/', ' › ')}" if ordner else
-                "Synology Drive – ein Ordner mit „finanzguru“ im Namen (wird automatisch gefunden)"}
+        eingang = hilfen.assistent_eingang(self._assistent_optionen())
+        return {"ordner": ordner, "webdav": zugang["titel"] if zugang else None,
+                "hilfe": ABLAGE_HILFE_EINGANG if eingang else ABLAGE_HILFE,
+                "text": hilfen.drive_text(ordner[0]) if ordner else
+                "Synology Drive – ein Ordner mit „finanzguru“ im Namen (wird automatisch gefunden)",
+                "intervall": max(5, int(self.opt.get(CONF_INTERVALL) or 30)),
+                "eingang": {"pfad": eingang, "text": hilfen.drive_text(eingang), "ruhe_min": EINGANG_RUHE_MIN}
+                if eingang else None}
 
     def _ordner_eingetragen(self) -> list[str]:
         return [o.strip() for o in re.split(r"[,\n;]", str(self.opt.get(CONF_ORDNER) or "")) if o.strip()]
@@ -244,7 +260,12 @@ class Kontoauszuege:
                 "anpassungen": copy.deepcopy(self.daten["anpassungen"]),
                 "antworten": copy.deepcopy(self.daten["antworten"]),
                 "bekannte_vertraege": copy.deepcopy(self.daten["vertraege_bekannt"]),
-                "puffer": float(self.opt.get(CONF_PUFFER) or 0), "ablage": self.ablage()["text"]}
+                "puffer": float(self.opt.get(CONF_PUFFER) or 0), "ablage": self._ablage_ziel()}
+
+    def _ablage_ziel(self) -> str:
+        """Wohin ein neuer Export soll (für Hinweise): der Eingang des Assistenten, sonst der Finanzguru-Ordner."""
+        a = self.ablage()
+        return (a.get("eingang") or {}).get("text") or a["text"]
 
     async def async_berechnen(self, grund: str, speichern: bool = True) -> dict[str, Any]:
         async with self._sperre:

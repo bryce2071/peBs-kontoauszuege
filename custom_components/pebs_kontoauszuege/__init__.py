@@ -133,7 +133,17 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         ka = _ka(hass)
         erg = ka.ergebnis or {}
         teile = call.data.get("teile") or STANDARD_TEILE
-        return {t: ka.einstellungen() if t == "einstellungen" else erg.get(t) for t in teile}
+
+        def teil(t: str) -> Any:
+            if t == "einstellungen":
+                return ka.einstellungen()
+            if t == "status":  # live – im Ergebnis steht nur der Stand der letzten Auswertung
+                return dict(ka.status)
+            if t == "ablage":  # live – z. B. nach einem neuen Import-Ordner im peBs Assistenten
+                return ka.ablage()
+            return erg.get(t)
+
+        return {t: teil(t) for t in teile}
 
     async def _buchungen(call: ServiceCall) -> ServiceResponse:
         f = dict(call.data)

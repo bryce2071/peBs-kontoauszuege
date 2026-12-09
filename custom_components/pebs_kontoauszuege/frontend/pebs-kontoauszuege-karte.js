@@ -11,7 +11,7 @@
  */
 (() => {
   const TAG = "pebs-kontoauszuege-karte";
-  const VERSION = "1.11.0";
+  const VERSION = "1.12.0";
   if (customElements.get(TAG)) return;
   const DOMAIN = "pebs_kontoauszuege";
   const HERKUNFT = "peBs Kontoauszüge";
@@ -2907,7 +2907,9 @@
 
     _hilfeAllgemein() {
       return this._hilfe("allgemein", "Wichtig zu wissen", [
-        "Die Buchungen kommen aus <b>Finanzguru-Exporten</b>: In der App unter Benutzer-Symbol → „Buchungen exportieren“ (Finanzguru PLUS) und die Excel-Datei unverändert in den Drive-Ordner legen – oder in der Karte des peBs Assistenten hochladen.",
+        this._d?.ablage?.eingang
+          ? `Die Buchungen kommen aus <b>Finanzguru-Exporten</b>: In der App unter Benutzer-Symbol → „Buchungen exportieren“ (Finanzguru PLUS) und die Excel-Datei unverändert in den Eingang „${esc(this._d.ablage.eingang.text.split(" › ").pop())}“ in Synology Drive legen – oder in der Karte des peBs Assistenten hochladen. Der Assistent gibt sie hierher weiter (Tab „Import &amp; Hilfe“).`
+          : "Die Buchungen kommen aus <b>Finanzguru-Exporten</b>: In der App unter Benutzer-Symbol → „Buchungen exportieren“ (Finanzguru PLUS) und die Excel-Datei unverändert in den Drive-Ordner legen – oder in der Karte des peBs Assistenten hochladen.",
         "Der Ordner wird regelmäßig geprüft. Übernommen werden nur neue Buchungen, ohne Doppelte und über beliebig viele Exporte hinweg; ältere bleiben gespeichert, auch wenn ein späterer Export kürzer ist.",
         "Verträge erkennt die Integration selbst an wiederkehrenden Buchungen (SEPA-Mandat oder Empfänger, regelmäßiger Abstand, ähnlicher Betrag) und ergänzt die, die Finanzguru kennt.",
         "Die Buchungen bleiben nur in Home Assistant. IBANs werden nicht übernommen – nur eine Prüfsumme, um Konten wiederzuerkennen. Gelesen wird nur, Zugangsdaten speichert die Integration nicht.",
@@ -2973,7 +2975,9 @@
           "Kapitalerträge (Zinsen, Dividenden, einbehaltene Kapitalertragsteuer) und die Freistellungsaufträge stehen in peBs Versicherungen &amp; Verträge im Tab „Freistellungsaufträge“ – dort auch, wie sich zu viel gezahlte Steuer zurückholen lässt.",
         ],
         import: [
-          "Hier stehen Ordner, Dateien und der Stand der Prüfung. „Jetzt prüfen“ sieht sofort nach, „Alle Exporte neu einlesen“ liest alles noch einmal – solange dreht sich das ⟳ am Knopf, danach steht dort kurz „Geprüft“ bzw. „Eingelesen“ mit ✓ (oder rot der Grund).",
+          this._d?.ablage?.eingang && `<b>Über den Eingang:</b> Was du in „${esc(this._d.ablage.eingang.text.split(" › ").pop())}“ legst, sieht sich peBs Assistent an. Einen Finanzguru-Export (Name „…-Export-Alle_Buchungen.xlsx“ oder eine Excel-Datei mit dessen Spalten) erkennt er nach etwa ${this._d.ablage.eingang.ruhe_min || 5} Minuten, verschiebt ihn in den Finanzguru-Ordner und lässt ihn hier sofort einlesen – ohne Paperless und ohne Claude. Am Dokument im Assistenten steht danach, wie viele Buchungen neu waren.`,
+          this._d?.ablage?.eingang && `Der <b>Finanzguru-Ordner</b> bleibt die Ablage aller Exporte, weil „Alle Exporte neu einlesen“ sie braucht. Hineinlegen kannst du dort weiterhin – dann prüft diese Integration selbst, alle ${this._d.ablage.intervall || 30} Minuten oder sofort mit „Jetzt prüfen“.`,
+          "Hier stehen Ordner, Dateien und der Stand der Prüfung – immer der aktuelle Stand, auch wenn nichts Neues kam. „Jetzt prüfen“ sieht sofort nach, „Alle Exporte neu einlesen“ liest alles noch einmal – solange dreht sich das ⟳ am Knopf, danach steht dort kurz „Geprüft“ bzw. „Eingelesen“ mit ✓ (oder rot der Grund).",
           "Nach jedem Import rechnen peBs Strom &amp; Wasser und peBs Versicherungen &amp; Verträge neu.",
         ],
       };
@@ -3124,8 +3128,12 @@
     _ablageBox(kurz = false) {
       const a = this._d.ablage || {};
       const kz = this._d.kennzahlen || {};
-      return `<div class="ablage"><div class="klein">Neuen Finanzguru-Export hier ablegen:</div><div class="pfad">📁 ${esc(a.text || "Synology Drive")}</div>
-        ${kurz ? `<div class="klein">Letzter Export vom ${datum(kz.stand)}${ok(kz.export_alter_tage) ? ` (${kz.export_alter_tage} Tage alt)` : ""} · wird automatisch übernommen</div>` : `<div class="klein">${esc(a.hilfe || "")}</div>`}</div>`;
+      const e = a.eingang; // mit peBs Assistent: dessen Eingang – der gibt den Export hierher weiter
+      const titel = e ? "Neuen Finanzguru-Export einfach in den Eingang legen:" : "Neuen Finanzguru-Export hier ablegen:";
+      const unten = kurz
+        ? `<div class="klein">Letzter Export vom ${datum(kz.stand)}${ok(kz.export_alter_tage) ? ` (${kz.export_alter_tage} Tage alt)` : ""} · wird automatisch übernommen</div>`
+        : `<div class="klein">${esc(a.hilfe || "")}</div>${e ? `<div class="klein">Dort landet er danach (direkt hineinlegen geht auch): 📁 ${esc(a.text || "Finanzguru-Ordner")}</div>` : ""}`;
+      return `<div class="ablage"><div class="klein">${titel}</div><div class="pfad">📁 ${esc(e ? e.text : (a.text || "Synology Drive"))}</div>${unten}</div>`;
     }
 
     // Weitergeben (Kopieren, Teilen, Als Aufgabe): Hinweis mit Quelle und deiner Antwort
@@ -3593,6 +3601,7 @@
     _tab_import() {
       const d = this._d;
       const st = d.status || {};
+      const eingang = d.ablage?.eingang;
       const importe = d.importe || [];
       return `
         ${this._ablageBox()}
@@ -3600,8 +3609,11 @@
           <b>So kommt ein neuer Export hinein</b>
           <ol class="klein" style="margin:6px 0 0 18px;padding:0">
             <li>Finanzguru-App öffnen → Startseite → Benutzer-Symbol oben rechts → <b>„Buchungen exportieren“</b> (braucht Finanzguru PLUS).</li>
-            <li>Die Excel-Datei in den Ordner oben speichern (z. B. über die Synology-Drive-App: Teilen → Drive). Den Namen nicht ändern – ältere Exporte dürfen liegen bleiben.</li>
-            <li>Home Assistant prüft den Ordner alle paar Minuten, übernimmt nur neue Buchungen (ohne Doppelte) und speichert sie dauerhaft – auch wenn ein späterer Export kürzer ist.</li>
+            ${eingang
+              ? `<li>Die Excel-Datei in den Eingang <b>„${esc(eingang.text.split(" › ").pop())}“</b> speichern (z. B. über die Synology-Drive-App: Teilen → Drive). Den Namen nicht ändern.</li>
+            <li>peBs Assistent erkennt den Export nach etwa ${eingang.ruhe_min || 5} Minuten, legt ihn in den Finanzguru-Ordner und lässt ihn hier sofort einlesen – übernommen werden nur neue Buchungen (ohne Doppelte), dauerhaft, auch wenn ein späterer Export kürzer ist. Im Assistenten steht am Dokument, wie viele neu waren.</li>`
+              : `<li>Die Excel-Datei in den Ordner oben speichern (z. B. über die Synology-Drive-App: Teilen → Drive). Den Namen nicht ändern – ältere Exporte dürfen liegen bleiben.</li>
+            <li>Home Assistant prüft den Ordner alle ${d.ablage?.intervall || 30} Minuten, übernimmt nur neue Buchungen (ohne Doppelte) und speichert sie dauerhaft – auch wenn ein späterer Export kürzer ist.</li>`}
           </ol>
         </div>
         <div class="knoepfe"><button class="k haupt" data-aktion="pruefen" data-pebs-ak data-pebs-ak-text="Wird geprüft …|Geprüft|Nicht geprüft"><ha-icon icon="mdi:refresh"></ha-icon> Jetzt prüfen</button><button data-aktion="pruefen|neu" data-pebs-ak data-pebs-ak-text="Wird eingelesen …|Eingelesen|Nicht eingelesen"><ha-icon icon="mdi:refresh"></ha-icon> Alle Exporte neu einlesen</button></div>

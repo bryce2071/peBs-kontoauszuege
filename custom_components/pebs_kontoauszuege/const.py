@@ -6,7 +6,7 @@ from typing import Any
 
 DOMAIN = "pebs_kontoauszuege"
 NAME = "peBs Kontoauszüge"
-VERSION = "1.11.0"
+VERSION = "1.12.0"
 REPO = "https://github.com/bryce2071/peBs-kontoauszuege"
 
 # Ändert sich das Lesen des Exports so, dass alte Ergebnisse falsch wären: erhöhen → alle Exporte neu lesen
@@ -66,4 +66,13 @@ ABLAGE_HILFE = (
     "Finanzguru-App → Startseite → Benutzer-Symbol oben rechts → „Buchungen exportieren“ (Finanzguru PLUS). "
     "Die Excel-Datei unverändert (Name z. B. „20261207-Export-Alle_Buchungen.xlsx“) in den Ordner in Synology Drive "
     "legen – Home Assistant prüft den Ordner regelmäßig und übernimmt neue Buchungen automatisch."
+)
+# Mit peBs Assistent: Der Export kommt in dessen Import-Ordner („Eingang“), der Assistent gibt ihn hierher weiter.
+ASSISTENT_DOMAIN = "pebs_assistent"
+EINGANG_RUHE_MIN = 5  # so lange wartet der Assistent nach der letzten Änderung im Eingang
+ABLAGE_HILFE_EINGANG = (
+    "Finanzguru-App → Startseite → Benutzer-Symbol oben rechts → „Buchungen exportieren“ (Finanzguru PLUS). "
+    "Die Excel-Datei unverändert (Name z. B. „20261207-Export-Alle_Buchungen.xlsx“) in den Eingang legen – "
+    f"peBs Assistent erkennt den Export nach etwa {EINGANG_RUHE_MIN} Minuten, legt ihn in den Finanzguru-Ordner und "
+    "lässt ihn hier sofort einlesen."
 )

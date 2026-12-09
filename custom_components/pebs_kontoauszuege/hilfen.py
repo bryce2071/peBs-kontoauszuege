@@ -139,3 +139,25 @@ def datum_de(iso: Any) -> str:
     if len(s) == 7 and s[4] == "-":
         return f"{s[5:7]}/{s[:4]}"
     return s
+
+
+ASSISTENT_IMPORT_STANDARD = "/home/Drive/HA Dokumentenimport"  # Standard-Import-Ordner des peBs Assistenten
+
+
+def drive_text(pfad: str | None) -> str:
+    """Pfad auf dem WebDAV-Server für die Anzeige: „/home/Drive/00 Eingang“ → „Synology Drive › Meine Dateien ›
+    00 Eingang“ (unter /home/Drive liegt „Meine Dateien“ von Synology Drive)."""
+    teile = [t for t in str(pfad or "").strip().strip("/").split("/") if t]
+    if teile[:2] == ["home", "Drive"]:
+        teile = ["Meine Dateien", *teile[2:]]
+    return " › ".join(["Synology Drive", *teile])
+
+
+def assistent_eingang(optionen: dict[str, Any] | None) -> str | None:
+    """Import-Ordner („Eingang“) des peBs Assistenten aus den Optionen seines Eintrags – nur, wenn er ihn beobachtet
+    (dann erkennt er dort abgelegte Finanzguru-Exporte und gibt sie an peBs Kontoauszüge weiter)."""
+    if optionen is None or optionen.get("ordner_beobachten", True) is False:
+        return None
+    pfad = str(optionen.get("import_ordner") or ASSISTENT_IMPORT_STANDARD).strip().strip("/")
+    return f"/{pfad}" if pfad else None
+
