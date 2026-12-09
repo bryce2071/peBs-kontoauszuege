@@ -123,6 +123,10 @@
           "name": "Umbuchungen",
           "description": "Umbuchungen zwischen eigenen Konten mitzählen."
         },
+        "beleg": {
+          "name": "Beleg",
+          "description": "mit = nur Buchungen mit zugeordneter Rechnung, ohne = nur Buchungen ohne."
+        },
         "sortierung": {
           "name": "Sortierung",
           "description": "Nach Datum oder Betrag."
@@ -224,6 +228,16 @@
         "zuruecksetzen": {
           "name": "Zurücksetzen",
           "description": "Eigene Angaben löschen."
+        }
+      }
+    },
+    "belege": {
+      "name": "Belege zuordnen",
+      "description": "Für andere peBs-Integrationen: Rechnung bzw. Beleg an Buchungen hängen oder wieder lösen (nur Anzeige und Suche).",
+      "fields": {
+        "eintraege": {
+          "name": "Einträge",
+          "description": "Liste mit buchung (Kennung), quelle (Domain), id (Kennung des Belegs), titel, art, datum, betrag, hinweis; entfernen = true löst den Beleg (ohne buchung von allen Buchungen)."
         }
       }
     },

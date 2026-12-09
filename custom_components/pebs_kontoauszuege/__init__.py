@@ -28,6 +28,7 @@ from .const import (
     DIENST_AKTUALISIEREN,
     DIENST_ANTWORT,
     DIENST_AUSZUG,
+    DIENST_BELEGE,
     DIENST_BUCHUNG,
     DIENST_BUCHUNGEN,
     DIENST_DATEN,
@@ -65,6 +66,7 @@ SCHEMA_BUCHUNGEN = vol.Schema({
                                                                                                          "aus"))),
     vol.Optional("min"): _ZAHL, vol.Optional("max"): _ZAHL, vol.Optional("vertrag"): _TEXT,
     vol.Optional("steuer"): _TEXT, vol.Optional("umbuchungen", default=True): cv.boolean,
+    vol.Optional("beleg"): vol.Any(None, "", vol.In(("mit", "ohne"))),
     vol.Optional("sortierung"): vol.Any(None, vol.In(("datum_ab", "datum_auf", "betrag_ab", "betrag_auf"))),
     vol.Optional("seite", default=1): vol.Coerce(int), vol.Optional("pro_seite", default=100): vol.Coerce(int),
 })
@@ -80,6 +82,13 @@ SCHEMA_BUCHUNG = vol.Schema({
     vol.Optional("name"): _TEXT, vol.Optional("name_alle"): vol.Any(None, cv.boolean),
     vol.Optional("umbuchung"): vol.Any(None, cv.boolean), vol.Optional("zuruecksetzen", default=False): cv.boolean,
 })
+_BELEG = vol.Schema({
+    vol.Optional("buchung"): _TEXT, vol.Required("quelle"): cv.string, vol.Required("id"): cv.string,
+    vol.Optional("titel"): _TEXT, vol.Optional("art"): _TEXT, vol.Optional("datum"): _TEXT,
+    vol.Optional("betrag"): _ZAHL, vol.Optional("hinweis"): _TEXT,
+    vol.Optional("entfernen", default=False): cv.boolean,
+}, extra=vol.REMOVE_EXTRA)
+SCHEMA_BELEGE = vol.Schema({vol.Required("eintraege"): vol.All(cv.ensure_list, vol.Length(max=500), [_BELEG])})
 SCHEMA_REGEL = vol.Schema({
     vol.Required("text"): cv.string, vol.Optional("kategorie"): _TEXT,
     vol.Optional("richtung"): vol.Any(None, vol.In(("ein", "aus"))),
@@ -150,6 +159,9 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         d = dict(call.data)
         return await _ka(hass).async_buchung(d.pop("id"), d)
 
+    async def _belege(call: ServiceCall) -> ServiceResponse:
+        return await _ka(hass).async_belege([dict(e) for e in call.data["eintraege"]])
+
     async def _regel(call: ServiceCall) -> ServiceResponse:
         d = call.data
         if not d["loeschen"] and not d.get("kategorie"):
@@ -181,6 +193,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     anmelden(DIENST_AUSZUG, _auszug, SCHEMA_AUSZUG, nur)
     anmelden(DIENST_VERTRAG, _vertrag, SCHEMA_VERTRAG, optional)
     anmelden(DIENST_BUCHUNG, _buchung, SCHEMA_BUCHUNG, optional)
+    anmelden(DIENST_BELEGE, _belege, SCHEMA_BELEGE, optional)
     anmelden(DIENST_REGEL, _regel, SCHEMA_REGEL, optional)
     anmelden(DIENST_UMBENENNEN, _umbenennen, SCHEMA_UMBENENNEN, optional)
     anmelden(DIENST_ANTWORT, _antwort, SCHEMA_ANTWORT, optional)

@@ -62,6 +62,8 @@ def vorbereiten(liste: list[dict[str, Any]], anpassungen: dict[str, Any]) -> lis
         b["_echt"] = echt(b)
         if anp.get("notiz"):
             b["_notiz"] = anp["notiz"]
+        if anp.get("belege"):  # Rechnungen aus dem peBs Assistenten u. ä. – nur zur Anzeige und Suche
+            b["_belege"] = [dict(x) for x in anp["belege"]]
         # Eigener Name nur für die Anzeige der Buchung – Verträge und Händler rechnen mit dem Original weiter
         if anp.get("name"):
             b["_name_eigen"], b["_name_quelle"] = anp["name"], "buchung"

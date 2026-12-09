@@ -27,6 +27,12 @@ vielen Auswertungen, Gegenprüfungen, Diagrammen und Vorschlägen.
 - **Umbenennen:** Jede Buchung kann eine eigene Überschrift bekommen – nur für sie oder für alle Buchungen
   derselben Gegenpartei, auch künftige. Der Name aus dem Export bleibt sichtbar und durchsuchbar; Verträge und
   Händler-Auswertung rechnen mit dem Original weiter.
+- **Rechnungen an den Buchungen:** Der [peBs Assistent](https://github.com/bryce2071/peBs-Assistent) gleicht jede
+  hochgeladene Rechnung mit den Buchungen ab und hängt sie an die passende Zahlung (Dienst `belege`). Die Buchung
+  trägt dann hinter dem Namen „Rechnung“; aufgeklappt stehen Titel, Datum und Betrag der Rechnung – bei abweichendem
+  Betrag auch die Differenz (z. B. Mahngebühr). Ein Tipp öffnet das Dokument im Assistenten, „Zuordnung lösen“ nimmt
+  eine falsche Zuordnung wieder weg. In der Buchungsliste lässt sich nach „mit/ohne Rechnung“ filtern; Suche,
+  „Kopieren“ und CSV nehmen die Rechnung mit.
 - **Markieren und kopieren:** Texte der Karte lassen sich markieren und kopieren (Home Assistant sperrt das sonst im
   Dashboard); „Kopieren“ übernimmt eine ganze Buchung, das Symbol neben dem Verwendungszweck nur diesen.
 - **✕ zum Leeren:** Such- und Eingabefelder zeigen rechts ein ✕, sobald etwas drinsteht (Suchfelder immer, andere
@@ -67,10 +73,11 @@ den erwarteten Buchungen; Knöpfe „Jetzt prüfen“ und „Alle Exporte neu ei
 | `pebs_kontoauszuege.aktualisieren` | Ordner prüfen, neue Exporte übernehmen |
 | `pebs_kontoauszuege.importieren` | Exporte (neu) einlesen |
 | `pebs_kontoauszuege.daten` | Auswertung (für die Karte) |
-| `pebs_kontoauszuege.buchungen` | Buchungen suchen und filtern – auch für andere Integrationen |
+| `pebs_kontoauszuege.buchungen` | Buchungen suchen und filtern (auch `beleg`: `mit`/`ohne` zugeordnete Rechnung) – auch für andere Integrationen |
 | `pebs_kontoauszuege.auszug` | Monatsauszug eines Kontos |
 | `pebs_kontoauszuege.vertrag` | Vertrag umbenennen, einordnen, ignorieren, als gekündigt markieren |
 | `pebs_kontoauszuege.buchung` | Name (Überschrift), Kategorie oder Notiz einer Buchung; `name_alle` für die ganze Gegenpartei |
+| `pebs_kontoauszuege.belege` | Für andere peBs-Integrationen: Rechnung bzw. Beleg an Buchungen hängen oder lösen (`eintraege`: `buchung`, `quelle`, `id`, `titel`, `art`, `datum`, `betrag`, `hinweis`, `entfernen`) – nur Anzeige und Suche |
 | `pebs_kontoauszuege.regel` | Kategorie-Regel für einen Text |
 | `pebs_kontoauszuege.umbenennen` | Eigener Name für alle Buchungen einer Gegenpartei (oder mit `loeschen` entfernen) |
 | `pebs_kontoauszuege.antwort` | Hinweis erledigen, ignorieren, später |

@@ -265,9 +265,12 @@ class Kontoauszuege:
             erg["status"] = dict(self.status)
             erg["ablage"] = self.ablage()
             erg["importe"] = list(reversed(self.daten["importe"][-15:]))
+            eigene = self.daten["anpassungen"].get("buchungen") or {}
             erg["anpassungen"] = {"regeln": self.daten["anpassungen"].get("regeln") or [],
                                   "namen": self.daten["anpassungen"].get("namen") or [],
-                                  "buchungen": len(self.daten["anpassungen"].get("buchungen") or {}),
+                                  # zugeordnete Belege anderer Integrationen sind keine eigenen Angaben
+                                  "buchungen": sum(1 for a in eigene.values() if set(a) - {"belege"}),
+                                  "belege": sum(1 for a in eigene.values() if a.get("belege")),
                                   "vertraege": len(self.daten["anpassungen"].get("vertraege") or {})}
             self.ergebnis = erg
             if speichern:
@@ -302,7 +305,9 @@ class Kontoauszuege:
         anp = self.daten["anpassungen"]["buchungen"]
         alle = felder.pop("name_alle", None)
         if felder.pop("zuruecksetzen", False):
-            anp.pop(uid, None)
+            alt = anp.pop(uid, None) or {}
+            if alt.get("belege"):  # zugeordnete Rechnungen gehören nicht zu den eigenen Angaben – sie bleiben
+                anp[uid] = {"belege": alt["belege"]}
         else:
             if isinstance(felder.get("name"), str):
                 felder["name"] = felder["name"].strip()
@@ -323,6 +328,29 @@ class Kontoauszuege:
                 anp.pop(uid, None)
         await self.async_berechnen("Buchung geändert")
         return {"buchung": uid, "anpassung": anp.get(uid), "namen": self.daten["anpassungen"]["namen"]}
+
+    async def async_belege(self, eintraege: list[dict[str, Any]]) -> dict[str, Any]:
+        """Belege anderer Integrationen (z. B. Rechnungen aus dem peBs Assistenten) an Buchungen hängen oder lösen.
+        Ändert nur Anzeige und Suche – deshalb ohne neue Auswertung: die vorbereiteten Buchungen werden direkt
+        angepasst (unter der Sperre, damit eine laufende Auswertung die Änderung nicht überschreibt)."""
+        async with self._sperre:
+            anp = self.daten["anpassungen"]["buchungen"]
+            erg = bu.belege_setzen(anp, eintraege, set(self.daten["buchungen"]))
+            geaendert = set(erg["gesetzt"]) | set(erg["entfernt"])
+            if geaendert:
+                for b in self.vorbereitet:
+                    if b["uid"] in geaendert:
+                        belege = (anp.get(b["uid"]) or {}).get("belege")
+                        if belege:
+                            b["_belege"] = [dict(x) for x in belege]
+                        else:
+                            b.pop("_belege", None)
+                if self.ergebnis.get("anpassungen"):
+                    self.ergebnis["anpassungen"]["belege"] = sum(1 for a in anp.values() if a.get("belege"))
+                self._speichern_spaeter()
+        if geaendert:
+            async_dispatcher_send(self.hass, SIGNAL_NEU)
+        return {"ok": True, **erg}
 
     def _namen_setzen(self, gegenpartei: str, name: str | None) -> None:
         anp = self.daten["anpassungen"]

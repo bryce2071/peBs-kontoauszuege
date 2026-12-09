@@ -349,3 +349,41 @@ def test_doppelte_abbuchung_mit_gleicher_rechnungsnummer():
     assert h["schwere"] == "hoch" and h["frist"] == "2027-01-08" and "Rechnungsnummer" in h["text"]
     zurueck = _leasing(doppelt_zurueck=True)["hinweise"]
     assert not [h for h in zurueck if h["art"] == "doppelt" and "Leasing" in h["titel"]]
+
+
+def test_belege_an_buchungen(ergebnis):
+    """Rechnungen aus dem peBs Assistenten an Buchungen: setzen, finden, filtern, wieder lösen."""
+    erg, bestand = ergebnis
+    strom = sorted((b for b in erg["_buchungen"] if b["gegenpartei"] == "Stadtwerke Musterstadt"),
+                   key=lambda b: b["datum"])[-1]
+    uid = strom["uid"]
+    anp: dict = {"andere": {"notiz": "bleibt"}}
+    beleg = {"buchung": uid, "quelle": "pebs_assistent", "id": "d1a2b3c4d5e", "titel": "Stromrechnung Musterstadt",
+             "art": "Rechnung", "datum": "2026-11-01", "betrag": "150", "hinweis": "5,00 € mehr bezahlt"}
+    aus = bu.belege_setzen(anp, [beleg, {**beleg, "buchung": "fg:gibt-es-nicht"},
+                                 {**beleg, "quelle": "Böse Quelle"}], set(bestand))
+    assert aus == {"gesetzt": [uid], "entfernt": [], "fehlend": ["fg:gibt-es-nicht"]}
+    assert anp[uid]["belege"] == [{"quelle": "pebs_assistent", "id": "d1a2b3c4d5e",
+                                   "titel": "Stromrechnung Musterstadt", "art": "Rechnung", "datum": "2026-11-01",
+                                   "betrag": 150.0, "hinweis": "5,00 € mehr bezahlt"}]
+    assert bu.belege_setzen(anp, [beleg], set(bestand))["gesetzt"] == []  # unverändert → nichts zu speichern
+
+    erg2 = gesamt.berechnen(bestand, {**KONTEXT, "anpassungen": {"buchungen": anp},
+                                      "bekannte_vertraege": erg["_bekannte_vertraege"]})
+    liste = erg2["_buchungen"]
+    mit = bu.suchen(liste, {"beleg": "mit"})
+    assert mit["anzahl"] == 1 and mit["buchungen"][0]["belege"][0]["titel"] == "Stromrechnung Musterstadt"
+    assert bu.suchen(liste, {"beleg": "ohne"})["anzahl"] == len(liste) - 1
+    assert [b["id"] for b in bu.suchen(liste, {"suche": "stromrechnung"})["buchungen"]] == [uid]
+    assert bu.suchen(liste, {"suche": "musterstadt", "pro_seite": 1})["buchungen"][0]["belege"] in ([], mit[
+        "buchungen"][0]["belege"])
+    assert any(z["belege"] for z in bu.auszug(liste, strom["konto"], strom["datum"][:7])["buchungen"])
+    # dieselbe Kennung ein zweites Mal ersetzt; höchstens fünf je Buchung
+    for nr in range(6):
+        bu.belege_setzen(anp, [{**beleg, "id": f"d{nr}", "titel": f"Rechnung {nr}"}], set(bestand))
+    assert [x["id"] for x in anp[uid]["belege"]] == ["d1", "d2", "d3", "d4", "d5"]
+    # lösen: ohne Buchung bei allen Buchungen; leere Einträge verschwinden, andere Angaben bleiben
+    for nr in range(1, 6):
+        assert bu.belege_setzen(anp, [{"quelle": "pebs_assistent", "id": f"d{nr}", "entfernen": True}],
+                                set(bestand))["entfernt"] == [uid]
+    assert uid not in anp and anp == {"andere": {"notiz": "bleibt"}}

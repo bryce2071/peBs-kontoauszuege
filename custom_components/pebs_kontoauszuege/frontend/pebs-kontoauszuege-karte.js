@@ -11,7 +11,7 @@
  */
 (() => {
   const TAG = "pebs-kontoauszuege-karte";
-  const VERSION = "1.10.0";
+  const VERSION = "1.11.0";
   if (customElements.get(TAG)) return;
   const DOMAIN = "pebs_kontoauszuege";
   const HERKUNFT = "peBs Kontoauszüge";
@@ -57,6 +57,9 @@
   const pct = (v, d = 0) => (ok(v) ? `${zahlF(v * 100, d)} %` : "–");
   const datum = (iso) => (iso ? `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}` : "–");
   const datumK = (iso) => (iso ? `${iso.slice(8, 10)}.${iso.slice(5, 7)}.` : "–");
+  // Rechnung bzw. Beleg, den eine andere peBs-Integration (peBs Assistent) einer Buchung zugeordnet hat
+  const belegArt = (x) => (/rechnung|mahnung|zahlungserinnerung/i.test(x?.art || "") || !x?.art ? "Rechnung" : String(x.art));
+  const belegText = (x) => [`${x.art || "Rechnung"} „${x.titel || "ohne Titel"}“`, x.datum ? `vom ${datum(x.datum)}` : "", ok(x.betrag) ? `über ${eur(x.betrag, 2)}` : "", x.hinweis ? `– ${x.hinweis}` : ""].filter(Boolean).join(" ");
   const MONATE = ["Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"];
   const MONATE_L = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
   const monatK = (m) => (m ? `${MONATE[Number(m.slice(5, 7)) - 1]} ${m.slice(2, 4)}` : "–");
@@ -432,6 +435,10 @@
     .marke { display:inline-block; font-size:.68rem; font-weight:600; padding:1px 6px; border-radius:8px; margin-left:4px; vertical-align:middle; background:rgba(30,136,229,.15); color:${BLAU}; }
     .marke.rot { background:rgba(229,57,53,.15); color:${ROT}; } .marke.gruen { background:rgba(67,160,71,.15); color:${GRUEN}; }
     .marke.grau { background:rgba(127,127,127,.15); color:var(--secondary-text-color); } .marke.orange { background:rgba(251,140,0,.15); color:#fb8c00; }
+    .beleg { display:flex; gap:8px; align-items:flex-start; margin:6px 0; padding:6px 8px; border-radius:8px; background:rgba(67,160,71,.08); font-size:.85rem; }
+    .beleg ha-icon { --mdc-icon-size:18px; color:${GRUEN}; flex:none; margin-top:1px; }
+    .beleg a { color:var(--primary-color); } .beleg .klein { margin-top:2px; }
+    button.link { background:none; border:none; padding:0; font:inherit; color:var(--primary-color); cursor:pointer; text-decoration:underline; }
     .hinweis { border-left:4px solid ${BLAU}; padding:8px 10px; margin:8px 0; border-radius:8px; background:var(--secondary-background-color, rgba(127,127,127,.06)); }
     .hinweis.hoch { border-color:${ROT}; } .hinweis.mittel { border-color:#fb8c00; } .hinweis.zu { opacity:.55; }
     .hinweis .ht { font-weight:600; font-size:.9rem; }
@@ -2276,7 +2283,7 @@
       PebsLeeren.anbinden(this.shadowRoot); // ✕ zum Leeren in allen Eingabe- und Suchfeldern
       PebsAktualisieren.anbinden(this.shadowRoot); // animierte Aktualisieren-Knöpfe
       this._tab = "uebersicht";
-      this._f = { suche: "", konto: "", kategorie: "", richtung: "", zeitraum: "12m", seite: 1, sortierung: "datum_ab", vertrag: "", steuer: "" };
+      this._f = { suche: "", konto: "", kategorie: "", richtung: "", zeitraum: "12m", seite: 1, sortierung: "datum_ab", vertrag: "", steuer: "", beleg: "" };
       this._proSeiteJetzt = null; // in dieser Ansicht gewählt; sonst gilt der gespeicherte Standard
       this._zeitraum = "12m";
       this._offen = new Set();
@@ -2331,6 +2338,11 @@
     }
 
     connectedCallback() {
+      // Sprung aus einer anderen peBs-Karte (z. B. peBs Assistent: „In den Kontoauszügen ansehen“): ?pebs_suche=…
+      if (!this._ortHoerer) this._ortHoerer = () => setTimeout(() => this._sprungLesen(), 0);
+      window.addEventListener("location-changed", this._ortHoerer);
+      window.addEventListener("popstate", this._ortHoerer);
+      this._sprungLesen();
       if (!this._ro && typeof ResizeObserver !== "undefined") {
         this._ro = new ResizeObserver(() => {
           const b = this.clientWidth;
@@ -2349,6 +2361,23 @@
         this._ro.disconnect();
         this._ro = null;
       }
+      if (this._ortHoerer) {
+        window.removeEventListener("location-changed", this._ortHoerer);
+        window.removeEventListener("popstate", this._ortHoerer);
+      }
+    }
+
+    /* ?pebs_suche=…: Buchungen mit diesem Suchtext zeigen (alle Zeiträume). Jede Adresse nur einmal anwenden – sonst
+       würde jedes Neuladen der Daten die eigene Suche wieder überschreiben. */
+    _sprungLesen(zeichnen = true) {
+      const q = new URLSearchParams(location.search);
+      const suche = (q.get("pebs_suche") || "").trim().slice(0, 120);
+      const schluessel = suche ? location.pathname + location.search : "";
+      if (!suche || schluessel === this._sprungZuletzt) return;
+      this._sprungZuletzt = schluessel;
+      Object.assign(this._f, { suche, konto: "", kategorie: "", richtung: "", vertrag: "", steuer: "", beleg: "", seite: 1, zeitraum: "alle" });
+      this._tab = "buchungen";
+      if (zeichnen && this._d) this._neuZeichnen();
     }
 
     async _dienst(dienst, daten = {}) {
@@ -2370,6 +2399,7 @@
       } catch (e) {
         this._fehler = `Daten nicht lesbar: ${e.message || e}`;
       }
+      if (!hintergrund) this._sprungLesen(false);
       if (hintergrund && this._d && this._beschaeftigt()) {
         this._nachholen(true);
         return;
@@ -2514,35 +2544,35 @@
     }
 
     _a_filterkat(kat) {
-      Object.assign(this._f, { suche: "", konto: "", richtung: "", kategorie: kat, vertrag: "", steuer: "", seite: 1, zeitraum: this._zeitraum === "vorjahr" ? "vorjahr" : "12m" });
+      Object.assign(this._f, { suche: "", konto: "", richtung: "", kategorie: kat, vertrag: "", steuer: "", beleg: "", seite: 1, zeitraum: this._zeitraum === "vorjahr" ? "vorjahr" : "12m" });
       this._tab = "buchungen";
       this._darstellen();
       this._suchen();
     }
 
     _a_filtervertrag(vid) {
-      Object.assign(this._f, { suche: "", konto: "", richtung: "", kategorie: "", vertrag: vid, steuer: "", seite: 1, zeitraum: "alle" });
+      Object.assign(this._f, { suche: "", konto: "", richtung: "", kategorie: "", vertrag: vid, steuer: "", beleg: "", seite: 1, zeitraum: "alle" });
       this._tab = "buchungen";
       this._darstellen();
       this._suchen();
     }
 
     _a_filtersuche(text) {
-      Object.assign(this._f, { suche: text, konto: "", richtung: "", kategorie: "", vertrag: "", steuer: "", seite: 1, zeitraum: "alle" });
+      Object.assign(this._f, { suche: text, konto: "", richtung: "", kategorie: "", vertrag: "", steuer: "", beleg: "", seite: 1, zeitraum: "alle" });
       this._tab = "buchungen";
       this._darstellen();
       this._suchen();
     }
 
     _a_filtersteuer(art, jahr) {
-      Object.assign(this._f, { suche: "", konto: "", richtung: "aus", kategorie: "", vertrag: "", steuer: art, seite: 1, zeitraum: `j${jahr}` });
+      Object.assign(this._f, { suche: "", konto: "", richtung: "aus", kategorie: "", vertrag: "", steuer: art, beleg: "", seite: 1, zeitraum: `j${jahr}` });
       this._tab = "buchungen";
       this._darstellen();
       this._suchen();
     }
 
     _a_filterleeren() {
-      Object.assign(this._f, { suche: "", konto: "", kategorie: "", richtung: "", zeitraum: "12m", seite: 1, vertrag: "", steuer: "" });
+      Object.assign(this._f, { suche: "", konto: "", kategorie: "", richtung: "", zeitraum: "12m", seite: 1, vertrag: "", steuer: "", beleg: "" });
       this._darstellen();
       this._suchen();
     }
@@ -2704,9 +2734,9 @@
             if (seite >= r.seiten) break;
           }
         }
-        const kopf = ["Datum", "Konto", "Betrag", "Gegenpartei", "Eigener Name", "Verwendungszweck", "Kategorie", "Unterkategorie", "Vertrag", "Kontostand", "Notiz"];
+        const kopf = ["Datum", "Konto", "Betrag", "Gegenpartei", "Eigener Name", "Verwendungszweck", "Kategorie", "Unterkategorie", "Vertrag", "Kontostand", "Notiz", "Rechnung"];
         const zelle = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
-        const text = [kopf.join(";"), ...zeilen.map((b) => [b.datum, b.konto, String(b.betrag).replace(".", ","), b.gegenpartei, b.name_eigen || "", b.zweck, b.kategorie, b.unterkategorie, b.vertrag_name || "", b.stand ?? b.kontostand ?? "", b.notiz].map(zelle).join(";"))].join("\r\n");
+        const text = [kopf.join(";"), ...zeilen.map((b) => [b.datum, b.konto, String(b.betrag).replace(".", ","), b.gegenpartei, b.name_eigen || "", b.zweck, b.kategorie, b.unterkategorie, b.vertrag_name || "", b.stand ?? b.kontostand ?? "", b.notiz, (b.belege || []).map(belegText).join(" | ")].map(zelle).join(";"))].join("\r\n");
         const blob = new Blob([`﻿${text}`], { type: "text/csv;charset=utf-8" });
         const url = URL.createObjectURL(blob);
         const link = document.createElement("a");
@@ -2739,7 +2769,7 @@
     _filterDaten() {
       const f = this._f;
       const stand = this._d?.kennzahlen?.stand || new Date().toISOString().slice(0, 10);
-      const d = { suche: f.suche || null, konto: f.konto || null, kategorie: f.kategorie || null, richtung: f.richtung || null, vertrag: f.vertrag || null, steuer: f.steuer || null, sortierung: f.sortierung };
+      const d = { suche: f.suche || null, konto: f.konto || null, kategorie: f.kategorie || null, richtung: f.richtung || null, vertrag: f.vertrag || null, steuer: f.steuer || null, beleg: f.beleg || null, sortierung: f.sortierung };
       const z = f.zeitraum;
       if (z === "30") d.von = plusTage(stand, -30);
       else if (z === "90") d.von = plusTage(stand, -90);
@@ -2887,6 +2917,7 @@
         "<b>✕ zum Leeren:</b> Steht in einem Such- oder Eingabefeld etwas, zeigt es rechts ein ✕ – in Suchfeldern immer, in den anderen Feldern, während du darin schreibst (am Rechner auch beim Darüberfahren). Ein Tipp darauf leert das Feld; ein Suchfeld leert sich, ohne dass die Tastatur aufgeht. Strg+Z holt den Text gleich danach zurück. Datum und Uhrzeit haben kein ✕.",
         "<b>Jetzt prüfen und Alle Exporte neu einlesen</b> (Tab „Import &amp; Hilfe“): Drückst du einen der beiden Knöpfe, dreht sich sein ⟳ und ein Lichtstreifen läuft darüber („Wird geprüft …“ bzw. „Wird eingelesen …“), bis die Arbeit fertig ist. Danach steht dort kurz „Geprüft“ bzw. „Eingelesen“ mit ✓ (grün) – klappt es nicht, steht es rot mit dem Grund darunter.",
         "<b>Freistellungsaufträge:</b> Zinsen, Dividenden und einbehaltene Kapitalertragsteuer wertet peBs Versicherungen &amp; Verträge in seinem Tab „Freistellungsaufträge“ aus – je Person und Bank, mit Prüfung und Vorschlag. Dafür liest es den Finanzguru-Export selbst; findet es keinen, holt es die Buchungen nur lesend über den Dienst <code>buchungen</code> von hier.",
+        "<b>Rechnungen:</b> Der peBs Assistent gleicht jede hochgeladene Rechnung mit den Buchungen hier ab – auch Lastschriften und Zahlungen mit abweichendem Betrag (Mahngebühr, Skonto, Teilzahlungen), wenn die Rechnungsnummer im Verwendungszweck steht. Gefundene Zahlungen tragen hinter dem Namen „Rechnung“ und zeigen aufgeklappt das Dokument mit Link (Dienst <code>belege</code>).",
         "<b>Weitergeben und fragen:</b> Unter jeder aufgeklappten Buchung (auch im Auszug), jedem Vertrag, jedem Hinweis und jeder Steuer-Art stehen <b>Kopieren</b>, <b>Teilen</b> (an eine App, z. B. WhatsApp oder E-Mail – in der Android-App von Home Assistant erscheint „Teilen mit …“, dort „Nur einmal“ wählen), <b>Als Aufgabe</b> (Formular „Neue Aufgabe“ von peBs Familienaufgaben, vorausgefüllt über dieser Seite) und <b>Claude fragen</b> (die Frage geht samt Eintrag an den peBs Assistenten; die Antwort steht darunter – mit Token sofort, sonst beim nächsten Lauf).",
       ]);
     }
@@ -2900,9 +2931,10 @@
           "Diagramme: Einnahmen und Ausgaben je Monat, Kontostände im Verlauf, Ausgaben diesen Monat und die Prognose des Girokontos für 90 Tage aus den erwarteten Buchungen. Ein Tipp auf einen Balken, Punkt oder Ring zeigt die Werte in einem Zettel zum Markieren und Kopieren.",
         ],
         buchungen: [
-          "Die Suche findet Händler, eigene Namen, Verwendungszweck und Beträge; mit -wort schließt du etwas aus. Filter nach Konto, Kategorie, Einnahmen oder Ausgaben und Zeitraum, dazu die Sortierung; „Filter zurücksetzen“ hebt sie auf.",
+          "Die Suche findet Händler, eigene Namen, Verwendungszweck, Beträge und den Titel zugeordneter Rechnungen; mit -wort schließt du etwas aus. „In den Kontoauszügen ansehen“ im peBs Assistenten springt hierher und sucht die Zahlung gleich (alle Zeiträume). Filter nach Konto, Kategorie, Einnahmen oder Ausgaben und Zeitraum, dazu die Sortierung; „Filter zurücksetzen“ hebt sie auf.",
           "<b>✕ im Suchfeld:</b> Ein Tipp aufs ✕ rechts im Suchfeld leert die Suche und zeigt wieder alle Buchungen – ohne dass die Tastatur aufgeht. Name, Kategorie, Notiz und der Regeltext einer aufgeklappten Buchung haben ein ✕, solange du darin schreibst.",
           "Eine Buchung antippen: Name (Überschrift), Kategorie oder Notiz ändern. Mit „als Regel“ gilt die Kategorie künftig für alle Buchungen mit diesem Text.",
+          "<b>Rechnung an der Buchung:</b> Der peBs Assistent gleicht jede hochgeladene Rechnung mit den Buchungen ab. Findet er die Zahlung, steht hinter dem Namen grün „Rechnung“; aufgeklappt Titel, Datum und Betrag der Rechnung – bei abweichendem Betrag auch, um wie viel (z. B. 5,00 € mehr durch eine Mahngebühr). Ein Tipp auf den Titel öffnet das Dokument im Assistenten (mit „Zurück zu den Kontoauszügen“). „Zuordnung lösen“ nimmt eine falsche Zuordnung weg – der Assistent ordnet diese Buchung der Rechnung dann nicht noch einmal zu. Die Auswahl „nur mit/ohne Rechnung“ in der Filterleiste (erscheint, sobald es Zuordnungen gibt) und die Suche nach dem Titel der Rechnung finden sie; „Kopieren“ und die CSV-Datei nehmen die Rechnung mit.",
           "Unter einer aufgeklappten Buchung: <b>Kopieren</b>, <b>Teilen</b>, <b>Als Aufgabe</b> und <b>Claude fragen</b>. Kopieren nimmt die ganze Buchung (Datum, Name, Betrag, Verwendungszweck, Konto, Kategorie, Notiz) wie bisher; Teilen und Als Aufgabe dazu den Kontostand danach. „Claude fragen“: Frage eintippen (z. B. „Was ist das für eine Abbuchung?“ oder „Ist das doppelt?“), Zeitpunkt wählen, senden – Claude bekommt die Buchung dazu, kann in den Kontoauszügen und in Paperless nachsehen und antwortet direkt unter der Buchung (über den peBs Assistenten). Das Symbol neben dem Verwendungszweck kopiert nur diesen.",
           "<b>Umbenennen:</b> Im Feld „Name (Überschrift)“ einen eigenen Namen eintragen und „Speichern“ – leer heißt wieder der Name aus dem Export. Mit „Name für alle Buchungen von …“ gilt er für alle Buchungen dieser Gegenpartei, auch für künftige. Der Stift hinter der Überschrift zeigt einen eigenen Namen, „Im Export“ in der geöffneten Buchung den ursprünglichen. Namen für alle stehen unter „Prüfungen“ und lassen sich dort löschen; Verträge benennst du im Tab „Verträge“ um.",
           "<b>Markieren und kopieren:</b> Text lange antippen (Handy, Tablet) oder mit der Maus ziehen bzw. doppelt klicken – dann wie gewohnt kopieren, die Buchung klappt dabei nicht zu. In der geöffneten Buchung kopiert das Symbol neben dem Verwendungszweck genau diesen, „Kopieren“ die ganze Buchung (Datum, Name, Betrag, Verwendungszweck, Konto, Kategorie, Notiz).",
@@ -2912,6 +2944,7 @@
           "Der Monatsauszug eines Kontos mit laufendem Kontostand – wie ein Kontoauszug der Bank.",
           "Konto und Monat wählst du oben; „Als CSV herunterladen“ speichert den Auszug.",
           "Eine Buchung antippen wie unter „Buchungen“: umbenennen, Kategorie oder Notiz ändern, Text markieren und kopieren – und darunter <b>Kopieren</b>, <b>Teilen</b>, <b>Als Aufgabe</b> und <b>Claude fragen</b>.",
+          "Hat der peBs Assistent einer Buchung eine Rechnung zugeordnet, steht sie aufgeklappt darunter – ein Tipp auf den Titel öffnet sie im Assistenten, „Zuordnung lösen“ nimmt sie weg.",
         ],
         vertraege: [
           "Fixkosten je Monat und Jahr, feste Einnahmen, Sparraten und Abos; „Ausgeblieben“ zählt Verträge, deren Zahlung fehlt.",
@@ -3162,6 +3195,7 @@
           <select data-filter="konto"><option value="">Alle Konten</option>${konten}</select>
           <select data-filter="kategorie"><option value="">Alle Kategorien</option>${kats}</select>
           <select data-filter="richtung"><option value="">Ein- und Ausgänge</option><option value="aus" ${f.richtung === "aus" ? "selected" : ""}>nur Abbuchungen</option><option value="ein" ${f.richtung === "ein" ? "selected" : ""}>nur Gutschriften</option></select>
+          ${d.anpassungen?.belege || f.beleg ? `<select data-filter="beleg"><option value="">Mit und ohne Rechnung</option><option value="mit" ${f.beleg === "mit" ? "selected" : ""}>nur mit Rechnung</option><option value="ohne" ${f.beleg === "ohne" ? "selected" : ""}>nur ohne Rechnung</option></select>` : ""}
           <select data-filter="zeitraum">${zeitraeume.map(([k, n]) => `<option value="${k}" ${f.zeitraum === k ? "selected" : ""}>${n}</option>`).join("")}</select>
           <select data-filter="sortierung"><option value="datum_ab">Neueste zuerst</option><option value="datum_auf" ${f.sortierung === "datum_auf" ? "selected" : ""}>Älteste zuerst</option><option value="betrag_ab" ${f.sortierung === "betrag_ab" ? "selected" : ""}>Größte Beträge</option><option value="betrag_auf" ${f.sortierung === "betrag_auf" ? "selected" : ""}>Kleinste Beträge</option></select>
         </div>
@@ -3229,6 +3263,7 @@
         b.umbuchung ? `<span class="marke grau">Umbuchung</span>` : "",
         b.steuer ? `<span class="marke orange">Steuer</span>` : "",
         b.kategorie_quelle === "eigen" || b.kategorie_quelle === "regel" ? `<span class="marke gruen">eigene Kategorie</span>` : "",
+        (b.belege || []).length ? `<span class="marke gruen" title="${esc(b.belege.map(belegText).join("\n"))}">${esc(belegArt(b.belege[0]))}${b.belege.length > 1 ? ` +${b.belege.length - 1}` : ""}</span>` : "",
       ].join("");
       const original = this._originalName(b);
       const name = b.name_eigen || original;
@@ -3241,6 +3276,7 @@
           <div class="zweck"><span>${esc(b.zweck || "–")}</span>${b.zweck ? `<button class="kopie" data-aktion="kopieren|zweck|${esc(b.id)}" title="Verwendungszweck kopieren"><ha-icon icon="mdi:content-copy"></ha-icon></button>` : ""}</div>
           ${b.name_eigen ? `<div class="klein">Im Export: ${esc(original)}${fuerAlle ? " · eigener Name gilt für alle Buchungen davon" : ""}</div>` : ""}
           ${b.vertrag_name ? `<div class="klein">Vertrag: <a href="#" data-aktion="filtervertrag|${esc(b.vertrag)}">${esc(b.vertrag_name)}</a></div>` : ""}
+          ${this._belegeHtml(b)}
           ${ok(b.kontostand) ? `<div class="klein">Kontostand danach: ${eur(b.kontostand)}</div>` : ""}
           <div class="feld"><div><label>Name (Überschrift)</label><input name="name" value="${esc(b.name_eigen || "")}" placeholder="${esc(original)}"></div>
           <div><label>Kategorie (Haupt/Unter)</label><input name="kategorie" list="katliste" value="${esc(katText)}" data-alt="${esc(katText)}"></div>
@@ -3271,7 +3307,57 @@
         b.name_eigen && b.name_eigen !== original ? `Im Export: ${original}` : "",
         [b.konto, kat, b.vertrag_name ? `Vertrag: ${b.vertrag_name}` : ""].filter(Boolean).join(" · "),
         b.notiz ? `Notiz: ${b.notiz}` : "",
+        ...(b.belege || []).map((x) => `Zugeordnet: ${belegText(x)}`),
       ].filter(Boolean).join("\n");
+    }
+
+    // Zugeordnete Rechnungen (peBs Assistent): Titel öffnet das Dokument im Assistenten, „Zuordnung lösen“ nimmt sie weg
+    _belegeHtml(b) {
+      const liste = b.belege || [];
+      if (!liste.length) return "";
+      return liste.map((x, i) => {
+        const assistent = x.quelle === "pebs_assistent";
+        const titel = `${esc(x.art || "Rechnung")} „${esc(x.titel || "ohne Titel")}“`;
+        const mehr = [x.datum ? `vom ${datum(x.datum)}` : "", ok(x.betrag) ? `über ${eur(x.betrag, 2)}` : ""].filter(Boolean).join(" ");
+        return `<div class="beleg"><ha-icon icon="mdi:file-check-outline"></ha-icon><div><div>${assistent ? `<a href="#" data-aktion="beleg|${esc(b.id)}|${i}" title="Im peBs Assistenten öffnen">${titel}</a>` : titel}${mehr ? ` ${esc(mehr)}` : ""}</div>${x.hinweis ? `<div class="klein">${esc(x.hinweis)}</div>` : ""}<div class="klein">${assistent ? "Zugeordnet vom peBs Assistenten" : `Zugeordnet von ${esc(x.quelle)}`} · <button class="link" data-aktion="belegloesen|${esc(b.id)}|${i}">Zuordnung lösen</button></div></div></div>`;
+      }).join("");
+    }
+
+    _belegVon(uid, i) {
+      const b = this._gezeigt.get(uid) || (this._auszug?.buchungen || []).find((x) => x.id === uid);
+      return b && (b.belege || [])[Number(i)] ? { b, x: b.belege[Number(i)] } : null;
+    }
+
+    async _a_beleg(uid, i) {
+      const t = this._belegVon(uid, i);
+      if (!t) return;
+      const geoeffnet = await window.pebsAssistent?.oeffnen?.(this._hass, {
+        ansicht: "dokument", dokument: t.x.id, titel: t.x.titel || "", zurueck: location.pathname + location.search,
+        zurueckText: "Zurück zu den Kontoauszügen", herkunft: "Kontoauszüge",
+      });
+      if (!geoeffnet) this._meldung("Der peBs Assistent ist nicht erreichbar – die Rechnung steht dort unter „Dokumente“ › „Rechnungen“.");
+    }
+
+    async _a_belegloesen(uid, i, knopf) {
+      const t = this._belegVon(uid, i);
+      if (!t) return;
+      if (!confirm(`Zuordnung zu „${t.x.titel || "Rechnung"}“ lösen? Die Buchung wird dieser Rechnung dann nicht noch einmal automatisch zugeordnet.`)) return;
+      await this._sp.speichern(knopf, async () => {
+        try {
+          if (t.x.quelle === "pebs_assistent" && this._hass.services?.pebs_assistent?.zahlung) {
+            const r = await this._hass.callWS({ type: "call_service", domain: "pebs_assistent", service: "zahlung", service_data: { aktion: "loesen", id: t.x.id, buchung: uid }, return_response: true });
+            if (r?.response && r.response.ok === false) throw new Error(r.response.fehler || "nicht gelöst");
+          } else {
+            await this._dienst("belege", { eintraege: [{ buchung: uid, quelle: t.x.quelle, id: t.x.id, entfernen: true }] });
+          }
+          this._meldung("Zuordnung gelöst.");
+          await this._suchen();
+          if (this._tab === "auszug") await this._auszugLaden(true);
+        } catch (e) {
+          this._meldung(`Lösen fehlgeschlagen: ${e.message || e}`);
+          throw e;
+        }
+      }, { laeuft: "Wird gelöst …", ok: "✓ Gelöst", fehler: "✗ Nicht gelöst" });
     }
 
     _tab_auszug() {

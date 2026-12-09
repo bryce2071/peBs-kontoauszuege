@@ -123,6 +123,10 @@
           "name": "Transfers",
           "description": "Include transfers between own accounts."
         },
+        "beleg": {
+          "name": "Receipt",
+          "description": "mit = only bookings with an assigned invoice, ohne = only bookings without one."
+        },
         "sortierung": {
           "name": "Sort",
           "description": "By date or amount."
@@ -224,6 +228,16 @@
         "zuruecksetzen": {
           "name": "Reset",
           "description": "Delete own settings."
+        }
+      }
+    },
+    "belege": {
+      "name": "Assign receipts",
+      "description": "For other peBs integrations: attach an invoice or receipt to bookings or detach it (display and search only).",
+      "fields": {
+        "eintraege": {
+          "name": "Entries",
+          "description": "List with buchung (booking id), quelle (domain), id (receipt id), titel, art, datum, betrag, hinweis; entfernen = true detaches the receipt (without buchung from all bookings)."
         }
       }
     },

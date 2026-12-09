@@ -22,5 +22,10 @@
 - Reine Logik ohne Home Assistant (testbar mit `python -m pytest tests`): `finanzguru.py` (Excel lesen – gleiche Datei wie in Strom & Wasser und Versicherungen, dort beim nächsten Release mitziehen), `buchungen.py` (zusammenführen ohne Doppelte, Suche, Monatsauszug, Kontostand-Kette), `kategorien.py` (Kategorie, Händler, Umbuchung, Steuer-Art), `vertraege.py` (wiederkehrende Buchungen → Verträge), `auswertung.py` (Monate, Jahre, Kategorien, Konten, Prognose, Steuer, Erstattungen), `pruefungen.py` (Hinweise mit fester ID), `gesamt.py` (alles zusammen), `wissen.py` (Steuerwerte und Richtwerte mit Quelle und Stand), `hilfen.py`.
 - Home-Assistant-Teil: `koordinator.py` (Ordner prüfen, Import, Speicher, Auswertung, Eingaben), `quellen.py` (WebDAV), `config_flow.py`, `sensor.py`, `button.py`, `calendar.py`, `diagnostics.py`, Karte in `frontend/`.
 - Die Karte bekommt das Ergebnis von `gesamt.berechnen` über den Dienst `daten`; Buchungen holt sie seitenweise über `buchungen`. Neue Felder in der Karte mit `?.`/`ok()` absichern.
-- Andere Integrationen nutzen `pebs_kontoauszuege.buchungen` (Suche, Zeitraum, Richtung, Betrag) mit `return_response`.
+- Andere Integrationen nutzen `pebs_kontoauszuege.buchungen` (Suche, Zeitraum, Richtung, Betrag, `beleg`) mit `return_response`.
+- Belege anderer Integrationen: `pebs_kontoauszuege.belege` hängt Rechnungen an Buchungen (`anpassungen.buchungen[uid].belege`,
+  in `buchungen.belege_setzen`) – ohne neue Auswertung, nur Anzeige und Suche. Der peBs Assistent ruft das nach seinem
+  Zahlungsabgleich auf; „Zuordnung lösen“ in der Karte ruft dort `pebs_assistent.zahlung` (aktion `loesen`). Ändern sich
+  Felder oder Antwort, im Assistenten (`kern.py`, Zahlungsabgleich) mitziehen. `zuruecksetzen` einer Buchung lässt die
+  Belege stehen.
 - Ändert sich das Lesen so, dass alte Ergebnisse falsch wären: `LESER_VERSION` in `const.py` erhöhen – dann werden alle Exporte neu eingelesen.

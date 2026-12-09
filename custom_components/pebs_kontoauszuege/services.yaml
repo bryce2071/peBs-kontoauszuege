@@ -71,6 +71,12 @@ buchungen:
       default: true
       selector:
         boolean:
+    beleg:
+      selector:
+        select:
+          options:
+            - "mit"
+            - "ohne"
     sortierung:
       selector:
         select:
@@ -165,6 +171,13 @@ buchung:
       default: false
       selector:
         boolean:
+belege:
+  fields:
+    eintraege:
+      required: true
+      example: '[{"buchung": "fg:123", "quelle": "pebs_assistent", "id": "d1a2b3c4d5e", "titel": "Rechnung Muster", "art": "Rechnung", "datum": "2026-12-01", "betrag": 30.0}]'
+      selector:
+        object:
 regel:
   fields:
     text:

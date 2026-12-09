@@ -221,10 +221,13 @@ def _passt(b: dict[str, Any], f: dict[str, Any], woerter: list[str]) -> bool:
         return False
     if not f.get("umbuchungen", True) and b.get("_umbuchung"):
         return False
+    if f.get("beleg") == "mit" and not b.get("_belege") or f.get("beleg") == "ohne" and b.get("_belege"):
+        return False
     if woerter:
+        belege = " ".join(f"{x.get('art') or ''} {x.get('titel') or ''}" for x in b.get("_belege") or [])
         text = text_norm(f"{b.get('gegenpartei')} {b.get('_name_eigen') or ''} {b.get('zweck')} {b.get('_haupt')} "
                          f"{b.get('_unter')} {b.get('notiz')} {b.get('_notiz')} {b.get('konto')} {b.get('tags')} "
-                         f"{b['betrag']:.2f}".replace(".", ","))
+                         f"{belege} {b['betrag']:.2f}".replace(".", ","))
         kompakt = text.replace(" ", "")
 
         def drin(w: str) -> bool:
@@ -246,7 +249,78 @@ def kurz(b: dict[str, Any]) -> dict[str, Any]:
             "umbuchung": bool(b.get("_umbuchung")), "vertrag": b.get("_vertrag"),
             "vertrag_name": b.get("_vertrag_name"),
             "steuer": b.get("_steuer"), "notiz": b.get("_notiz") or b.get("notiz") or "", "split": b.get("split") or "",
-            "mandat": bool(b.get("mandat")), "waehrung": b.get("waehrung") or "EUR"}
+            "mandat": bool(b.get("mandat")), "waehrung": b.get("waehrung") or "EUR",
+            # Rechnungen bzw. Belege, die andere peBs-Integrationen dieser Buchung zugeordnet haben (peBs Assistent)
+            "belege": [dict(x) for x in b.get("_belege") or []]}
+
+
+# ---------------------------------------------------------------- Belege anderer Integrationen
+
+MAX_BELEGE = 5  # je Buchung (eine Überweisung kann mehrere Rechnungen bezahlen)
+_QUELLE = re.compile(r"[a-z0-9_]{2,40}")
+_BELEG_ID = re.compile(r"[A-Za-z0-9_:.\-]{1,60}")
+
+
+def _beleg_sauber(e: dict[str, Any]) -> dict[str, Any]:
+    """Nur die Felder, die die Karte zeigt – gekürzt; Datum nur als JJJJ-MM-TT, Betrag als Zahl."""
+    datum = str(e.get("datum") or "")[:10]
+    try:
+        dt.date.fromisoformat(datum)
+    except ValueError:
+        datum = ""
+    try:
+        betrag = round(float(e["betrag"]), 2) if e.get("betrag") not in (None, "") else None
+    except (TypeError, ValueError):
+        betrag = None
+    return {"quelle": e["quelle"], "id": e["id"], "titel": str(e.get("titel") or "").strip()[:160],
+            "art": str(e.get("art") or "").strip()[:60], "datum": datum, "betrag": betrag,
+            "hinweis": str(e.get("hinweis") or "").strip()[:200]}
+
+
+def belege_setzen(anpassungen: dict[str, dict[str, Any]], eintraege: list[dict[str, Any]], vorhanden: set[str]
+                  ) -> dict[str, list[str]]:
+    """Belege (z. B. Rechnungen aus dem peBs Assistenten) an Buchungen hängen oder wieder lösen.
+
+    anpassungen: die eigenen Angaben je Buchung (uid → {…, "belege": [...]}) – wird hier geändert.
+    eintraege: je Eintrag buchung (uid), quelle (Domain), id (Kennung des Belegs dort), titel, art, datum, betrag,
+    hinweis; mit entfernen = true wird der Beleg gelöst – ohne buchung von allen Buchungen.
+    Antwort: welche Buchungen geändert wurden (gesetzt, entfernt) und welche es nicht gibt (fehlend)."""
+    gesetzt: list[str] = []
+    entfernt: list[str] = []
+    fehlend: list[str] = []
+    for e in eintraege:
+        quelle, bid = str(e.get("quelle") or "").strip().lower(), str(e.get("id") or "").strip()
+        if not _QUELLE.fullmatch(quelle) or not _BELEG_ID.fullmatch(bid):
+            continue
+        uid = str(e.get("buchung") or "").strip()
+        if e.get("entfernen"):
+            ziele = [uid] if uid else [u for u, a in anpassungen.items() if a.get("belege")]
+            for u in ziele:
+                eintrag = anpassungen.get(u) or {}
+                alt = eintrag.get("belege") or []
+                neu = [x for x in alt if (x.get("quelle"), x.get("id")) != (quelle, bid)]
+                if len(neu) == len(alt):
+                    continue
+                if neu:
+                    eintrag["belege"] = neu
+                else:
+                    eintrag.pop("belege", None)
+                if not eintrag:
+                    anpassungen.pop(u, None)
+                entfernt.append(u)
+            continue
+        if uid not in vorhanden:
+            fehlend.append(uid)
+            continue
+        beleg = _beleg_sauber({**e, "quelle": quelle, "id": bid})
+        eintrag = anpassungen.setdefault(uid, {})
+        alt = eintrag.get("belege") or []
+        if beleg in alt:
+            continue  # schon so zugeordnet
+        liste = [x for x in alt if (x.get("quelle"), x.get("id")) != (quelle, bid)]
+        eintrag["belege"] = (liste + [beleg])[-MAX_BELEGE:]
+        gesetzt.append(uid)
+    return {"gesetzt": gesetzt, "entfernt": entfernt, "fehlend": fehlend}
 
 
 def suchen(buchungen: list[dict[str, Any]], f: dict[str, Any]) -> dict[str, Any]:
