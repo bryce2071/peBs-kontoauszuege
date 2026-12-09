@@ -31,6 +31,8 @@ vielen Auswertungen, Gegenprüfungen, Diagrammen und Vorschlägen.
   Dashboard); „Kopieren“ übernimmt eine ganze Buchung, das Symbol neben dem Verwendungszweck nur diesen.
 - **✕ zum Leeren:** Such- und Eingabefelder zeigen rechts ein ✕, sobald etwas drinsteht (Suchfelder immer, andere
   Felder beim Schreiben). Ein Tipp darauf leert das Feld – das Suchfeld, ohne dass die Tastatur aufgeht.
+- **Animiertes Prüfen:** „Jetzt prüfen“ und „Alle Exporte neu einlesen“ drehen ihr ⟳ mit Lichtstreifen, bis die
+  Arbeit fertig ist, und zeigen danach kurz „Geprüft“ bzw. „Eingelesen“ mit ✓ – oder rot den Grund.
 - **Steuer:** Handwerkerleistungen, haushaltsnahe Dienstleistungen, Kinderbetreuung, Spenden (bis 300 € genügt der
   Kontoauszug), Krankheitskosten, Versicherungen und Bankentgelte je Jahr – mit Quelle und Stand.
 
