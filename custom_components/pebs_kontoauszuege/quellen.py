@@ -143,6 +143,23 @@ async def finanzguru_suchen(hass: HomeAssistant, zugang: dict[str, Any], max_abf
     return gefunden
 
 
+async def finanzguru_in(hass: HomeAssistant, zugang: dict[str, Any], ordner: list[str]) -> list[str]:
+    """Finanzguru-Ablage in den Ordnern aus peBs Ordnerstruktur: ein Unterordner mit „finanzguru“ im Namen oder der
+    Ordner selbst, wenn darin schon ein Export liegt. Ordner ohne beides und solche, die es nicht gibt, fallen weg."""
+    aus: list[str] = []
+    for o in ordner:
+        eintraege = await propfind(hass, zugang, voller_pfad(zugang, o))
+        if not eintraege:
+            continue
+        unter = next((e for e in eintraege if e["ordner"] and re.search(r"finanzguru", e["pfad"].rstrip("/")
+                                                                           .rsplit("/", 1)[-1], re.IGNORECASE)), None)
+        if unter is not None:
+            aus.append(kurzer_pfad(zugang, unter["pfad"].rstrip("/")))
+        elif any(not e["ordner"] and finanzguru.ist_export(e["pfad"]) for e in eintraege):
+            aus.append(kurzer_pfad(zugang, voller_pfad(zugang, o)))
+    return list(dict.fromkeys(aus))
+
+
 async def exporte(hass: HomeAssistant, zugang: dict[str, Any], ordner: list[str]) -> list[dict[str, Any]]:
     """Finanzguru-Exporte direkt in den Ordnern (ohne Unterordner)."""
     aus: list[dict[str, Any]] = []

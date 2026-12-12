@@ -6,7 +6,7 @@ from typing import Any
 
 DOMAIN = "pebs_kontoauszuege"
 NAME = "peBs Kontoauszüge"
-VERSION = "1.12.0"
+VERSION = "1.13.0"
 REPO = "https://github.com/bryce2071/peBs-kontoauszuege"
 
 # Ändert sich das Lesen des Exports so, dass alte Ergebnisse falsch wären: erhöhen → alle Exporte neu lesen
@@ -41,6 +41,8 @@ ANDERE_DIENSTE = (("pebs_strom_wasser", "aktualisieren"), ("pebs_versicherungen"
 ZEITLIMIT_S = 30
 MAX_GROESSE = 40 * 1024 * 1024
 SUCHE_TAGE = 7  # so oft wird der Ordner neu gesucht, wenn keiner eingetragen ist
+# Thema in peBs Ordnerstruktur (Dienst „ablageorte“): dort liegen die Finanzguru-Exporte (gemeinsame Bereiche zuerst)
+ORDNER_THEMEN = ["finanzen/konten"]
 START_VERZOEGERUNG_S = 90
 
 DIENST_AKTUALISIEREN = "aktualisieren"

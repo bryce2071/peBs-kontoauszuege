@@ -19,9 +19,10 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from . import buchungen as bu
-from . import finanzguru, gesamt, hilfen, quellen
+from . import ablageorte, finanzguru, gesamt, hilfen, quellen
 from . import kategorien as kat
 from .const import (
+    ORDNER_THEMEN,
     ABLAGE_HILFE,
     ABLAGE_HILFE_EINGANG,
     ASSISTENT_DOMAIN,
@@ -138,10 +139,14 @@ class Kontoauszuege:
     def ablage(self) -> dict[str, Any]:
         """Wo der Export hingehört – für Karte, Hinweise und Hilfe. Mit peBs Assistent ist das dessen Eingang: Der
         erkennt den Export dort und legt ihn in den Finanzguru-Ordner („ordner“), den diese Integration prüft."""
-        ordner = self._ordner_eingetragen() or list((self.daten.get("ordner") or {}).get("liste") or [])
+        eingetragen = self._ordner_eingetragen()
+        gemerkt = self.daten.get("ordner") or {}
+        ordner = eingetragen or list(gemerkt.get("liste") or [])
         zugang = quellen.webdav_zugang(self.hass, self.opt.get(CONF_WEBDAV))
         eingang = hilfen.assistent_eingang(self._assistent_optionen())
-        return {"ordner": ordner, "webdav": zugang["titel"] if zugang else None,
+        quelle = "eingetragen" if eingetragen else ("ordnerstruktur" if gemerkt.get("quelle") == "ordnerstruktur"
+                                                    else "gesucht" if ordner else "")
+        return {"ordner": ordner, "webdav": zugang["titel"] if zugang else None, "quelle": quelle,
                 "hilfe": ABLAGE_HILFE_EINGANG if eingang else ABLAGE_HILFE,
                 "text": hilfen.drive_text(ordner[0]) if ordner else
                 "Synology Drive – ein Ordner mit „finanzguru“ im Namen (wird automatisch gefunden)",
@@ -153,11 +158,24 @@ class Kontoauszuege:
         return [o.strip() for o in re.split(r"[,\n;]", str(self.opt.get(CONF_ORDNER) or "")) if o.strip()]
 
     async def _ordner(self, zugang: dict[str, Any], meldungen: list[str]) -> list[str]:
+        """Finanzguru-Ordner: eingetragen; sonst aus peBs Ordnerstruktur (Thema Konten – dort, wo schon ein
+        Finanzguru-Ordner oder Export liegt); sonst der bisher gefundene bzw. gesuchte; sonst der Konten-Ordner aus
+        peBs Ordnerstruktur als neue Ablage (gemeinsame Bereiche zuerst)."""
         eingetragen = self._ordner_eingetragen()
         if eingetragen:
             return eingetragen
+        zentral = await ablageorte.ordner_fuer(self.hass, ORDNER_THEMEN, gemeinsam_zuerst=True) or []
+        if zentral:
+            try:
+                belegt = await quellen.finanzguru_in(self.hass, zugang, zentral)
+            except quellen.QuellenFehler as err:
+                meldungen.append(str(err))
+                belegt = []
+            if belegt:
+                self.daten["ordner"] = {"zeit": self._jetzt(), "liste": belegt, "quelle": "ordnerstruktur"}
+                return belegt
         gemerkt = self.daten.get("ordner") or {}
-        liste = list(gemerkt.get("liste") or [])
+        liste = list(gemerkt.get("liste") or []) if gemerkt.get("quelle") != "ordnerstruktur" else []
         alt = (dt_util.now() - dt.timedelta(days=SUCHE_TAGE)).isoformat()
         if not liste or not gemerkt.get("zeit") or gemerkt["zeit"] < alt:
             try:
@@ -165,6 +183,9 @@ class Kontoauszuege:
             except quellen.QuellenFehler as err:
                 meldungen.append(str(err))
             self.daten["ordner"] = {"zeit": self._jetzt(), "liste": liste}
+        if not liste and zentral:  # noch nirgends ein Export: der Konten-Ordner wird die Ablage
+            self.daten["ordner"] = {"zeit": self._jetzt(), "liste": zentral[:1], "quelle": "ordnerstruktur"}
+            return zentral[:1]
         return liste
 
     async def async_pruefen(self, grund: str, neu_lesen: bool = False, nur: str | None = None) -> dict[str, Any]:

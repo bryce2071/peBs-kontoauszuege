@@ -13,7 +13,7 @@
         },
         "data_description": {
           "webdav_eintrag": "Access of the WebDAV integration.",
-          "ordner": "Path in Synology Drive; empty = search automatically.",
+          "ordner": "Path in Synology Drive; empty = folder from peBs Ordnerstruktur (accounts) or search automatically.",
           "intervall_minuten": "New exports are imported automatically.",
           "puffer": "The forecast warns below this balance.",
           "andere_aktualisieren": "After an import, Strom & Wasser and Versicherungen & Verträge recalculate."
@@ -38,7 +38,7 @@
         },
         "data_description": {
           "webdav_eintrag": "Access of the WebDAV integration.",
-          "ordner": "Path in Synology Drive; empty = search automatically.",
+          "ordner": "Path in Synology Drive; empty = folder from peBs Ordnerstruktur (accounts) or search automatically.",
           "intervall_minuten": "New exports are imported automatically.",
           "puffer": "The forecast warns below this balance.",
           "andere_aktualisieren": "After an import, Strom & Wasser and Versicherungen & Verträge recalculate."

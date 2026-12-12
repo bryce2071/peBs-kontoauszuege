@@ -13,7 +13,7 @@
         },
         "data_description": {
           "webdav_eintrag": "Zugang der WebDAV-Integration.",
-          "ordner": "Pfad in Synology Drive, z. B. Gemeinsame Dateien/Finanzen/finanzguru export; leer = automatisch suchen.",
+          "ordner": "Pfad in Synology Drive, z. B. /Familie/Finanzen/Finanzguru; leer = Ordner aus peBs Ordnerstruktur (Konten) bzw. automatisch suchen.",
           "intervall_minuten": "Neue Exporte werden automatisch übernommen.",
           "puffer": "Unter diesem Stand warnt die Prognose.",
           "andere_aktualisieren": "Nach einem Import rechnen Strom & Wasser und Versicherungen & Verträge neu."
@@ -38,7 +38,7 @@
         },
         "data_description": {
           "webdav_eintrag": "Zugang der WebDAV-Integration.",
-          "ordner": "Pfad in Synology Drive; leer = automatisch suchen.",
+          "ordner": "Pfad in Synology Drive; leer = Ordner aus peBs Ordnerstruktur (Konten) bzw. automatisch suchen.",
           "intervall_minuten": "Neue Exporte werden automatisch übernommen.",
           "puffer": "Unter diesem Stand warnt die Prognose.",
           "andere_aktualisieren": "Nach einem Import rechnen Strom & Wasser und Versicherungen & Verträge neu."

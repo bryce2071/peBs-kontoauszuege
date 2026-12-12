@@ -11,7 +11,7 @@
  */
 (() => {
   const TAG = "pebs-kontoauszuege-karte";
-  const VERSION = "1.12.0";
+  const VERSION = "1.13.0";
   if (customElements.get(TAG)) return;
   const DOMAIN = "pebs_kontoauszuege";
   const HERKUNFT = "peBs Kontoauszüge";
@@ -2977,6 +2977,7 @@
         import: [
           this._d?.ablage?.eingang && `<b>Über den Eingang:</b> Was du in „${esc(this._d.ablage.eingang.text.split(" › ").pop())}“ legst, sieht sich peBs Assistent an. Einen Finanzguru-Export (Name „…-Export-Alle_Buchungen.xlsx“ oder eine Excel-Datei mit dessen Spalten) erkennt er nach etwa ${this._d.ablage.eingang.ruhe_min || 5} Minuten, verschiebt ihn in den Finanzguru-Ordner und lässt ihn hier sofort einlesen – ohne Paperless und ohne Claude. Am Dokument im Assistenten steht danach, wie viele Buchungen neu waren.`,
           this._d?.ablage?.eingang && `Der <b>Finanzguru-Ordner</b> bleibt die Ablage aller Exporte, weil „Alle Exporte neu einlesen“ sie braucht. Hineinlegen kannst du dort weiterhin – dann prüft diese Integration selbst, alle ${this._d.ablage.intervall || 30} Minuten oder sofort mit „Jetzt prüfen“.`,
+          "<b>Finanzguru-Ordner aus peBs Ordnerstruktur (neu in 1.13):</b> Ist nichts eingetragen, fragt diese Integration peBs Ordnerstruktur nach dem Ordner für Konten (gemeinsame Bereiche zuerst). Liegt dort ein Unterordner mit „finanzguru“ im Namen oder schon ein Export, wird er die Ablage – so findet sie den Ordner auch, nachdem peBs Ordnerstruktur ihn beim Aufräumen verschoben hat. Sonst bleibt es beim bisher gefundenen Ordner; gibt es noch keinen, wird der Konten-Ordner aus peBs Ordnerstruktur die Ablage. Ein eingetragener Ordner geht immer vor.",
           "Hier stehen Ordner, Dateien und der Stand der Prüfung – immer der aktuelle Stand, auch wenn nichts Neues kam. „Jetzt prüfen“ sieht sofort nach, „Alle Exporte neu einlesen“ liest alles noch einmal – solange dreht sich das ⟳ am Knopf, danach steht dort kurz „Geprüft“ bzw. „Eingelesen“ mit ✓ (oder rot der Grund).",
           "Nach jedem Import rechnen peBs Strom &amp; Wasser und peBs Versicherungen &amp; Verträge neu.",
         ],
@@ -3132,7 +3133,7 @@
       const titel = e ? "Neuen Finanzguru-Export einfach in den Eingang legen:" : "Neuen Finanzguru-Export hier ablegen:";
       const unten = kurz
         ? `<div class="klein">Letzter Export vom ${datum(kz.stand)}${ok(kz.export_alter_tage) ? ` (${kz.export_alter_tage} Tage alt)` : ""} · wird automatisch übernommen</div>`
-        : `<div class="klein">${esc(a.hilfe || "")}</div>${e ? `<div class="klein">Dort landet er danach (direkt hineinlegen geht auch): 📁 ${esc(a.text || "Finanzguru-Ordner")}</div>` : ""}`;
+        : `<div class="klein">${esc(a.hilfe || "")}</div>${e ? `<div class="klein">Dort landet er danach (direkt hineinlegen geht auch): 📁 ${esc(a.text || "Finanzguru-Ordner")}${a.quelle === "ordnerstruktur" ? " – Ordner aus peBs Ordnerstruktur" : ""}</div>` : ""}`;
       return `<div class="ablage"><div class="klein">${titel}</div><div class="pfad">📁 ${esc(e ? e.text : (a.text || "Synology Drive"))}</div>${unten}</div>`;
     }
 
