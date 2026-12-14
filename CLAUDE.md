@@ -50,6 +50,8 @@
   kommen vor Mandat/Gegenpartei, weil Versicherer oft alle Verträge über ein Sammelmandat einziehen; was in einer
   Nummer-Gruppe zu keinem Vertrag gehört, läuft wie früher über Mandat bzw. Gegenpartei. Nachfolger (Preissprung > 12 %)
   nur bei gleicher Signatur (Nummern) bzw. ohne Nummer bei gleicher Familie und Unterkategorie; Vorgeschichte und
-  Fortsetzung je Nummer in `_verlaengern`; gleiche Namen bekommen Art + Nummer. Felder mit `_` gehen nicht in die
+  Fortsetzung je Nummer in `_verlaengern`; gleiche Namen bekommen Art + Nummer. Unter einer Kundennummer
+  laufende Ratenpläne o. Ä. (weitere Nummer, parallel zu anderen Zahlungen) trennt `_teile_nach_unternummer` vor dem
+  Clustern (1.16.1). Felder mit `_` gehen nicht in die
   Ausgabe (`gesamt.berechnen`). Tests: `tests/test_vertragsnummern.py` (erfundene Daten).
 - Ändert sich das Lesen so, dass alte Ergebnisse falsch wären: `LESER_VERSION` in `const.py` erhöhen – dann werden alle Exporte neu eingelesen.

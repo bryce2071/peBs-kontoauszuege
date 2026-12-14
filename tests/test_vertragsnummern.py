@@ -77,6 +77,8 @@ def _funkfix() -> list[dict]:
     aus: list[dict] = []
     for i, datum in enumerate(_monate("2025-01-01", "2026-12-15", 25)):
         betrag = 25.0 if datum < "2025-09-01" else 27.0 if datum < "2026-05-01" else 32.0
+        # einzelne Rechnungen mit Beträgen nah am Ratenplan (Zusatzkosten, anteiliger Monat beim Tarifwechsel)
+        betrag = {"2025-03-25": 40.0, "2026-04-25": 33.33}.get(datum, betrag)
         aus.append(_b(datum, -betrag, "Funkfix", f"Funkfix Kundennummer 2200000001 Rechnung {7600000000 + i * 37}",
                       haupt="Wohnen", unter="Mobilfunk", mandat="FF-1", gl="DE00ZZZ00000000002",
                       umsatzart="SEPA-Lastschrift"))
@@ -164,10 +166,13 @@ def test_kundennummer_mit_ratenplan():
     rate = [v for v in erg["vertraege"] if v["betrag"] == 37.0]
     assert len(tarif) == 1 and len(rate) == 1
     tarif, rate = tarif[0], rate[0]
-    # Tarifwechsel 27 → 32 € gehört zum Tarif; der Ratenplan ist ein eigener Vertrag, kein „+37 %“
+    # Tarifwechsel 27 → 32 € gehört zum Tarif; der Ratenplan ist ein eigener Vertrag, kein „+37 %“, und keine
+    # Tarifrechnung mit ähnlichem Betrag (40,00 €, 33,33 €) rutscht in den Ratenplan
     assert tarif["erste"] == "2025-01-25" and tarif["status"] == "aktiv"
-    assert (tarif["preisaenderungen"][-1]["alt"], tarif["preisaenderungen"][-1]["neu"]) == (27.0, 32.0)
+    assert tarif["preisaenderungen"][-1]["neu"] == 32.0
+    assert all(p["alt"] < 37 for p in tarif["preisaenderungen"])
     assert rate["erste"] == "2026-04-15" and rate["anzahl"] == 9 and not rate["preisaenderungen"]
+    assert {b for _d, b in rate["verlauf"]} == {37.0}
 
 
 def test_gehalt_mit_sonderzahlungen_ein_vertrag():

@@ -621,13 +621,52 @@ def _gruppenschluessel(b: dict[str, Any], nummer: str | None) -> tuple[str, str]
     return basis
 
 
+def _teile_nach_unternummer(liste: list[dict[str, Any]], nummer: str,
+                            je_uid: dict[str, tuple[str, frozenset[str]]]) -> list[list[dict[str, Any]]]:
+    """Eine Gruppe nach weiteren Nummern teilen, die neben anderen Zahlungen derselben Nummer herlaufen – z. B. ein
+    Ratenplan unter der Kundennummer neben den monatlichen Rechnungen. Nummern, die nur in einem Zeitabschnitt im
+    Text stehen (anderes Exportformat), teilen nicht."""
+    unter: dict[str, list[dict[str, Any]]] = {}
+    for b in liste:
+        for s in (je_uid.get(b["uid"]) or ("", frozenset()))[1] - {nummer}:
+            unter.setdefault(s, []).append(b)
+    eigene = []
+    for s, mit in unter.items():
+        if len(mit) < 2:
+            continue
+        ids = {b["uid"] for b in mit}
+        daneben = [b for b in liste if mit[0]["datum"] <= b["datum"] <= mit[-1]["datum"] and b["uid"] not in ids]
+        if len(daneben) >= 2:
+            eigene.append(s)
+    if not eigene:
+        return [liste]
+    teile: dict[str, list[dict[str, Any]]] = {s: [] for s in eigene}
+    rest: list[dict[str, Any]] = []
+    for b in liste:
+        hat = (je_uid.get(b["uid"]) or ("", frozenset()))[1]
+        treffer = sorted((s for s in eigene if s in hat), key=lambda s: (-len(unter[s]), s))
+        (teile[treffer[0]] if treffer else rest).append(b)
+    return [t for t in (*teile.values(), rest) if t]
+
+
 def _gruppe_auswerten(schluessel: str, liste: list[dict[str, Any]], familie: str, nummern: dict[str, Any],
                       kontext: dict[str, Any]) -> list[dict[str, Any]]:
-    """Verträge einer Gruppe: Beträge clustern, Reihen trennen, Zyklus prüfen; mit Nummer Vorgeschichte und
-    Fortsetzung ergänzen; sonst schwankende Beträge als „variabel“."""
-    je_uid, wurzel = nummern["je_uid"], nummern["wurzel"]
+    """Verträge einer Gruppe; mit Nummer getrennt nach Ratenplänen o. Ä., die unter derselben Nummer laufen."""
     liste.sort(key=lambda b: b["datum"])
-    nummer = schluessel.split("|")[1] if schluessel.startswith("v|") else None
+    if not schluessel.startswith("v|"):
+        return _teil_auswerten(schluessel, liste, None, familie, nummern, kontext)
+    nummer = schluessel.split("|")[1]
+    aus: list[dict[str, Any]] = []
+    for teil in _teile_nach_unternummer(liste, nummer, nummern["je_uid"]):
+        aus += _teil_auswerten(schluessel, teil, nummer, familie, nummern, kontext)
+    return aus
+
+
+def _teil_auswerten(schluessel: str, liste: list[dict[str, Any]], nummer: str | None, familie: str,
+                    nummern: dict[str, Any], kontext: dict[str, Any]) -> list[dict[str, Any]]:
+    """Beträge clustern, Reihen trennen, Zyklus prüfen; mit Nummer Vorgeschichte und Fortsetzung ergänzen; sonst
+    schwankende Beträge als „variabel“."""
+    je_uid, wurzel = nummern["je_uid"], nummern["wurzel"]
     gruppe: list[dict[str, Any]] = []
     for cluster in _cluster(liste):
         for reihe in _teilreihen(cluster):
