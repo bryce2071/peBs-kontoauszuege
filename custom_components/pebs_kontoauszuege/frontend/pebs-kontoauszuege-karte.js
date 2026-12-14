@@ -11,7 +11,7 @@
  */
 (() => {
   const TAG = "pebs-kontoauszuege-karte";
-  const VERSION = "1.13.1";
+  const VERSION = "1.14.0";
   if (customElements.get(TAG)) return;
   const DOMAIN = "pebs_kontoauszuege";
   const HERKUNFT = "peBs Kontoauszüge";
@@ -435,6 +435,14 @@
     .marke { display:inline-block; font-size:.68rem; font-weight:600; padding:1px 6px; border-radius:8px; margin-left:4px; vertical-align:middle; background:rgba(30,136,229,.15); color:${BLAU}; }
     .marke.rot { background:rgba(229,57,53,.15); color:${ROT}; } .marke.gruen { background:rgba(67,160,71,.15); color:${GRUEN}; }
     .marke.grau { background:rgba(127,127,127,.15); color:var(--secondary-text-color); } .marke.orange { background:rgba(251,140,0,.15); color:#fb8c00; }
+    .u.best { display:flex; align-items:center; gap:4px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+    .u.best ha-icon, .bestellung ha-icon, .hinweis-kat ha-icon, .bestellbox .n ha-icon { --mdc-icon-size:14px; vertical-align:-2px; flex:none; }
+    .bestellung { margin:6px 0; padding:6px 8px; border-left:3px solid ${BLAU}; border-radius:6px; background:rgba(30,136,229,.06); }
+    .bestellung ul { margin:4px 0 4px 18px; padding:0; }
+    .bestellbox { padding:0 10px; } .bestellbox h4 { margin:12px 0 4px; font-size:.86rem; }
+    .wgzeile .u { white-space:normal; } .wgregel { margin-top:2px; } .wgregel button.k { padding:1px 8px; font-size:.72rem; }
+    .wgfeld { display:flex; gap:4px; align-items:center; flex-wrap:wrap; justify-content:flex-end; }
+    .wgfeld input { font:inherit; font-size:.82rem; padding:5px 8px; border-radius:10px; border:1px solid var(--divider-color); background:var(--card-background-color); color:var(--primary-text-color); width:min(240px, 52vw); box-sizing:border-box; }
     .beleg { display:flex; gap:8px; align-items:flex-start; margin:6px 0; padding:6px 8px; border-radius:8px; background:rgba(67,160,71,.08); font-size:.85rem; }
     .beleg ha-icon { --mdc-icon-size:18px; color:${GRUEN}; flex:none; margin-top:1px; }
     .beleg a { color:var(--primary-color); } .beleg .klein { margin-top:2px; }
@@ -2283,7 +2291,7 @@
       PebsLeeren.anbinden(this.shadowRoot); // ✕ zum Leeren in allen Eingabe- und Suchfeldern
       PebsAktualisieren.anbinden(this.shadowRoot); // animierte Aktualisieren-Knöpfe
       this._tab = "uebersicht";
-      this._f = { suche: "", konto: "", kategorie: "", richtung: "", zeitraum: "12m", seite: 1, sortierung: "datum_ab", vertrag: "", steuer: "", beleg: "" };
+      this._f = { suche: "", konto: "", kategorie: "", richtung: "", zeitraum: "12m", seite: 1, sortierung: "datum_ab", vertrag: "", steuer: "", beleg: "", bestellung: "" };
       this._proSeiteJetzt = null; // in dieser Ansicht gewählt; sonst gilt der gespeicherte Standard
       this._zeitraum = "12m";
       this._offen = new Set();
@@ -2375,7 +2383,7 @@
       const schluessel = suche ? location.pathname + location.search : "";
       if (!suche || schluessel === this._sprungZuletzt) return;
       this._sprungZuletzt = schluessel;
-      Object.assign(this._f, { suche, konto: "", kategorie: "", richtung: "", vertrag: "", steuer: "", beleg: "", seite: 1, zeitraum: "alle" });
+      Object.assign(this._f, { suche, konto: "", kategorie: "", richtung: "", vertrag: "", steuer: "", beleg: "", bestellung: "", seite: 1, zeitraum: "alle" });
       this._tab = "buchungen";
       if (zeichnen && this._d) this._neuZeichnen();
     }
@@ -2544,35 +2552,101 @@
     }
 
     _a_filterkat(kat) {
-      Object.assign(this._f, { suche: "", konto: "", richtung: "", kategorie: kat, vertrag: "", steuer: "", beleg: "", seite: 1, zeitraum: this._zeitraum === "vorjahr" ? "vorjahr" : "12m" });
+      Object.assign(this._f, { suche: "", konto: "", richtung: "", kategorie: kat, vertrag: "", steuer: "", beleg: "", bestellung: "", seite: 1, zeitraum: this._zeitraum === "vorjahr" ? "vorjahr" : "12m" });
       this._tab = "buchungen";
       this._darstellen();
       this._suchen();
     }
 
     _a_filtervertrag(vid) {
-      Object.assign(this._f, { suche: "", konto: "", richtung: "", kategorie: "", vertrag: vid, steuer: "", beleg: "", seite: 1, zeitraum: "alle" });
+      Object.assign(this._f, { suche: "", konto: "", richtung: "", kategorie: "", vertrag: vid, steuer: "", beleg: "", bestellung: "", seite: 1, zeitraum: "alle" });
       this._tab = "buchungen";
       this._darstellen();
       this._suchen();
     }
 
     _a_filtersuche(text) {
-      Object.assign(this._f, { suche: text, konto: "", richtung: "", kategorie: "", vertrag: "", steuer: "", beleg: "", seite: 1, zeitraum: "alle" });
+      Object.assign(this._f, { suche: text, konto: "", richtung: "", kategorie: "", vertrag: "", steuer: "", beleg: "", bestellung: "", seite: 1, zeitraum: "alle" });
       this._tab = "buchungen";
       this._darstellen();
       this._suchen();
     }
 
     _a_filtersteuer(art, jahr) {
-      Object.assign(this._f, { suche: "", konto: "", richtung: "aus", kategorie: "", vertrag: "", steuer: art, beleg: "", seite: 1, zeitraum: `j${jahr}` });
+      Object.assign(this._f, { suche: "", konto: "", richtung: "aus", kategorie: "", vertrag: "", steuer: art, beleg: "", bestellung: "", seite: 1, zeitraum: `j${jahr}` });
       this._tab = "buchungen";
       this._darstellen();
       this._suchen();
     }
 
+    _a_filterbestellung(art) {
+      Object.assign(this._f, { suche: "", konto: "", richtung: art === "ohne" ? "aus" : "", kategorie: "", vertrag: "", steuer: "", beleg: "", bestellung: art, seite: 1, zeitraum: "12m" });
+      this._tab = "buchungen";
+      this._darstellen();
+      this._suchen();
+    }
+
+    _a_zubestell() {
+      this._tab = "kategorien";
+      this._offen.add("kat:bestell");
+      this._darstellen();
+      requestAnimationFrame(() => this.shadowRoot.querySelector("#bestell-abschnitt")?.scrollIntoView({ behavior: "smooth", block: "start" }));
+    }
+
+    async _wgDienst(knopf, daten, text) {
+      await this._sp.speichern(knopf, async () => {
+        try {
+          await this._dienst("warengruppe", daten);
+          this._meldung(text);
+          await this._laden();
+        } catch (e) {
+          this._meldung(`Speichern fehlgeschlagen: ${e.message || e}`);
+          throw e;
+        }
+      });
+    }
+
+    async _a_wgspeichern(i, _x, knopf) {
+      const w = (this._d?.bestellungen?.warengruppen || [])[Number(i)];
+      if (!w) return;
+      const kat = (knopf.closest(".wgfeld").querySelector('[name="wgkat"]').value || "").trim();
+      if (kat && !kat.includes("/")) {
+        this._meldung("Kategorie bitte als „Haupt/Unter“ eingeben, z. B. „Haustiere/Aquarium“.");
+        return;
+      }
+      await this._wgDienst(knopf, { warengruppe: w.warengruppe, kategorie: kat }, `„${w.warengruppe}“ gespeichert – die Buchungen sind neu eingeordnet.`);
+    }
+
+    async _a_wgzurueck(i, _x, knopf) {
+      const w = (this._d?.bestellungen?.warengruppen || [])[Number(i)];
+      if (!w) return;
+      await this._wgDienst(knopf, { warengruppe: w.warengruppe, loeschen: true }, `„${w.warengruppe}“ gilt wieder wie vorgegeben.`);
+    }
+
+    async _a_wgweg(i, woerter, knopf) {
+      const w = (this._d?.bestellungen?.warengruppen || [])[Number(i)];
+      if (!w) return;
+      await this._wgDienst(knopf, { warengruppe: w.warengruppe, stichwoerter: woerter, loeschen: true }, "Regel gelöscht.");
+    }
+
+    async _a_wgregel(_a, _b, knopf) {
+      const box = knopf.closest(".det");
+      const w = (this._d?.bestellungen?.warengruppen || [])[Number(box.querySelector('[name="wgneu"]').value)];
+      const woerter = (box.querySelector('[name="wgwoerter"]').value || "").trim();
+      const kat = (box.querySelector('[name="wgneukat"]').value || "").trim();
+      if (!w || !woerter) {
+        this._meldung("Bitte Warengruppe und mindestens ein Stichwort angeben.");
+        return;
+      }
+      if (kat && !kat.includes("/")) {
+        this._meldung("Kategorie bitte als „Haupt/Unter“ eingeben, z. B. „Haustiere/Meerschweinchen“.");
+        return;
+      }
+      await this._wgDienst(knopf, { warengruppe: w.warengruppe, stichwoerter: woerter, kategorie: kat }, "Regel gespeichert – die Buchungen sind neu eingeordnet.");
+    }
+
     _a_filterleeren() {
-      Object.assign(this._f, { suche: "", konto: "", kategorie: "", richtung: "", zeitraum: "12m", seite: 1, vertrag: "", steuer: "", beleg: "" });
+      Object.assign(this._f, { suche: "", konto: "", kategorie: "", richtung: "", zeitraum: "12m", seite: 1, vertrag: "", steuer: "", beleg: "", bestellung: "" });
       this._darstellen();
       this._suchen();
     }
@@ -2769,7 +2843,7 @@
     _filterDaten() {
       const f = this._f;
       const stand = this._d?.kennzahlen?.stand || new Date().toISOString().slice(0, 10);
-      const d = { suche: f.suche || null, konto: f.konto || null, kategorie: f.kategorie || null, richtung: f.richtung || null, vertrag: f.vertrag || null, steuer: f.steuer || null, beleg: f.beleg || null, sortierung: f.sortierung };
+      const d = { suche: f.suche || null, konto: f.konto || null, kategorie: f.kategorie || null, richtung: f.richtung || null, vertrag: f.vertrag || null, steuer: f.steuer || null, beleg: f.beleg || null, bestellung: f.bestellung || null, sortierung: f.sortierung };
       const z = f.zeitraum;
       if (z === "30") d.von = plusTage(stand, -30);
       else if (z === "90") d.von = plusTage(stand, -90);
@@ -2919,6 +2993,8 @@
         "<b>✕ zum Leeren:</b> Steht in einem Such- oder Eingabefeld etwas, zeigt es rechts ein ✕ – in Suchfeldern immer, in den anderen Feldern, während du darin schreibst (am Rechner auch beim Darüberfahren). Ein Tipp darauf leert das Feld; ein Suchfeld leert sich, ohne dass die Tastatur aufgeht. Strg+Z holt den Text gleich danach zurück. Datum und Uhrzeit haben kein ✕.",
         "<b>Jetzt prüfen und Alle Exporte neu einlesen</b> (Tab „Import &amp; Hilfe“): Drückst du einen der beiden Knöpfe, dreht sich sein ⟳ und ein Lichtstreifen läuft darüber („Wird geprüft …“ bzw. „Wird eingelesen …“), bis die Arbeit fertig ist. Danach steht dort kurz „Geprüft“ bzw. „Eingelesen“ mit ✓ (grün) – klappt es nicht, steht es rot mit dem Grund darunter.",
         "<b>Freistellungsaufträge:</b> Zinsen, Dividenden und einbehaltene Kapitalertragsteuer wertet peBs Versicherungen &amp; Verträge in seinem Tab „Freistellungsaufträge“ aus – je Person und Bank, mit Prüfung und Vorschlag. Dafür liest es den Finanzguru-Export selbst; findet es keinen, holt es die Buchungen nur lesend über den Dienst <code>buchungen</code> von hier.",
+        "<b>Amazon &amp; Co. – Kategorie aus der Bestellung (neu in 1.14):</b> Finanzguru kennt bei Amazon nur den Händler und gibt allen Käufen dieselbe Kategorie – lernt es aus einer einzigen Änderung „Amazon → Aquarium“, landen sogar alle dort. Ist peBs Bestellliste installiert, ordnet diese Integration jede Amazon-Abbuchung und -Erstattung der passenden Bestellung zu: über die Bestellnummer im Verwendungszweck (Lastschrift), sonst über Betrag und Datum (Kreditkarte, PayPal), und die PayPal-Umbuchungen derselben Zahlung gleich mit. Die Buchung bekommt dann die Kategorie aus der Warengruppe der Artikel (Marke „laut Bestellung“, aufgeklappt mit den Artikeln). Welche Warengruppe welche Kategorie ergibt, stellst du im Tab „Kategorien“ unter „Kategorien aus der Bestellliste“ ein. Eine eigene Kategorie der Buchung geht immer vor.",
+        "<b>Ohne passende Bestellung:</b> Passt die Finanzguru-Kategorie eines Händlers bei den zugeordneten Buchungen meist nicht (z. B. fast alles „Aquarium“ bei Amazon), gilt sie bei seinen übrigen Buchungen auch nicht – dort steht die allgemeine Kategorie „Shopping / Online &amp; Handel“ mit der Marke „allgemein“. Das betrifft vor allem Bestellungen aus einem Amazon-Konto, dessen Mails nicht in deinem Postfach landen; kommen sie in die Bestellliste (z. B. als Shop „Amazon (2. Konto)“), ordnen sich die Buchungen von selbst richtig ein. Ändert sich die Bestellliste, rechnet diese Integration nach etwa zwei Minuten neu.",
         "<b>Rechnungen:</b> Der peBs Assistent gleicht jede hochgeladene Rechnung mit den Buchungen hier ab – auch Lastschriften und Zahlungen mit abweichendem Betrag (Mahngebühr, Skonto, Teilzahlungen), wenn die Rechnungsnummer im Verwendungszweck steht. Gefundene Zahlungen tragen hinter dem Namen „Rechnung“ und zeigen aufgeklappt das Dokument mit Link (Dienst <code>belege</code>).",
         "<b>Weitergeben und fragen:</b> Unter jeder aufgeklappten Buchung (auch im Auszug), jedem Vertrag, jedem Hinweis und jeder Steuer-Art stehen <b>Kopieren</b>, <b>Teilen</b> (an eine App, z. B. WhatsApp oder E-Mail – in der Android-App von Home Assistant erscheint „Teilen mit …“, dort „Nur einmal“ wählen), <b>Als Aufgabe</b> (Formular „Neue Aufgabe“ von peBs Familienaufgaben, vorausgefüllt über dieser Seite) und <b>Claude fragen</b> (die Frage geht samt Eintrag an den peBs Assistenten; die Antwort steht darunter – mit Token sofort, sonst beim nächsten Lauf).",
       ]);
@@ -2936,6 +3012,7 @@
           "Die Suche findet Händler, eigene Namen, Verwendungszweck, Beträge und den Titel zugeordneter Rechnungen; mit -wort schließt du etwas aus. „In den Kontoauszügen ansehen“ im peBs Assistenten springt hierher und sucht die Zahlung gleich (alle Zeiträume). Filter nach Konto, Kategorie, Einnahmen oder Ausgaben und Zeitraum, dazu die Sortierung; „Filter zurücksetzen“ hebt sie auf.",
           "<b>✕ im Suchfeld:</b> Ein Tipp aufs ✕ rechts im Suchfeld leert die Suche und zeigt wieder alle Buchungen – ohne dass die Tastatur aufgeht. Name, Kategorie, Notiz und der Regeltext einer aufgeklappten Buchung haben ein ✕, solange du darin schreibst.",
           "Eine Buchung antippen: Name (Überschrift), Kategorie oder Notiz ändern. Mit „als Regel“ gilt die Kategorie künftig für alle Buchungen mit diesem Text.",
+          "<b>Bestellung an der Buchung (Amazon &amp; Co.):</b> Unter dem Namen steht mit 🛒 der erste Artikel der zugeordneten Bestellung, aufgeklappt alle Artikel, Bestellnummer und Datum, wie die Zuordnung zustande kam und aus welcher Warengruppe die Kategorie kommt („laut Bestellung“). „Warengruppen einordnen“ springt in den Tab „Kategorien“. Die Suche findet auch die Artikel (z. B. „zahnpasta“). Die Auswahl „mit/ohne Bestellung“ in der Filterleiste zeigt die zugeordneten bzw. die Amazon-Käufe, zu denen die Bestellliste nichts hat (Marke „allgemein“: die Finanzguru-Kategorie passte beim Händler meist nicht).",
           "<b>Rechnung an der Buchung:</b> Der peBs Assistent gleicht jede hochgeladene Rechnung mit den Buchungen ab. Findet er die Zahlung, steht hinter dem Namen grün „Rechnung“; aufgeklappt Titel, Datum und Betrag der Rechnung – bei abweichendem Betrag auch, um wie viel (z. B. 5,00 € mehr durch eine Mahngebühr). Ein Tipp auf den Titel öffnet das Dokument im Assistenten (mit „Zurück zu den Kontoauszügen“). „Zuordnung lösen“ nimmt eine falsche Zuordnung weg – der Assistent ordnet diese Buchung der Rechnung dann nicht noch einmal zu. Die Auswahl „nur mit/ohne Rechnung“ in der Filterleiste (erscheint, sobald es Zuordnungen gibt) und die Suche nach dem Titel der Rechnung finden sie; „Kopieren“ und die CSV-Datei nehmen die Rechnung mit.",
           "Unter einer aufgeklappten Buchung: <b>Kopieren</b>, <b>Teilen</b>, <b>Als Aufgabe</b> und <b>Claude fragen</b>. Kopieren nimmt die ganze Buchung (Datum, Name, Betrag, Verwendungszweck, Konto, Kategorie, Notiz) wie bisher; Teilen und Als Aufgabe dazu den Kontostand danach. „Claude fragen“: Frage eintippen (z. B. „Was ist das für eine Abbuchung?“ oder „Ist das doppelt?“), Zeitpunkt wählen, senden – Claude bekommt die Buchung dazu, kann in den Kontoauszügen und in Paperless nachsehen und antwortet direkt unter der Buchung (über den peBs Assistenten). Das Symbol neben dem Verwendungszweck kopiert nur diesen.",
           "<b>Umbenennen:</b> Im Feld „Name (Überschrift)“ einen eigenen Namen eintragen und „Speichern“ – leer heißt wieder der Name aus dem Export. Mit „Name für alle Buchungen von …“ gilt er für alle Buchungen dieser Gegenpartei, auch für künftige. Der Stift hinter der Überschrift zeigt einen eigenen Namen, „Im Export“ in der geöffneten Buchung den ursprünglichen. Namen für alle stehen unter „Prüfungen“ und lassen sich dort löschen; Verträge benennst du im Tab „Verträge“ um.",
@@ -2957,6 +3034,7 @@
         kategorien: [
           "Ausgaben nach Kategorie mit Unterkategorien, Verlauf und Vergleich zum Schnitt.",
           "Eine Kategorie antippen öffnet die passenden Buchungen.",
+          "<b>Kategorien aus der Bestellliste</b> (unten, zum Aufklappen): wie viele Buchungen von Amazon &amp; Co. einer Bestellung zugeordnet sind und je Warengruppe der Bestellliste die Kategorie, die sie ergibt. Eine Kategorie eintragen (Haupt/Unter) und „Speichern“ – „Vorgabe“ nimmt die eigene wieder weg, leer heißt: keine Kategorie aus der Bestellung. Mit einer <b>Regel mit Stichwörtern</b> gilt eine Kategorie nur für Artikel, die eines der Wörter enthalten (z. B. „Nager, Meerschwein“ → Haustiere/Meerschweinchen in „Aquaristik &amp; Tierbedarf“). Danach ordnet die Integration alle betroffenen Buchungen sofort neu ein.",
         ],
         analysen: [
           "Einnahmen, Ausgaben und Sparen je Jahr, Sparquote, Fixkosten gegen variable Ausgaben, Wochentage, Ausgaben je Tag im Kalender, Betragsstufen sowie Bargeld und Gebühren.",
@@ -2966,7 +3044,7 @@
           "Unter jedem Hinweis (auch auf der Übersicht): <b>Kopieren</b>, <b>Teilen</b>, <b>Als Aufgabe</b> und <b>Claude fragen</b> – mit Text, Quelle und deiner Antwort; als Aufgabe mit Titel = Hinweis und Tag #Finanzen. Danach steht dort „Als Aufgabe angelegt: …“ mit Link – auf jedem Gerät (die Aufgabe merkt sich in peBs Familienaufgaben ab 1.13.0, aus welchem Eintrag sie kommt; erledigt mit „erledigt“ dahinter, gelöscht ohne Hinweis; vorher angelegte nur auf dem Gerät, mit dem sie angelegt wurden).",
           "Hinweise und Vorschläge: Lücken im Export (Kontostand passt nicht), doppelte Abbuchungen, Rücklastschriften, ausgebliebene Gehälter oder Beiträge, Preiserhöhungen, neue oder kleine Abos, doppelte Verträge, Gebühren und Dispo, knapper Kontostand, große Ausgaben.",
           "Je Hinweis: „Erledigt“, „Später“ oder „Ignorieren“; „Wieder zeigen“ holt ihn zurück.",
-          "Dazu der Abgleich mit den Verträgen von Finanzguru, Erstattungen mit dem passenden Kauf und woher die Kategorien kommen – samt deinen eigenen Regeln und Namen (zum Löschen).",
+          "Dazu der Abgleich mit den Verträgen von Finanzguru, Erstattungen mit dem passenden Kauf und woher die Kategorien kommen (Finanzguru, Bestellliste, Stichwörter, eigene, Regeln) – samt deinen eigenen Regeln und Namen (zum Löschen).",
         ],
         steuer: [
           "Je Jahr: Handwerkerleistungen, haushaltsnahe Dienstleistungen, Kinderbetreuung, Spenden (bis 300 € genügt der Kontoauszug), Krankheitskosten, Versicherungen und Bankentgelte – mit Quelle und Stand der Regeln.",
@@ -3204,6 +3282,7 @@
           <select data-filter="konto"><option value="">Alle Konten</option>${konten}</select>
           <select data-filter="kategorie"><option value="">Alle Kategorien</option>${kats}</select>
           <select data-filter="richtung"><option value="">Ein- und Ausgänge</option><option value="aus" ${f.richtung === "aus" ? "selected" : ""}>nur Abbuchungen</option><option value="ein" ${f.richtung === "ein" ? "selected" : ""}>nur Gutschriften</option></select>
+          ${d.bestellungen?.buchungen || f.bestellung ? `<select data-filter="bestellung"><option value="">Mit und ohne Bestellung</option><option value="mit" ${f.bestellung === "mit" ? "selected" : ""}>nur mit Bestellung</option><option value="ohne" ${f.bestellung === "ohne" ? "selected" : ""}>${esc((d.bestellungen?.haendler || ["Amazon"]).join(", "))} ohne Bestellung</option></select>` : ""}
           ${d.anpassungen?.belege || f.beleg ? `<select data-filter="beleg"><option value="">Mit und ohne Rechnung</option><option value="mit" ${f.beleg === "mit" ? "selected" : ""}>nur mit Rechnung</option><option value="ohne" ${f.beleg === "ohne" ? "selected" : ""}>nur ohne Rechnung</option></select>` : ""}
           <select data-filter="zeitraum">${zeitraeume.map(([k, n]) => `<option value="${k}" ${f.zeitraum === k ? "selected" : ""}>${n}</option>`).join("")}</select>
           <select data-filter="sortierung"><option value="datum_ab">Neueste zuerst</option><option value="datum_auf" ${f.sortierung === "datum_auf" ? "selected" : ""}>Älteste zuerst</option><option value="betrag_ab" ${f.sortierung === "betrag_ab" ? "selected" : ""}>Größte Beträge</option><option value="betrag_auf" ${f.sortierung === "betrag_auf" ? "selected" : ""}>Kleinste Beträge</option></select>
@@ -3272,6 +3351,8 @@
         b.umbuchung ? `<span class="marke grau">Umbuchung</span>` : "",
         b.steuer ? `<span class="marke orange">Steuer</span>` : "",
         b.kategorie_quelle === "eigen" || b.kategorie_quelle === "regel" ? `<span class="marke gruen">eigene Kategorie</span>` : "",
+        b.kategorie_quelle === "bestellung" ? `<span class="marke" title="Kategorie aus der Warengruppe der Bestellung (peBs Bestellliste)">laut Bestellung</span>` : "",
+        b.kategorie_hinweis ? `<span class="marke grau" title="${esc(b.kategorie_hinweis)}">allgemein</span>` : "",
         (b.belege || []).length ? `<span class="marke gruen" title="${esc(b.belege.map(belegText).join("\n"))}">${esc(belegArt(b.belege[0]))}${b.belege.length > 1 ? ` +${b.belege.length - 1}` : ""}</span>` : "",
       ].join("");
       const original = this._originalName(b);
@@ -3279,13 +3360,15 @@
       const fuerAlle = b.name_quelle === "alle";
       const katText = `${b.kategorie}${b.unterkategorie && b.unterkategorie !== b.kategorie ? `/${b.unterkategorie}` : ""}`;
       return `<div class="zeile klickbar" data-aktion="umschalten|${esc(id)}">
-        <div><div class="n">${esc(name)}${b.name_eigen ? `<ha-icon class="eigen" icon="mdi:pencil-outline" title="${esc(`Eigener Name – im Export: ${original}`)}"></ha-icon>` : ""}${marken}</div><div class="u">${datum(b.datum)} · ${esc(b.kategorie)}${b.unterkategorie && b.unterkategorie !== b.kategorie ? ` / ${esc(b.unterkategorie)}` : ""} · ${esc(b.konto)}</div></div>
+        <div><div class="n">${esc(name)}${b.name_eigen ? `<ha-icon class="eigen" icon="mdi:pencil-outline" title="${esc(`Eigener Name – im Export: ${original}`)}"></ha-icon>` : ""}${marken}</div><div class="u">${datum(b.datum)} · ${esc(b.kategorie)}${b.unterkategorie && b.unterkategorie !== b.kategorie ? ` / ${esc(b.unterkategorie)}` : ""} · ${esc(b.konto)}</div>${b.bestellung && (b.bestellung.artikel || []).length ? `<div class="u best"><ha-icon icon="mdi:cart-outline"></ha-icon>${esc(b.bestellung.artikel[0])}${b.bestellung.artikel.length + (b.bestellung.mehr || 0) > 1 ? ` <span class="klein">+${b.bestellung.artikel.length + (b.bestellung.mehr || 0) - 1}</span>` : ""}</div>` : ""}</div>
         <div><div class="b ${b.betrag > 0 ? "plus" : ""}">${eurVz(b.betrag)}</div><div class="bu">${mitStand && ok(b.stand) ? `Stand ${eur(b.stand)}` : esc(b.umsatzart || "")}</div></div>
         ${auf ? `<div class="det" data-aktion="nichts">
           <div class="zweck"><span>${esc(b.zweck || "–")}</span>${b.zweck ? `<button class="kopie" data-aktion="kopieren|zweck|${esc(b.id)}" title="Verwendungszweck kopieren"><ha-icon icon="mdi:content-copy"></ha-icon></button>` : ""}</div>
           ${b.name_eigen ? `<div class="klein">Im Export: ${esc(original)}${fuerAlle ? " · eigener Name gilt für alle Buchungen davon" : ""}</div>` : ""}
           ${b.vertrag_name ? `<div class="klein">Vertrag: <a href="#" data-aktion="filtervertrag|${esc(b.vertrag)}">${esc(b.vertrag_name)}</a></div>` : ""}
           ${this._belegeHtml(b)}
+          ${this._bestellungHtml(b)}
+          ${b.kategorie_hinweis ? `<div class="klein hinweis-kat"><ha-icon icon="mdi:information-outline"></ha-icon> ${esc(b.kategorie_hinweis)}</div>` : ""}
           ${ok(b.kontostand) ? `<div class="klein">Kontostand danach: ${eur(b.kontostand)}</div>` : ""}
           <div class="feld"><div><label>Name (Überschrift)</label><input name="name" value="${esc(b.name_eigen || "")}" placeholder="${esc(original)}"></div>
           <div><label>Kategorie (Haupt/Unter)</label><input name="kategorie" list="katliste" value="${esc(katText)}" data-alt="${esc(katText)}"></div>
@@ -3317,7 +3400,21 @@
         [b.konto, kat, b.vertrag_name ? `Vertrag: ${b.vertrag_name}` : ""].filter(Boolean).join(" · "),
         b.notiz ? `Notiz: ${b.notiz}` : "",
         ...(b.belege || []).map((x) => `Zugeordnet: ${belegText(x)}`),
+        b.bestellung ? `Bestellung ${b.bestellung.shop || ""}${b.bestellung.nr ? ` ${b.bestellung.nr}` : ""} vom ${datum(b.bestellung.datum)}: ${(b.bestellung.artikel || []).join("; ")}${b.bestellung.mehr ? ` (+${b.bestellung.mehr})` : ""}` : "",
       ].filter(Boolean).join("\n");
+    }
+
+    // Zugeordnete Bestellung aus peBs Bestellliste (Amazon & Co.): Artikel, Warengruppe und woher die Kategorie kommt
+    _bestellungHtml(b) {
+      const x = b.bestellung;
+      if (!x) return "";
+      const art = { nummer: "über die Bestellnummer im Verwendungszweck", betrag: "über Betrag und Datum", paar: "über dieselbe Zahlung (Umbuchung, z. B. PayPal)" }[x.art] || "";
+      const artikel = (x.artikel || []).map((a) => `<li>${esc(a)}</li>`).join("") + (x.mehr ? `<li class="klein">und ${x.mehr} weitere</li>` : "");
+      const kat = x.kategorie ? x.kategorie.replace("/", " / ") : "";
+      const herkunft = x.kategorie
+        ? `Kategorie aus der Warengruppe „${esc(x.warengruppe || "–")}“: ${esc(kat)}${x.kategorien > 1 && ok(x.anteil) ? ` (${pct(x.anteil)} des Betrags; die Bestellung hat Artikel aus ${x.kategorien} Kategorien)` : ""}${b.kategorie_quelle === "eigen" ? " – deine eigene Kategorie dieser Buchung geht vor" : ""}.`
+        : `Die Warengruppe „${esc(x.warengruppe || "–")}“ gibt keine Kategorie vor – es bleibt die bisherige.`;
+      return `<div class="bestellung"><div class="klein"><ha-icon icon="mdi:cart-outline"></ha-icon> <b>Bestellung</b> ${esc(x.shop || "")}${x.nr ? ` · Nr. ${esc(x.nr)}` : ""} vom ${datum(x.datum)}${art ? ` – zugeordnet ${art}` : ""}</div><ul>${artikel}</ul><div class="klein">${herkunft} <a href="#" data-aktion="zubestell">Warengruppen einordnen</a></div></div>`;
     }
 
     // Zugeordnete Rechnungen (peBs Assistent): Titel öffnet das Dokument im Assistenten, „Zuordnung lösen“ nimmt sie weg
@@ -3509,7 +3606,40 @@
         <div class="chart" data-chart="katverlauf"></div>
         <h3><ha-icon icon="mdi:trending-up"></ha-icon>Vergleich mit dem Schnitt</h3>
         <table><tr><th>Kategorie</th><th class="z">Ø Monat</th><th class="z">Letzter Monat</th><th class="z">Abweichung</th><th class="z">Laufend</th></tr>${trend}</table>
-        ${ein.length ? `<h3><ha-icon icon="mdi:cash-plus"></ha-icon>Einnahmen ${esc(ZEITRAUM_NAMEN[this._zeitraum])}</h3>${hbalken(ein)}` : ""}`;
+        ${ein.length ? `<h3><ha-icon icon="mdi:cash-plus"></ha-icon>Einnahmen ${esc(ZEITRAUM_NAMEN[this._zeitraum])}</h3>${hbalken(ein)}` : ""}
+        ${this._bestellAbschnitt()}`;
+    }
+
+    // Amazon & Co.: Abgleich mit peBs Bestellliste und Zuordnung Warengruppe → Kategorie
+    _bestellAbschnitt() {
+      const b = this._d?.bestellungen;
+      if (!b) return "";
+      const auf = this._offen.has("kat:bestell");
+      const haendler = (b.haendler || []).length ? b.haendler.join(", ") : "Amazon & Co.";
+      const kopf = `<div class="zeile klickbar" id="bestell-abschnitt" data-aktion="umschalten|kat:bestell"><div><div class="n"><ha-icon icon="mdi:cart-outline"></ha-icon> Kategorien aus der Bestellliste</div><div class="u">${zahlF(b.zugeordnet || 0)} von ${zahlF(b.buchungen || 0)} Buchungen von ${esc(haendler)} einer Bestellung zugeordnet${b.ohne ? ` · ${zahlF(b.ohne)} ohne Bestellung` : ""}</div></div><div><ha-icon icon="mdi:chevron-${auf ? "up" : "down"}"></ha-icon></div>`;
+      if (!auf) return `<div class="box bestellbox">${kopf}</div></div>`;
+      const wg = b.warengruppen || [];
+      const zeilen = wg.map((w, i) => {
+        const regeln = (w.regeln || []).map((r) => `<div class="klein wgregel">Artikel mit „${esc(r.stichwoerter)}“ → ${esc(r.kategorie || "keine Kategorie")} <button class="k" data-aktion="wgweg|${i}|${esc(r.stichwoerter)}">Löschen</button></div>`).join("");
+        return `<div class="zeile wgzeile"><div><div class="n">${esc(w.warengruppe)}${w.eigen ? ` <span class="marke gruen">eigene</span>` : ""}</div><div class="u">${w.anzahl ? `${zahlF(w.anzahl)} Buchungen · ${eur(w.summe, 0)}` : "noch keine Buchung"}${w.eigen ? ` · Vorgabe: ${esc(w.standard || "keine Kategorie")}` : ""}</div>${regeln}</div>
+          <div class="wgfeld"><input name="wgkat" list="katliste3" value="${esc(w.kategorie || "")}" placeholder="keine Kategorie"><button class="k" data-aktion="wgspeichern|${i}">Speichern</button>${w.eigen ? `<button class="k" data-aktion="wgzurueck|${i}" title="Wieder die Vorgabe">Vorgabe</button>` : ""}</div></div>`;
+      }).join("");
+      const unzuv = (b.unzuverlaessig || []).map((u) => `<div class="klein">Finanzguru ordnet ${esc(u.haendler)} als „${esc(u.kategorie.replace("/", " / "))}“ ein – bei ${zahlF(u.geprueft)} zugeordneten Buchungen passte das ${zahlF(u.passend)}-mal. Bei Buchungen ohne passende Bestellung gilt deshalb die allgemeine Kategorie (${zahlF(b.allgemein || 0)} Buchungen, Marke „allgemein“).</div>`).join("");
+      return `<div class="box bestellbox">${kopf}
+        <div class="det" data-aktion="nichts">
+          <div class="klein">${zahlF(b.mit_kategorie || 0)} Buchungen haben ihre Kategorie aus der Bestellung (Marke „laut Bestellung“)${b.umbuchungen ? `, darunter ${zahlF(b.umbuchungen)} Umbuchungen derselben Zahlungen (PayPal)` : ""}. ${b.frisch ? `Die Bestellliste hat ${zahlF(b.zeilen || 0)} Zeilen.` : `<b>Die Bestellliste ist gerade nicht erreichbar</b> – es gilt die letzte Zuordnung${b.zeit ? ` vom ${datum(b.zeit.slice(0, 10))}` : ""}.`}</div>
+          ${unzuv}
+          <div class="knoepfe">${b.ohne ? `<button data-aktion="filterbestellung|ohne">${zahlF(b.ohne)} ohne Bestellung zeigen</button>` : ""}<button data-aktion="filterbestellung|mit">Zugeordnete zeigen</button></div>
+          <h4>Warengruppe → Kategorie</h4>
+          <div class="klein">Leer lassen heißt: keine Kategorie aus der Bestellung (dann bleibt die bisherige). Mit Stichwörtern gilt eine Kategorie nur für Artikel, die eines davon enthalten – z. B. „Nager, Meerschwein“ in „Aquaristik &amp; Tierbedarf“.</div>
+          ${zeilen}
+          <h4>Regel mit Stichwörtern</h4>
+          <div class="feld"><div><label>Warengruppe</label><select name="wgneu">${wg.map((w, i) => `<option value="${i}">${esc(w.warengruppe)}</option>`).join("")}</select></div>
+            <div><label>Stichwörter (durch Komma getrennt)</label><input name="wgwoerter" placeholder="z. B. nager, meerschwein"></div>
+            <div><label>Kategorie (Haupt/Unter)</label><input name="wgneukat" list="katliste3" placeholder="z. B. Haustiere/Meerschweinchen"></div></div>
+          <div class="knoepfe"><button class="k haupt" data-aktion="wgregel">Regel speichern</button></div>
+          <datalist id="katliste3">${(this._d.kategorien_namen || []).map((k) => `<option value="${esc(k)}">`).join("")}</datalist>
+        </div></div></div>`;
     }
 
     _tab_analysen() {
@@ -3546,7 +3676,7 @@
       const zu = hinweise.filter((h) => !h.offen);
       const ab = p.abgleich || {};
       const erst = (d.erstattungen || []).slice(0, 15).map((e) => `<div class="zeile"><div><div class="n">${esc(e.name)}</div><div class="u">${datum(e.datum)} · ${e.kauf ? `zu Kauf vom ${datum(e.kauf.datum)} (${e.kauf.tage} Tage)` : "ohne passenden Kauf"}</div></div><div class="b plus">+${eur(e.betrag)}</div></div>`).join("");
-      const quellen = Object.entries(p.kategorie_quellen || {}).map(([k, v]) => `${{ finanzguru: "Finanzguru", peBs: "Stichwörter", eigen: "eigene", regel: "Regeln" }[k] || k}: ${zahlF(v)}`).join(" · ");
+      const quellen = Object.entries(p.kategorie_quellen || {}).map(([k, v]) => `${{ finanzguru: "Finanzguru", peBs: "Stichwörter", eigen: "eigene", regel: "Regeln", bestellung: "Bestellliste" }[k] || k}: ${zahlF(v)}`).join(" · ");
       const regeln = (d.anpassungen?.regeln || []).map((r) => `<div class="zeile"><div><div class="n">„${esc(r.text)}“ → ${esc(r.kategorie)}</div></div><div><button class="k" data-aktion="regelweg|${esc(r.text)}">Löschen</button></div></div>`).join("");
       const namen = (d.anpassungen?.namen || []).map((r, i) => `<div class="zeile"><div><div class="n">${esc(r.name)}</div><div class="u">für alle Buchungen von „${esc(r.gegenpartei)}“</div></div><div><button class="k" data-aktion="nameweg|${i}">Löschen</button></div></div>`).join("");
       return `

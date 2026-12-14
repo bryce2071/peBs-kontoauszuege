@@ -6,7 +6,7 @@ from typing import Any
 
 DOMAIN = "pebs_kontoauszuege"
 NAME = "peBs Kontoauszüge"
-VERSION = "1.13.1"
+VERSION = "1.14.0"
 REPO = "https://github.com/bryce2071/peBs-kontoauszuege"
 
 # Ändert sich das Lesen des Exports so, dass alte Ergebnisse falsch wären: erhöhen → alle Exporte neu lesen
@@ -38,6 +38,13 @@ STANDARD: dict[str, Any] = {
 # Andere peBs-Integrationen, die nach einem Import neu rechnen (sie lesen den Export bzw. die Buchungen selbst)
 ANDERE_DIENSTE = (("pebs_strom_wasser", "aktualisieren"), ("pebs_versicherungen", "aktualisieren"))
 
+# peBs Bestellliste: Bestellungen (Artikel mit Warengruppe) für die Kategorie von Amazon & Co. (bestellungen.py).
+# Ändert sich ihr Dashboard (neue Bestellungen, korrigierte Warengruppe), rechnet die Integration nach dieser Pause neu.
+BESTELLLISTE_DOMAIN = "bestellliste"
+BESTELLLISTE_DIENST = "bestellungen"
+BESTELL_NACHLAUF_S = 90
+EREIGNIS_LOVELACE = "lovelace_updated"
+
 ZEITLIMIT_S = 30
 MAX_GROESSE = 40 * 1024 * 1024
 SUCHE_TAGE = 7  # so oft wird der Ordner neu gesucht, wenn keiner eingetragen ist
@@ -54,6 +61,7 @@ DIENST_VERTRAG = "vertrag"
 DIENST_BUCHUNG = "buchung"
 DIENST_BELEGE = "belege"  # andere peBs-Integrationen: Rechnung bzw. Beleg an eine Buchung hängen oder lösen
 DIENST_REGEL = "regel"
+DIENST_WARENGRUPPE = "warengruppe"  # Warengruppe der Bestellliste → Kategorie (Amazon & Co.)
 DIENST_UMBENENNEN = "umbenennen"
 DIENST_ANTWORT = "antwort"
 ANTWORTEN = ("erledigt", "ignorieren", "spaeter", "notiz", "zuruecksetzen")

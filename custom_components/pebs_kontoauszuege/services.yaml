@@ -77,6 +77,12 @@ buchungen:
           options:
             - "mit"
             - "ohne"
+    bestellung:
+      selector:
+        select:
+          options:
+            - "mit"
+            - "ohne"
     sortierung:
       selector:
         select:
@@ -195,6 +201,25 @@ regel:
           options:
             - "ein"
             - "aus"
+    loeschen:
+      default: false
+      selector:
+        boolean:
+warengruppe:
+  fields:
+    warengruppe:
+      required: true
+      example: "Aquaristik & Tierbedarf"
+      selector:
+        text:
+    kategorie:
+      example: "Haustiere/Aquarium"
+      selector:
+        text:
+    stichwoerter:
+      example: "nager, meerschwein, kleintier"
+      selector:
+        text:
     loeschen:
       default: false
       selector:

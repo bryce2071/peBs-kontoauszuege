@@ -33,6 +33,19 @@ vielen Auswertungen, Gegenprüfungen, Diagrammen und Vorschlägen.
   Betrag auch die Differenz (z. B. Mahngebühr). Ein Tipp öffnet das Dokument im Assistenten, „Zuordnung lösen“ nimmt
   eine falsche Zuordnung wieder weg. In der Buchungsliste lässt sich nach „mit/ohne Rechnung“ filtern; Suche,
   „Kopieren“ und CSV nehmen die Rechnung mit.
+- **Amazon & Co.: Kategorie aus der Bestellung** (mit [peBs Bestellliste](https://github.com/bryce2071/peBs-ha_orderlist)
+  ab 1.12): Finanzguru kennt bei Amazon nur den Händler und gibt allen Käufen dieselbe Kategorie. Die Integration
+  holt die Zeilen der Bestellliste (Dienst `bestellliste.bestellungen`) und ordnet jede Abbuchung und Erstattung
+  von Amazon, eBay, Temu, AliExpress und Shein der passenden Bestellung zu – über die Bestellnummer im
+  Verwendungszweck, sonst über Betrag und Datum (Artikel einer Bestellung, die zusammen genau den Betrag ergeben;
+  bis 45 Tage nach der Bestellung, Erstattungen bis 150 Tage; mehrdeutige Fälle bleiben offen). PayPal-Umbuchungen
+  derselben Zahlung bekommen dieselbe Bestellung. Die Kategorie kommt aus der Warengruppe (bei mehreren Artikeln
+  die mit dem größten Betrag); Warengruppe → Kategorie ist im Tab „Kategorien“ einstellbar, auch mit Stichwörtern
+  für einzelne Artikel (Dienst `warengruppe`). Reihenfolge: eigene Kategorie der Buchung → Bestellung → eigene
+  Regel → Finanzguru → Stichwörter. Passt die Finanzguru-Kategorie eines Händlers bei den zugeordneten Buchungen
+  meist nicht, gilt bei seinen übrigen Buchungen die allgemeine Kategorie „Shopping/Online & Handel“. Die letzte
+  Zuordnung wird gespeichert und gilt weiter, wenn die Bestellliste einmal nicht erreichbar ist; ändert sich ihr
+  Dashboard, rechnet die Integration nach 90 Sekunden neu.
 - **Markieren und kopieren:** Texte der Karte lassen sich markieren und kopieren (Home Assistant sperrt das sonst im
   Dashboard); „Kopieren“ übernimmt eine ganze Buchung, das Symbol neben dem Verwendungszweck nur diesen.
 - **✕ zum Leeren:** Such- und Eingabefelder zeigen rechts ein ✕, sobald etwas drinsteht (Suchfelder immer, andere
@@ -78,12 +91,13 @@ den erwarteten Buchungen; Knöpfe „Jetzt prüfen“ und „Alle Exporte neu ei
 | `pebs_kontoauszuege.aktualisieren` | Ordner prüfen, neue Exporte übernehmen |
 | `pebs_kontoauszuege.importieren` | Exporte (neu) einlesen |
 | `pebs_kontoauszuege.daten` | Auswertung (für die Karte) |
-| `pebs_kontoauszuege.buchungen` | Buchungen suchen und filtern (auch `beleg`: `mit`/`ohne` zugeordnete Rechnung) – auch für andere Integrationen |
+| `pebs_kontoauszuege.buchungen` | Buchungen suchen und filtern (auch `beleg`: `mit`/`ohne` zugeordnete Rechnung, `bestellung`: `mit`/`ohne` zugeordnete Bestellung bei Amazon & Co.) – auch für andere Integrationen; jede Buchung mit `bestellung` (Shop, Nummer, Datum, Artikel, Warengruppe, Kategorie) und `kategorie_hinweis` |
 | `pebs_kontoauszuege.auszug` | Monatsauszug eines Kontos |
 | `pebs_kontoauszuege.vertrag` | Vertrag umbenennen, einordnen, ignorieren, als gekündigt markieren |
 | `pebs_kontoauszuege.buchung` | Name (Überschrift), Kategorie oder Notiz einer Buchung; `name_alle` für die ganze Gegenpartei |
 | `pebs_kontoauszuege.belege` | Für andere peBs-Integrationen: Rechnung bzw. Beleg an Buchungen hängen oder lösen (`eintraege`: `buchung`, `quelle`, `id`, `titel`, `art`, `datum`, `betrag`, `hinweis`, `entfernen`) – nur Anzeige und Suche |
 | `pebs_kontoauszuege.regel` | Kategorie-Regel für einen Text |
+| `pebs_kontoauszuege.warengruppe` | Amazon & Co.: Warengruppe der Bestellliste → Kategorie (`warengruppe`, `kategorie` Haupt/Unter oder leer = keine; mit `stichwoerter` nur für Artikel mit einem dieser Wörter; `loeschen` = wieder die Vorgabe) |
 | `pebs_kontoauszuege.umbenennen` | Eigener Name für alle Buchungen einer Gegenpartei (oder mit `loeschen` entfernen) |
 | `pebs_kontoauszuege.antwort` | Hinweis erledigen, ignorieren, später |
 | `pebs_kontoauszuege.einstellungen` | Ansicht der Karte dauerhaft speichern, z. B. `pro_seite` (Einträge pro Seite, 5–500) |

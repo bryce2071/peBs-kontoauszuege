@@ -1,6 +1,7 @@
 """Buchungen einordnen: Kategorie, Händler, Umbuchung, Sparen, Bargeld, Gebühren, Steuer-Bezug.
 
-Reihenfolge der Kategorie: eigene Zuordnung der Buchung → eigene Regel → Finanzguru → eingebaute Stichwörter.
+Reihenfolge der Kategorie: eigene Zuordnung der Buchung → Bestellung aus peBs Bestellliste (Amazon & Co., setzt
+gesamt.bestellungen_anwenden) → eigene Regel → Finanzguru → eingebaute Stichwörter.
 """
 
 from __future__ import annotations
@@ -278,7 +279,8 @@ def _passt(regel: dict[str, Any], b: dict[str, Any], t: str) -> bool:
 
 def einordnen(b: dict[str, Any], eigene_regeln: list[dict[str, Any]] | None = None,
               anpassung: dict[str, Any] | None = None) -> dict[str, str]:
-    """Kategorie einer Buchung mit Quelle: eigen, regel, finanzguru, peBs."""
+    """Kategorie einer Buchung mit Quelle: eigen, regel, finanzguru, peBs (Quelle „bestellung“ setzt danach
+    gesamt.bestellungen_anwenden für Buchungen, die zu einer Bestellung aus peBs Bestellliste passen)."""
     if anpassung and anpassung.get("kategorie"):
         haupt, _, unter = str(anpassung["kategorie"]).partition("/")
         return {"haupt": haupt.strip(), "unter": unter.strip() or haupt.strip(), "quelle": "eigen"}

@@ -35,6 +35,7 @@ from .const import (
     DIENST_EINSTELLUNGEN,
     DIENST_IMPORTIEREN,
     DIENST_REGEL,
+    DIENST_WARENGRUPPE,
     DIENST_UMBENENNEN,
     DIENST_VERTRAG,
     DOMAIN,
@@ -55,7 +56,7 @@ _ZAHL = vol.Any(None, vol.Coerce(float))
 TEILE = ("kennzahlen", "konten", "gesamtsaldo", "monate", "jahre", "kategorien", "kategorien_namen", "haendler",
          "muster", "monatsverlauf", "prognose", "vertraege", "vertraege_zusammenfassung", "termine", "kalender",
          "hinweise", "pruefungen", "steuer", "erstattungen", "auszuege", "quellen", "status", "ablage", "importe",
-         "anpassungen", "einstellungen")
+         "anpassungen", "einstellungen", "bestellungen")
 STANDARD_TEILE = tuple(t for t in TEILE if t != "kalender")
 
 SCHEMA_IMPORT = vol.Schema({vol.Optional("datei"): cv.string, vol.Optional("neu_lesen", default=True): cv.boolean})
@@ -67,6 +68,7 @@ SCHEMA_BUCHUNGEN = vol.Schema({
     vol.Optional("min"): _ZAHL, vol.Optional("max"): _ZAHL, vol.Optional("vertrag"): _TEXT,
     vol.Optional("steuer"): _TEXT, vol.Optional("umbuchungen", default=True): cv.boolean,
     vol.Optional("beleg"): vol.Any(None, "", vol.In(("mit", "ohne"))),
+    vol.Optional("bestellung"): vol.Any(None, "", vol.In(("mit", "ohne"))),
     vol.Optional("sortierung"): vol.Any(None, vol.In(("datum_ab", "datum_auf", "betrag_ab", "betrag_auf"))),
     vol.Optional("seite", default=1): vol.Coerce(int), vol.Optional("pro_seite", default=100): vol.Coerce(int),
 })
@@ -92,6 +94,11 @@ SCHEMA_BELEGE = vol.Schema({vol.Required("eintraege"): vol.All(cv.ensure_list, v
 SCHEMA_REGEL = vol.Schema({
     vol.Required("text"): cv.string, vol.Optional("kategorie"): _TEXT,
     vol.Optional("richtung"): vol.Any(None, vol.In(("ein", "aus"))),
+    vol.Optional("loeschen", default=False): cv.boolean,
+})
+SCHEMA_WARENGRUPPE = vol.Schema({
+    vol.Required("warengruppe"): vol.All(cv.string, vol.Length(min=1, max=60)),
+    vol.Optional("kategorie"): _TEXT, vol.Optional("stichwoerter"): _TEXT,
     vol.Optional("loeschen", default=False): cv.boolean,
 })
 SCHEMA_UMBENENNEN = vol.Schema({
@@ -178,6 +185,14 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
             raise ServiceValidationError("Bitte eine Kategorie angeben (z. B. „Freizeit/Sport“).")
         return await _ka(hass).async_regel(d["text"], d.get("kategorie"), d.get("richtung"), d["loeschen"])
 
+    async def _warengruppe(call: ServiceCall) -> ServiceResponse:
+        d = call.data
+        kategorie = (d.get("kategorie") or "").strip()
+        if kategorie and ("/" not in kategorie or not kategorie.split("/", 1)[0].strip()):
+            raise ServiceValidationError("Kategorie bitte als „Haupt/Unter“ angeben, z. B. „Haustiere/Aquarium“.")
+        return await _ka(hass).async_warengruppe(d["warengruppe"], kategorie or None, d.get("stichwoerter"),
+                                                 d["loeschen"])
+
     async def _umbenennen(call: ServiceCall) -> ServiceResponse:
         d = call.data
         name = None if d["loeschen"] else (d.get("name") or "").strip()
@@ -205,6 +220,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     anmelden(DIENST_BUCHUNG, _buchung, SCHEMA_BUCHUNG, optional)
     anmelden(DIENST_BELEGE, _belege, SCHEMA_BELEGE, optional)
     anmelden(DIENST_REGEL, _regel, SCHEMA_REGEL, optional)
+    anmelden(DIENST_WARENGRUPPE, _warengruppe, SCHEMA_WARENGRUPPE, optional)
     anmelden(DIENST_UMBENENNEN, _umbenennen, SCHEMA_UMBENENNEN, optional)
     anmelden(DIENST_ANTWORT, _antwort, SCHEMA_ANTWORT, optional)
     anmelden(DIENST_EINSTELLUNGEN, _einstellungen, SCHEMA_EINSTELLUNGEN, optional)

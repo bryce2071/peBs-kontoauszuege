@@ -11,7 +11,7 @@ import re
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
-from homeassistant.core import HomeAssistant
+from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_call_later, async_track_time_interval
@@ -19,13 +19,17 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from . import buchungen as bu
-from . import ablageorte, finanzguru, gesamt, hilfen, quellen
+from . import ablageorte, bestellungen, finanzguru, gesamt, hilfen, quellen
 from . import kategorien as kat
 from .const import (
     ORDNER_THEMEN,
     ABLAGE_HILFE,
     ABLAGE_HILFE_EINGANG,
     ASSISTENT_DOMAIN,
+    BESTELL_NACHLAUF_S,
+    BESTELLLISTE_DIENST,
+    BESTELLLISTE_DOMAIN,
+    EREIGNIS_LOVELACE,
     EINGANG_RUHE_MIN,
     ANDERE_DIENSTE,
     CONF_ANDERE,
@@ -56,10 +60,14 @@ LEER: dict[str, Any] = {
     "stand": None,  # Datum des neuesten Exports
     "ordner": {},  # {zeit, liste} – automatisch gefundene Ordner
     # namen: [{gegenpartei, name}] – eigener Name für alle Buchungen einer Gegenpartei
-    "anpassungen": {"vertraege": {}, "buchungen": {}, "regeln": [], "namen": []},
+    # warengruppen: [{warengruppe, kategorie, stichwoerter?}] – Warengruppe der Bestellliste → Kategorie
+    "anpassungen": {"vertraege": {}, "buchungen": {}, "regeln": [], "namen": [], "warengruppen": []},
     "antworten": {},
     "vertraege_bekannt": {},
     "einstellungen": {},  # Ansicht der Karte, z. B. {"pro_seite": 100}
+    # Letzte Zuordnung zu peBs Bestellliste {zeit, quelle, daten, zuordnung: uid → Bestellung} – gilt weiter, solange
+    # die Bestellliste nicht erreichbar ist (z. B. kurz nach dem Start von Home Assistant)
+    "bestellungen": {},
 }
 IMPORTE_MAX = 60
 
@@ -84,6 +92,7 @@ class Kontoauszuege:
                                        "meldungen": [], "ordner": [], "dateien": []}
         self._sperre = asyncio.Lock()
         self._abmelden: list[Any] = []
+        self._bestell_nachlauf: Any = None
 
     # ------------------------------------------------------------------ Grundlagen
 
@@ -117,11 +126,18 @@ class Kontoauszuege:
         self._abmelden.append(async_call_later(self.hass, START_VERZOEGERUNG_S, self._zeitplan))
         minuten = max(5, int(self.opt.get(CONF_INTERVALL) or 30))
         self._abmelden.append(async_track_time_interval(self.hass, self._zeitplan, dt.timedelta(minutes=minuten)))
+        # Bestellliste: neue Bestellungen oder geänderte Warengruppen speichert sie in einem Dashboard
+        self._abmelden.append(self.hass.bus.async_listen(EREIGNIS_LOVELACE, self._lovelace_geaendert))
+        # Startet die Bestellliste nach dieser Integration, holt die Auswertung ihre Bestellungen etwas später nach
+        self._abmelden.append(async_call_later(self.hass, START_VERZOEGERUNG_S + 30, self._bestell_nachstart))
 
     async def async_stop(self) -> None:
         for ab in self._abmelden:
             ab()
         self._abmelden.clear()
+        if self._bestell_nachlauf:
+            self._bestell_nachlauf()
+            self._bestell_nachlauf = None
         await self.speicher.async_save(self.daten)
 
     async def _zeitplan(self, _jetzt: Any = None) -> None:
@@ -274,14 +290,70 @@ class Kontoauszuege:
                 self.hass.async_create_task(
                     self.hass.services.async_call(domain, dienst, {}, blocking=False), f"{DOMAIN}_{domain}")
 
+    # ------------------------------------------------------------------ peBs Bestellliste (Amazon & Co.)
+
+    async def _bestellungen_holen(self) -> dict[str, Any] | None:
+        """Zeilen aus peBs Bestellliste (Dienst ``bestellliste.bestellungen``); None, wenn sie nicht erreichbar ist."""
+        if not self.hass.services.has_service(BESTELLLISTE_DOMAIN, BESTELLLISTE_DIENST):
+            return None
+        try:
+            antwort = await self.hass.services.async_call(BESTELLLISTE_DOMAIN, BESTELLLISTE_DIENST, {},
+                                                          blocking=True, return_response=True)
+        except Exception as err:  # noqa: BLE001 – ohne Bestellliste geht es mit der letzten Zuordnung weiter
+            _LOGGER.debug("Bestellliste nicht abrufbar: %s", err)
+            return None
+        if not isinstance(antwort, dict) or not antwort.get("ok") or not isinstance(antwort.get("bestellungen"), list):
+            return None
+        return antwort
+
+    def _bestell_quellen(self) -> set[str]:
+        b = self.daten.get("bestellungen") or {}
+        return {x for x in (b.get("quelle"), b.get("daten")) if x}
+
+    @callback
+    def _lovelace_geaendert(self, event: Event) -> None:
+        """Dashboard der Bestellliste gespeichert (Abgleich, Korrektur) → nach einer Pause neu einordnen."""
+        if event.data.get("url_path") not in self._bestell_quellen():
+            return
+        if self._bestell_nachlauf:
+            self._bestell_nachlauf()
+        self._bestell_nachlauf = async_call_later(self.hass, BESTELL_NACHLAUF_S, self._bestell_neu)
+
+    async def _bestell_neu(self, _jetzt: Any = None) -> None:
+        self._bestell_nachlauf = None
+        await self.async_berechnen("Bestellliste geändert")
+
+    async def _bestell_nachstart(self, _jetzt: Any = None) -> None:
+        if self.hass.services.has_service(BESTELLLISTE_DOMAIN, BESTELLLISTE_DIENST) and not (
+                self.ergebnis.get("bestellungen") or {}).get("frisch"):
+            await self.async_berechnen("Bestellliste geladen")
+
+    async def async_warengruppe(self, warengruppe: str, kategorie: str | None, stichwoerter: str | None,
+                                loeschen: bool) -> dict[str, Any]:
+        """Eigene Zuordnung Warengruppe → Kategorie (mit Stichwörtern: nur für passende Artikel)."""
+        anp = self.daten["anpassungen"]
+        anp["warengruppen"] = bestellungen.warengruppe_setzen(anp.get("warengruppen") or [], warengruppe, kategorie,
+                                                             stichwoerter, loeschen)
+        await self.async_berechnen("Warengruppe geändert")
+        return {"warengruppen": anp["warengruppen"]}
+
     # ------------------------------------------------------------------ Auswertung
 
-    def _kontext(self) -> dict[str, Any]:
+    def _kontext(self, bestell: dict[str, Any] | None = None) -> dict[str, Any]:
+        gemerkt = self.daten.get("bestellungen") or {}
+        # frische Zeilen der Bestellliste – sonst die letzte Zuordnung; ohne beides (nie eine Bestellliste) aus
+        abgleich = None
+        if bestell is not None or gemerkt.get("zuordnung"):
+            abgleich = {"zeilen": bestell["bestellungen"] if bestell else None,
+                        "alt": gemerkt.get("zuordnung") or {},
+                        "quelle": (bestell or gemerkt).get("quelle"),
+                        "zeit": self._jetzt() if bestell else gemerkt.get("zeit")}
         return {"heute": self._heute(), "stand": self.daten.get("stand"),
                 "anpassungen": copy.deepcopy(self.daten["anpassungen"]),
                 "antworten": copy.deepcopy(self.daten["antworten"]),
                 "bekannte_vertraege": copy.deepcopy(self.daten["vertraege_bekannt"]),
-                "puffer": float(self.opt.get(CONF_PUFFER) or 0), "ablage": self._ablage_ziel()}
+                "puffer": float(self.opt.get(CONF_PUFFER) or 0), "ablage": self._ablage_ziel(),
+                "bestellungen": abgleich}
 
     def _ablage_ziel(self) -> str:
         """Wohin ein neuer Export soll (für Hinweise): der Eingang des Assistenten, sonst der Finanzguru-Ordner."""
@@ -290,7 +362,8 @@ class Kontoauszuege:
 
     async def async_berechnen(self, grund: str, speichern: bool = True) -> dict[str, Any]:
         async with self._sperre:
-            kontext = self._kontext()
+            bestell = await self._bestellungen_holen()
+            kontext = self._kontext(bestell)
             try:
                 erg = await self.hass.async_add_executor_job(gesamt.berechnen, self.daten["buchungen"], kontext)
             except Exception as err:  # noqa: BLE001 – ein Fehler in einer Regel soll die Integration nicht stoppen
@@ -300,6 +373,10 @@ class Kontoauszuege:
                 return {"status": "fehler", "fehler": str(err)}
             self.vorbereitet = erg.pop("_buchungen")
             self.daten["vertraege_bekannt"] = erg.pop("_bekannte_vertraege")
+            zuordnung = erg.pop("_bestell_zuordnung", None)
+            if bestell is not None and zuordnung is not None:
+                self.daten["bestellungen"] = {"zeit": self._jetzt(), "quelle": bestell.get("quelle"),
+                                              "daten": bestell.get("daten"), "zuordnung": zuordnung}
             if self.status.get("zustand") in ("startet", "prüft", "rechnet", "fehler"):
                 self.status["zustand"] = "ok"
             self.status["letzte_auswertung"] = self._jetzt()
@@ -310,6 +387,7 @@ class Kontoauszuege:
             eigene = self.daten["anpassungen"].get("buchungen") or {}
             erg["anpassungen"] = {"regeln": self.daten["anpassungen"].get("regeln") or [],
                                   "namen": self.daten["anpassungen"].get("namen") or [],
+                                  "warengruppen": self.daten["anpassungen"].get("warengruppen") or [],
                                   # zugeordnete Belege anderer Integrationen sind keine eigenen Angaben
                                   "buchungen": sum(1 for a in eigene.values() if set(a) - {"belege"}),
                                   "belege": sum(1 for a in eigene.values() if a.get("belege")),

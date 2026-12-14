@@ -19,7 +19,7 @@
 
 ## Aufbau
 
-- Reine Logik ohne Home Assistant (testbar mit `python -m pytest tests`): `finanzguru.py` (Excel lesen – gleiche Datei wie in Strom & Wasser und Versicherungen, dort beim nächsten Release mitziehen), `buchungen.py` (zusammenführen ohne Doppelte, Suche, Monatsauszug, Kontostand-Kette), `kategorien.py` (Kategorie, Händler, Umbuchung, Steuer-Art), `vertraege.py` (wiederkehrende Buchungen → Verträge), `auswertung.py` (Monate, Jahre, Kategorien, Konten, Prognose, Steuer, Erstattungen), `pruefungen.py` (Hinweise mit fester ID), `gesamt.py` (alles zusammen), `wissen.py` (Steuerwerte und Richtwerte mit Quelle und Stand), `hilfen.py`.
+- Reine Logik ohne Home Assistant (testbar mit `python -m pytest tests`): `finanzguru.py` (Excel lesen – gleiche Datei wie in Strom & Wasser und Versicherungen, dort beim nächsten Release mitziehen), `buchungen.py` (zusammenführen ohne Doppelte, Suche, Monatsauszug, Kontostand-Kette), `kategorien.py` (Kategorie, Händler, Umbuchung, Steuer-Art), `bestellungen.py` (Abgleich mit peBs Bestellliste: Amazon & Co. → Bestellung → Kategorie aus der Warengruppe), `vertraege.py` (wiederkehrende Buchungen → Verträge), `auswertung.py` (Monate, Jahre, Kategorien, Konten, Prognose, Steuer, Erstattungen), `pruefungen.py` (Hinweise mit fester ID), `gesamt.py` (alles zusammen), `wissen.py` (Steuerwerte und Richtwerte mit Quelle und Stand), `hilfen.py`.
 - Home-Assistant-Teil: `koordinator.py` (Ordner prüfen, Import, Speicher, Auswertung, Eingaben), `quellen.py` (WebDAV), `config_flow.py`, `sensor.py`, `button.py`, `calendar.py`, `diagnostics.py`, Karte in `frontend/`.
 - Die Karte bekommt das Ergebnis von `gesamt.berechnen` über den Dienst `daten`; Buchungen holt sie seitenweise über `buchungen`. Neue Felder in der Karte mit `?.`/`ok()` absichern.
 - Eingang des peBs Assistenten: `ablage()` liest dessen Optionen (`import_ordner`, `ordner_beobachten`; `hilfen.assistent_eingang`) und zeigt den Ordner als Ablage – der Assistent legt erkannte Exporte in den Ordner aus `ablage.ordner` und ruft `importieren` auf. Ändern sich diese Optionen im Assistenten, hier mitziehen. Der Dienst `daten` liefert `status` und `ablage` live (nicht aus dem Ergebnis der letzten Auswertung).
@@ -28,7 +28,14 @@
   `const.ORDNER_THEMEN`, gemeinsame Bereiche zuerst), aber nur dort, wo `quellen.finanzguru_in` einen Unterordner mit
   „finanzguru“ oder einen Export findet; sonst der gesuchte (`finanzguru_suchen`); gibt es nirgends einen, wird der
   Konten-Ordner die Ablage (`daten["ordner"]["quelle"] = "ordnerstruktur"`, in `ablage()` als `quelle`).
-- Andere Integrationen nutzen `pebs_kontoauszuege.buchungen` (Suche, Zeitraum, Richtung, Betrag, `beleg`) mit `return_response`.
+- Andere Integrationen nutzen `pebs_kontoauszuege.buchungen` (Suche, Zeitraum, Richtung, Betrag, `beleg`, `bestellung`) mit `return_response`.
+- peBs Bestellliste (ab 1.14): `koordinator._bestellungen_holen` ruft vor jeder Auswertung `bestellliste.bestellungen`
+  (Zeilen wie in deren Karte, Korrekturen eingerechnet); `bestellungen.py` ordnet Buchungen von Sammelhändlern
+  (`SAMMELHAENDLER`) zu, `gesamt.bestellungen_anwenden` setzt die Kategorie (Quelle `bestellung`, nach `eigen`, vor
+  `regel`) und `_bestellung`/`_kat_hinweis`. Die Zuordnung (mit `posten` je Artikel) liegt in `daten["bestellungen"]` und
+  gilt weiter, wenn die Bestellliste nicht antwortet; `lovelace_updated` für deren Dashboards (`quelle`, `daten`) löst
+  nach `BESTELL_NACHLAUF_S` eine neue Auswertung aus. Eigene Zuordnung Warengruppe → Kategorie: `anpassungen.warengruppen`
+  (Dienst `warengruppe`). Ändern sich Felder oder Antwort von `bestellliste.bestellungen`, hier mitziehen.
 - Belege anderer Integrationen: `pebs_kontoauszuege.belege` hängt Rechnungen an Buchungen (`anpassungen.buchungen[uid].belege`,
   in `buchungen.belege_setzen`) – ohne neue Auswertung, nur Anzeige und Suche. Der peBs Assistent ruft das nach seinem
   Zahlungsabgleich auf; „Zuordnung lösen“ in der Karte ruft dort `pebs_assistent.zahlung` (aktion `loesen`). Ändern sich

@@ -138,6 +138,10 @@
         "pro_seite": {
           "name": "Per page",
           "description": "Results per page."
+        },
+        "bestellung": {
+          "name": "Order",
+          "description": "Amazon & co.: mit = matched to an order from peBs Bestellliste, ohne = purchase without a matching order."
         }
       }
     },
@@ -260,6 +264,28 @@
         "loeschen": {
           "name": "Delete",
           "description": "Remove rule."
+        }
+      }
+    },
+    "warengruppe": {
+      "name": "Map product group",
+      "description": "Amazon & co.: category for a product group from peBs Bestellliste – with keywords only for items containing one of them.",
+      "fields": {
+        "warengruppe": {
+          "name": "Product group",
+          "description": "As in the order list, e.g. „Aquaristik & Tierbedarf“."
+        },
+        "kategorie": {
+          "name": "Category",
+          "description": "Main/sub, e.g. „Haustiere/Aquarium“. Empty: no category from the order (Finanzguru stays)."
+        },
+        "stichwoerter": {
+          "name": "Keywords",
+          "description": "Optional, comma separated: applies only to items with one of these words."
+        },
+        "loeschen": {
+          "name": "Delete",
+          "description": "Remove own mapping – the default applies again."
         }
       }
     },

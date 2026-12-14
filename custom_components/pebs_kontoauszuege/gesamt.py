@@ -5,9 +5,9 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from . import auswertung, pruefungen, vertraege, wissen
+from . import auswertung, bestellungen, pruefungen, vertraege, wissen
 from .buchungen import aktiv, auszuege_liste, echt, fuer_analyse, salden
-from .hilfen import name_norm, plus_tage, r2, tage
+from .hilfen import name_norm, plus_tage, r2, tage, text_norm
 from .kategorien import (
     anzeigename,
     einordnen,
@@ -25,8 +25,114 @@ from .kategorien import (
 )
 
 
-def vorbereiten(liste: list[dict[str, Any]], anpassungen: dict[str, Any]) -> list[dict[str, Any]]:
-    """Kopien der Buchungen mit den abgeleiteten Feldern (_…); der Speicher bleibt unverändert."""
+def _kategorie_setzen(b: dict[str, Any], kat: dict[str, str]) -> None:
+    """Kategorie einer vorbereiteten Buchung ändern – samt der Felder, die davon abhängen."""
+    b["_haupt"], b["_unter"], b["_kat_quelle"] = kat["haupt"], kat["unter"], kat["quelle"]
+    b["_sparen"] = ist_sparen(kat, b)
+    b["_gebuehr"] = ist_gebuehr(b) or kat["haupt"] == "Bankgebühren"
+    b["_gebuehr_betrag"] = gebuehr_betrag(b) if b["_gebuehr"] or b["_bargeld"] else 0.0
+
+
+def bestellungen_anwenden(aus: list[dict[str, Any]], anpassungen: dict[str, Any], bestell: dict[str, Any]) -> None:
+    """Buchungen von Amazon & Co. mit peBs Bestellliste abgleichen (bestellungen.py): Kategorie aus der Warengruppe
+    der Bestellung (eigene Kategorie der Buchung geht vor). ``bestell``: zeilen (frisch aus der Bestellliste oder
+    None) und alt (letzte Zuordnung, falls die Bestellliste gerade nicht erreichbar ist). Schreibt neu, kategorien
+    und unzuverlaessig zurück."""
+    eigene_wg = anpassungen.get("warengruppen") or []
+    if bestell.get("zeilen") is not None:
+        zuordnung = bestellungen.zuordnen(aus, bestell["zeilen"], eigene_wg)
+    else:
+        vorhanden = {b["uid"] for b in aus}
+        zuordnung = {u: i for u, i in (bestell.get("alt") or {}).items() if u in vorhanden and isinstance(i, dict)}
+    bestell["neu"] = zuordnung
+    kategorien: dict[str, str | None] = {}
+    for b in aus:
+        h = bestellungen.haendler_buchung(b)
+        if h:
+            b["_shop"] = h
+        info = zuordnung.get(b["uid"])
+        if not info:
+            continue
+        k = bestellungen.kategorie_info(info, eigene_wg)
+        b["_bestellung"] = {**{kk: vv for kk, vv in info.items() if kk != "posten"}, **k,
+                            "warengruppen": sorted({str(p.get("g")) for p in info.get("posten") or [] if p.get("g")})}
+        kategorien[b["uid"]] = k["kategorie"]
+        if k["kategorie"] and b["_kat_quelle"] != "eigen":
+            haupt, _, unter = k["kategorie"].partition("/")
+            _kategorie_setzen(b, {"haupt": haupt, "unter": unter or haupt, "quelle": "bestellung"})
+    # Passt die Finanzguru-Kategorie eines Händlers bei den zugeordneten Buchungen meist nicht (z. B. alles
+    # „Aquarium“ bei Amazon), gilt sie auch bei seinen übrigen Buchungen nicht – dort die allgemeine Kategorie.
+    unzuv = bestellungen.unzuverlaessig(aus, kategorien)
+    if unzuv:
+        regeln = anpassungen.get("regeln") or []
+        eigene_buchungen = anpassungen.get("buchungen") or {}
+        for b in aus:
+            if b["uid"] in zuordnung or b["_kat_quelle"] != "finanzguru" or not b.get("_shop"):
+                continue
+            fg = bestellungen.fg_kategorie(b)
+            if (b["_shop"], fg) not in unzuv:
+                continue
+            kat = einordnen({**b, "haupt": "", "unter": ""}, regeln, eigene_buchungen.get(b["uid"]) or {})
+            if kat["quelle"] not in ("eigen", "regel"):  # auch Erstattungen: Gegenbuchung zum Einkauf, keine Einnahme
+                haupt, _, unter = bestellungen.UNBEKANNT.partition("/")
+                kat = {"haupt": haupt, "unter": unter, "quelle": "peBs"}
+            _kategorie_setzen(b, kat)
+            b["_kat_hinweis"] = (f"Finanzguru: {fg.replace('/', ' / ')} – passt bei "
+                                 f"{bestellungen.haendler_name(b['_shop'])} meist nicht zur Bestellung. Ohne passende "
+                                 "Bestellung in der Bestellliste gilt deshalb die allgemeine Kategorie.")
+        # PayPal-Aufladung zu so einem Kauf (gleiches Konto und gleicher Betrag): dieselbe Kategorie wie der Kauf
+        allgemein = [b for b in aus if b.get("_kat_hinweis")]
+        for b in aus:
+            if (b["uid"] in zuordnung or not b.get("_umbuchung") or b["_kat_quelle"] != "finanzguru" or b.get("_shop")
+                    or not bestellungen.AUFLADUNG.search(text_norm(f"{b.get('gegenpartei') or ''} "
+                                                                   f"{b.get('zweck') or ''}"))):
+                continue
+            kauf = next((x for x in allgemein if x["konto"] == b["konto"] and not x.get("_umbuchung")
+                         and abs(abs(x["betrag"]) - abs(b["betrag"])) < 0.005
+                         and abs(tage(x["datum"], b["datum"])) <= bestellungen.FENSTER_PAAR), None)
+            if kauf:
+                _kategorie_setzen(b, {"haupt": kauf["_haupt"], "unter": kauf["_unter"], "quelle": kauf["_kat_quelle"]})
+                b["_kat_hinweis"] = kauf["_kat_hinweis"]
+    bestell["kategorien"] = kategorien
+    bestell["unzuverlaessig"] = unzuv
+
+
+def bestell_uebersicht(buchungen: list[dict[str, Any]], bestell: dict[str, Any], anpassungen: dict[str, Any],
+                       stand: str) -> dict[str, Any]:
+    """Für die Karte (Tab „Kategorien“): wie viele Buchungen von Amazon & Co. zugeordnet sind und die Zuordnung
+    der Warengruppen zu Kategorien."""
+    shop = [b for b in buchungen if b.get("_shop")]
+    mit = [b for b in buchungen if b.get("_bestellung")]  # auch PayPal-Aufladungen ohne Händlernamen
+    ohne = [b for b in shop if not b.get("_bestellung") and not b.get("_umbuchung")]
+    vorhanden: dict[str, dict[str, Any]] = {}
+    for b in mit:
+        g = b["_bestellung"].get("warengruppe")
+        if b.get("_umbuchung") or not g:
+            continue
+        v = vorhanden.setdefault(g, {"anzahl": 0, "summe": 0.0})
+        v["anzahl"] += 1
+        v["summe"] += -b["betrag"]
+    seit = plus_tage(stand, -365)
+    return {
+        "frisch": bestell.get("zeilen") is not None,
+        "zeilen": len(bestell.get("zeilen") or []),
+        "quelle": bestell.get("quelle"), "zeit": bestell.get("zeit"),
+        "buchungen": len(shop), "zugeordnet": sum(1 for b in mit if not b.get("_umbuchung")),
+        "umbuchungen": sum(1 for b in mit if b.get("_umbuchung")),
+        "mit_kategorie": sum(1 for b in mit if b["_kat_quelle"] == "bestellung"),
+        "ohne": len(ohne), "ohne_12m": sum(1 for b in ohne if b["datum"] >= seit),
+        "allgemein": sum(1 for b in shop if b.get("_kat_hinweis")),
+        "haendler": sorted({bestellungen.haendler_name(b["_shop"]) for b in shop}),
+        "warengruppen": bestellungen.warengruppen_tabelle(anpassungen.get("warengruppen"), vorhanden),
+        "unzuverlaessig": [{"haendler": bestellungen.haendler_name(h), "kategorie": k, **v}
+                           for (h, k), v in (bestell.get("unzuverlaessig") or {}).items()],
+    }
+
+
+def vorbereiten(liste: list[dict[str, Any]], anpassungen: dict[str, Any],
+                bestell: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+    """Kopien der Buchungen mit den abgeleiteten Feldern (_…); der Speicher bleibt unverändert.
+    ``bestell``: Abgleich mit peBs Bestellliste (siehe bestellungen_anwenden), None = ohne."""
     regeln = anpassungen.get("regeln") or []
     eigene_buchungen = anpassungen.get("buchungen") or {}
     # Eigene Namen „für alle Buchungen von …“: Gegenpartei → Name (der Name einer einzelnen Buchung geht vor)
@@ -70,6 +176,8 @@ def vorbereiten(liste: list[dict[str, Any]], anpassungen: dict[str, Any]) -> lis
         elif namen and (n := namen.get(gegenpartei_schluessel(b.get("gegenpartei")))):
             b["_name_eigen"], b["_name_quelle"] = n, "alle"
         aus.append(b)
+    if bestell is not None:
+        bestellungen_anwenden(aus, anpassungen, bestell)
     return aus
 
 
@@ -81,7 +189,8 @@ def berechnen(bestand: dict[str, dict[str, Any]], kontext: dict[str, Any]) -> di
     stand = kontext.get("stand") or (alle[-1]["datum"] if alle else heute)
     if alle and alle[-1]["datum"] > stand:
         stand = alle[-1]["datum"]
-    buchungen = vorbereiten(alle, anpassungen)
+    bestell = kontext.get("bestellungen")
+    buchungen = vorbereiten(alle, anpassungen, bestell)
     k = {"stand": stand, "heute": heute}
 
     # Verträge (Bank-Sicht)
@@ -198,7 +307,9 @@ def berechnen(bestand: dict[str, dict[str, Any]], kontext: dict[str, Any]) -> di
         "erstattungen": auswertung.erstattungen(buchungen, stand),
         "auszuege": auszuege_liste(buchungen),
         "quellen": wissen.QUELLEN,
+        "bestellungen": bestell_uebersicht(buchungen, bestell, anpassungen, stand) if bestell is not None else None,
         "_bekannte_vertraege": bekannt,
+        "_bestell_zuordnung": bestell.get("neu") if bestell is not None else None,
         "_buchungen": buchungen,
     }
 

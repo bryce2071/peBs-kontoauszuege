@@ -223,11 +223,19 @@ def _passt(b: dict[str, Any], f: dict[str, Any], woerter: list[str]) -> bool:
         return False
     if f.get("beleg") == "mit" and not b.get("_belege") or f.get("beleg") == "ohne" and b.get("_belege"):
         return False
+    # Amazon & Co.: mit = einer Bestellung aus peBs Bestellliste zugeordnet, ohne = Einkauf ohne passende Bestellung
+    bestellung = f.get("bestellung")
+    if bestellung == "mit" and not b.get("_bestellung"):
+        return False
+    if bestellung == "ohne" and (not b.get("_shop") or b.get("_bestellung") or b.get("_umbuchung")):
+        return False
     if woerter:
         belege = " ".join(f"{x.get('art') or ''} {x.get('titel') or ''}" for x in b.get("_belege") or [])
+        best = b.get("_bestellung") or {}
+        artikel = " ".join([*(best.get("artikel") or []), str(best.get("nr") or ""), str(best.get("warengruppe") or "")])
         text = text_norm(f"{b.get('gegenpartei')} {b.get('_name_eigen') or ''} {b.get('zweck')} {b.get('_haupt')} "
                          f"{b.get('_unter')} {b.get('notiz')} {b.get('_notiz')} {b.get('konto')} {b.get('tags')} "
-                         f"{belege} {b['betrag']:.2f}".replace(".", ","))
+                         f"{belege} {artikel} {b['betrag']:.2f}".replace(".", ","))
         kompakt = text.replace(" ", "")
 
         def drin(w: str) -> bool:
@@ -251,7 +259,10 @@ def kurz(b: dict[str, Any]) -> dict[str, Any]:
             "steuer": b.get("_steuer"), "notiz": b.get("_notiz") or b.get("notiz") or "", "split": b.get("split") or "",
             "mandat": bool(b.get("mandat")), "waehrung": b.get("waehrung") or "EUR",
             # Rechnungen bzw. Belege, die andere peBs-Integrationen dieser Buchung zugeordnet haben (peBs Assistent)
-            "belege": [dict(x) for x in b.get("_belege") or []]}
+            "belege": [dict(x) for x in b.get("_belege") or []],
+            # Amazon & Co.: zugeordnete Bestellung aus peBs Bestellliste (Artikel, Warengruppe, Kategorie daraus)
+            "bestellung": dict(b["_bestellung"]) if b.get("_bestellung") else None,
+            "kategorie_hinweis": b.get("_kat_hinweis") or ""}
 
 
 # ---------------------------------------------------------------- Belege anderer Integrationen

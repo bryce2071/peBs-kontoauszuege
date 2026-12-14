@@ -138,6 +138,10 @@
         "pro_seite": {
           "name": "Pro Seite",
           "description": "Treffer je Seite."
+        },
+        "bestellung": {
+          "name": "Bestellung",
+          "description": "Amazon & Co.: mit = einer Bestellung aus peBs Bestellliste zugeordnet, ohne = Einkauf ohne passende Bestellung."
         }
       }
     },
@@ -260,6 +264,28 @@
         "loeschen": {
           "name": "Löschen",
           "description": "Regel entfernen."
+        }
+      }
+    },
+    "warengruppe": {
+      "name": "Warengruppe einordnen",
+      "description": "Amazon & Co.: Kategorie für eine Warengruppe aus peBs Bestellliste – mit Stichwörtern nur für Artikel, die eines davon enthalten.",
+      "fields": {
+        "warengruppe": {
+          "name": "Warengruppe",
+          "description": "Wie in der Bestellliste, z. B. „Aquaristik & Tierbedarf“."
+        },
+        "kategorie": {
+          "name": "Kategorie",
+          "description": "Haupt/Unter, z. B. „Haustiere/Aquarium“. Leer: keine Kategorie aus der Bestellung (Finanzguru bleibt)."
+        },
+        "stichwoerter": {
+          "name": "Stichwörter",
+          "description": "Optional, durch Komma getrennt: gilt nur für Artikel mit einem dieser Wörter."
+        },
+        "loeschen": {
+          "name": "Löschen",
+          "description": "Eigene Zuordnung entfernen – dann gilt wieder die Vorgabe."
         }
       }
     },

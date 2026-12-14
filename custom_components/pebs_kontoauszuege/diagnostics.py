@@ -27,4 +27,9 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: ConfigE
         "hinweise": [{"art": h["art"], "schwere": h["schwere"], "offen": h.get("offen")} for h in
                      e.get("hinweise") or []],
         "kategorie_quellen": (e.get("pruefungen") or {}).get("kategorie_quellen"),
+        # Abgleich mit peBs Bestellliste (nur Zahlen)
+        "bestellungen": {k: (e.get("bestellungen") or {}).get(k) for k in
+                         ("frisch", "zeilen", "buchungen", "zugeordnet", "umbuchungen", "mit_kategorie", "ohne",
+                          "allgemein")},
+        "warengruppen_eigen": len((ka.daten.get("anpassungen") or {}).get("warengruppen") or []),
     }
