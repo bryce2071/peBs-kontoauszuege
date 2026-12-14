@@ -9,9 +9,11 @@ Dasselbe gilt für Gutschriften (Erstattung zurück auf die Karte, Auszahlung vo
 Dieselbe Zahlung ist es bei gleichem Betrag, wenigen Tagen Abstand (``FENSTER``) und einem Beleg dafür:
 - „PayPal“ im Text der Abbuchung (Lastschrift „PayPal Europe …“, Karte „PAYPAL *…“ bzw. Zweck „PayPal“) – nicht
   „Zettle by PayPal“, das ist ein Kartenleser im Laden,
-- derselbe Händler, nur bei Kreditkarten (deren Abrechnung nennt oft nur den Händler); „Google“ allein genügt nicht –
-  Käufe bei Google mit Karte und mit PayPal sehen gleich aus,
-- derselbe Google-Beleg an beiden Buchungen (``google_paare``, nach dem Abgleich der Belege in google.zuordnen).
+- derselbe Händler, nur bei Kreditkarten (deren Abrechnung nennt oft nur den Händler); „Google“ allein genügt hier
+  nicht – Käufe bei Google mit Karte und mit PayPal sehen gleich aus,
+- derselbe Google-Beleg an beiden Buchungen (``google_paare``, nach dem Abgleich der Belege in google.zuordnen),
+- Zahlung an Google ohne Beleg auf beiden Seiten: Kreditkarte höchstens einen Tag neben der Zahlung im PayPal-Konto
+  (``GOOGLE_FENSTER``) – trägt eine der beiden einen Beleg, entscheidet der.
 
 Eine Zahlung, zu der es schon eine Abbuchung als Umbuchung gibt (meist von Finanzguru markiert), bekommt keine zweite.
 Hat man selbst festgelegt, ob eine Buchung Umbuchung ist (Dienst ``buchung``, Feld ``umbuchung``), gilt das; das Paar
@@ -28,6 +30,7 @@ from .hilfen import tage, text_norm
 from .kategorien import konto_typ, suchtext
 
 FENSTER = (-3, 5)  # Tage von der Zahlung im PayPal-Konto bis zur Abbuchung (Karten buchen oft einen Tag früher)
+GOOGLE_FENSTER = (-1, 1)  # ohne Beleg nur „Google“ auf beiden Seiten: enger, ein Kauf mit Karte sähe gleich aus
 QUELLEN = ("Kreditkarte", "Girokonto")  # womit PayPal bezahlt
 PAYPAL_TEXT = re.compile(r"paypal|\bpp\s?\*|\bpp\.\d")
 NICHT_PAYPAL = re.compile(r"zettle|izettle")  # Kartenzahlung an einem Kartenleser von PayPal – kein PayPal-Konto
@@ -172,6 +175,8 @@ def google_paare(buchungen: list[dict[str, Any]]) -> int:
        der App und Zweck „Google“, ohne „PayPal“).
     b) Die Abbuchung bekam den Beleg selbst, obwohl laut Beleg mit PayPal bezahlt wurde (Karte bucht am Tag des
        Belegs, PayPal einen Tag später): Der Beleg geht an die Zahlung im PayPal-Konto.
+    c) Keine der beiden hat einen Beleg: Kreditkarte und PayPal-Konto zahlen an Google, gleicher Betrag, höchstens
+       einen Tag auseinander (läuft auch ganz ohne Belege aus dem Postfach).
     Gibt die Zahl der neu als Umbuchung erkannten Abbuchungen zurück."""
     nach_beleg: dict[str, list[dict[str, Any]]] = {}
     je_cent: dict[int, list[dict[str, Any]]] = {}
@@ -218,6 +223,23 @@ def google_paare(buchungen: list[dict[str, Any]]) -> int:
         vorher = bool(f.get("_umbuchung"))
         verbinden(f, p, "google")
         neu += int(not vorher and bool(f.get("_umbuchung")))
+    # c) Zahlung an Google ohne Beleg auf beiden Seiten (Beleg fehlt im Postfach oder ist noch nicht geholt): Karte
+    #    höchstens einen Tag neben der Zahlung im PayPal-Konto; vorhandene Umbuchungen zuerst
+    offen = [f for f in buchungen if not f.get("_google") and _abbuchung(f) and _quelle(f) == "Kreditkarte"
+             and ist_google(f)]
+    offen.sort(key=lambda f: (not f.get("_umbuchung"), f["datum"], f["uid"]))
+    for f in offen:
+        kandidaten = []
+        for p in je_cent.get(_cent(f), []):
+            if p.get("_google") or p.get("_paar") or (p["betrag"] > 0) != (f["betrag"] > 0) or not ist_google(p):
+                continue
+            abstand = tage(p["datum"], f["datum"])
+            if GOOGLE_FENSTER[0] <= abstand <= GOOGLE_FENSTER[1]:
+                kandidaten.append((abs(abstand), abstand < 0, p["datum"], p["uid"], p))
+        if kandidaten:
+            vorher = bool(f.get("_umbuchung"))
+            verbinden(f, min(kandidaten, key=lambda k: k[:4])[4], "google_ohne_beleg")
+            neu += int(not vorher and bool(f.get("_umbuchung")))
     return neu
 
 

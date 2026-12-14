@@ -161,10 +161,19 @@ def test_google_mit_karte_bezahlt_bleibt_eigene_zahlung():
     assert bu.suchen(liste, {"min": 49.99, "max": 49.99})["summe_aus"] == 99.98
 
 
-def test_ohne_belege_genuegt_google_allein_nicht():
-    # ohne Belege aus dem Postfach: „Google“ auf beiden Seiten ist kein Beleg für dieselbe Zahlung
-    b, _ = _vorbereiten(GOOGLE_ROH)
-    assert not any(b[u]["_umbuchung"] or "_paar" in b[u] for u in ("K1", "K2", "K3"))
+def test_ohne_belege_nur_mit_engem_abstand():
+    # ohne Belege aus dem Postfach: „Google“ auf beiden Seiten genügt nur, wenn die Karte höchstens einen Tag neben der
+    # Zahlung im PayPal-Konto bucht – zwei Tage auseinander können zwei Käufe sein
+    b, liste = _vorbereiten(GOOGLE_ROH)
+    for uid, pp in (("K1", "fg:P1"), ("K2", "fg:P2")):
+        assert b[uid]["_umbuchung"] and b[uid]["_paar"]["id"] == pp and b[uid]["_paar"]["grund"] == "google_ohne_beleg"
+    assert not b["K3"]["_umbuchung"] and "_paar" not in b["K3"]
+    assert _summe(liste, "musterradio")["summe_aus"] == 0.0 and _summe(liste, "google")["summe_aus"] == round(4.59 + 1.99 + 2 * 49.99, 2)
+    # mit Beleg nur auf einer Seite entscheidet der Beleg: Karte mit eigenem Kartenbeleg bleibt eigene Zahlung
+    nah = [*GOOGLE_ROH[:4], _b("2026-10-04", -49.99, "Google", "", konto=PAYPAL, umsatzart="Sonstige", bid="P3"),
+           GOOGLE_ROH[5]]
+    b, _ = _vorbereiten(nah, mails=MAILS)
+    assert b["K3"]["_google"]["zahlung"] == "Mastercard ··1234" and not b["K3"]["_umbuchung"] and "_paar" not in b["K3"]
 
 
 def test_haushalt_bleibt_wie_bisher():

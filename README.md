@@ -48,7 +48,8 @@ vielen Auswertungen, Gegenprüfungen, Diagrammen und Vorschlägen.
   die Abbuchung meist als Umbuchung, aber nicht immer. Die Integration verbindet beide bei gleichem Betrag, höchstens
   drei Tage vor bis fünf Tage nach der Zahlung, wenn es dafür einen Beleg gibt: derselbe Google-Beleg an beiden,
   „PayPal“ im Text der Abbuchung (nicht „Zettle by PayPal“, ein Kartenleser im Laden) oder bei der Kreditkarte
-  derselbe Händler („Google“ allein genügt nicht). Die Abbuchung gilt dann als Umbuchung; gezählt wird die Zahlung im
+  derselbe Händler. „Google“ allein genügt nur, wenn keine der beiden einen Google-Beleg hat und die Karte höchstens
+  einen Tag neben der Zahlung bucht (ab 1.20.1). Die Abbuchung gilt dann als Umbuchung; gezählt wird die Zahlung im
   PayPal-Konto (Summen, Monate, Kategorien, Verträge). Eine Zahlung, die schon ihre Abbuchung hat, bekommt keine
   zweite. Trägt die Abbuchung den Google-Beleg einer PayPal-Zahlung, geht er an die Zahlung im PayPal-Konto. Beide
   Buchungen zeigen mit ⇄, wozu sie gehören; aufgeklappt „Beide zeigen“ und „Abbuchung doch mitzählen“ (Dienst

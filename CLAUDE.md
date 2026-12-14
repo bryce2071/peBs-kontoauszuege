@@ -45,7 +45,8 @@
   `gesamt.vorbereiten` ruft `paare.erkennen` vor Bestellungen und Google (Belege: „PayPal“ im Text der Abbuchung,
   nicht Zettle; bei Kreditkarten derselbe Händler, Google-Wörter zählen nicht) und `paare.google_paare` danach
   (`_google.zuordnung == "paar"` mit derselben `beleg`-Kennung; trägt die Abbuchung selbst einen Beleg „PayPal“, geht
-  er an die Zahlung im PayPal-Konto). Gleicher Betrag, `FENSTER` Tage von der Zahlung bis zur Abbuchung, eins zu eins;
+  er an die Zahlung im PayPal-Konto; ab 1.20.1 ohne Beleg auf beiden Seiten Google ↔ Google bei der Kreditkarte mit
+  `GOOGLE_FENSTER`, läuft auch ohne Belege). Gleicher Betrag, `FENSTER` Tage von der Zahlung bis zur Abbuchung, eins zu eins;
   vorhandene Umbuchungen (Finanzguru) zuerst – eine Zahlung bekommt nur eine Abbuchung. Die Abbuchung wird `_umbuchung`
   (ohne `_google_vertrag`), beide bekommen `_paar` (rolle, id, konto, datum, name, grund, herkunft
   `finanzguru`/`erkannt`/`eigen`, tage, beide_zaehlen); eigene Angabe `anpassungen.buchungen[uid].umbuchung`

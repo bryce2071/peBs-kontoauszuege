@@ -204,7 +204,8 @@ def vorbereiten(liste: list[dict[str, Any]], anpassungen: dict[str, Any],
         bestellungen_anwenden(aus, anpassungen, bestell)
     if google is not None:
         google_anwenden(aus, google)
-        paare.google_paare(aus)  # Abbuchungen, die laut Google-Beleg zu einer Zahlung im PayPal-Konto gehören
+    # Abbuchungen zu Zahlungen an Google im PayPal-Konto: laut Beleg, ohne Beleg nur mit engem Abstand
+    paare.google_paare(aus)
     return aus
 
 
