@@ -11,7 +11,7 @@
  */
 (() => {
   const TAG = "pebs-kontoauszuege-karte";
-  const VERSION = "1.15.0";
+  const VERSION = "1.16.0";
   if (customElements.get(TAG)) return;
   const DOMAIN = "pebs_kontoauszuege";
   const HERKUNFT = "peBs Kontoauszüge";
@@ -3050,6 +3050,7 @@
         vertraege: [
           "Fixkosten je Monat und Jahr, feste Einnahmen, Sparraten und Abos; „Ausgeblieben“ zählt Verträge, deren Zahlung fehlt.",
           "Jeder Vertrag hat Zyklus, Betrag, Jahressumme, nächste Buchung, Status (läuft, ausgeblieben, beendet) und Preisänderungen; schwankende Beträge zählen als „variabel“.",
+          "<b>So werden Verträge erkannt (ab 1.16.0):</b> zuerst an der Nummer im Verwendungszweck – Vertrags-, Versicherungs-, Kunden- oder Ratenplannummer, die in mehreren Buchungen steht. Das klappt über alle Formate der Exporte hinweg (alte Buchungstexte mit SEPA-Angaben, Monate ohne Mandat) und auch, wenn die Nummer am Wort hängt. Steht „neu (bisher: alt)“ im Text, läuft der Vertrag unter der neuen Nummer weiter. Viele Versicherer ziehen alle Verträge eines Kunden mit derselben Gläubiger-ID und demselben Mandat ein: Verschiedene Nummern bleiben deshalb verschiedene Verträge (z. B. Kfz- und Zusatz-Krankenversicherung), und ein neuer Betrag zählt nur als Preisänderung, wenn die Nummer gleich ist – ohne Nummer, wenn Gläubiger und Art (Unterkategorie) passen. Jährliche Beiträge mit wechselnder Höhe (z. B. Kfz) stehen samt Vorgeschichte in einem Vertrag; ein Gehalt mit Urlaubs- und Weihnachtsgeld ist ein Vertrag mit schwankendem Betrag. Heißen mehrere Verträge gleich (z. B. nur nach dem Versicherer), hängen Art und Nummer aus dem Verwendungszweck daran, etwa „… Kfz-Versicherung 12345678“. Ohne Nummer zählen wie bisher Mandat bzw. Gegenpartei. Telefonnummern, Mandats-, End-to-End- und Bestellnummern zählen nie als Vertragsnummer.",
           "Antippen zum Umbenennen, Einordnen, Ignorieren oder als gekündigt markieren. Darunter die Zahlungen der nächsten Wochen.",
           "Unter einem aufgeklappten Vertrag: <b>Kopieren</b>, <b>Teilen</b>, <b>Als Aufgabe</b> und <b>Claude fragen</b> – mit Betrag, Zyklus, Jahressumme, Konto, seit wann, Zahlungen, Preisänderungen, Kündigung und Notiz (z. B. „Kann ich das günstiger bekommen?“).",
         ],

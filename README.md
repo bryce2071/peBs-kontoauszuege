@@ -8,11 +8,17 @@ vielen Auswertungen, Gegenprüfungen, Diagrammen und Vorschlägen.
 - **Automatischer Import:** Ein Ordner in Synology Drive (WebDAV) wird regelmäßig geprüft. Liegt dort ein neuer
   Export (`…-Export-Alle_Buchungen.xlsx`), werden die Buchungen übernommen – ohne Doppelte, über beliebig viele
   Exporte hinweg. Ältere Buchungen bleiben gespeichert, auch wenn ein späterer Export kürzer ist.
-- **Verträge automatisch anlegen:** Wiederkehrende Buchungen werden erkannt – über SEPA-Mandat, Empfänger
-  (bei PayPal der Händler), regelmäßigen Abstand (wöchentlich bis jährlich) und ähnliche Beträge. Jeder Vertrag
-  hat Zyklus, Betrag, Jahressumme, nächste Buchung, Status (läuft, ausgeblieben, beendet) und Preisänderungen.
-  Schwankende Beträge (z. B. Telefonrechnung) zählen als „variabel“. Verträge, die Finanzguru kennt, die eigene
-  Erkennung aber nicht findet (z. B. jährlich, erst einmal gebucht), werden ergänzt.
+- **Verträge automatisch anlegen:** Wiederkehrende Buchungen werden erkannt – zuerst an der Nummer im
+  Verwendungszweck (Vertrags-, Versicherungs-, Kunden- oder Ratenplannummer, die in mehreren Buchungen steht; auch
+  über verschiedene Exportformate hinweg, „neu (bisher: alt)“ setzt die Reihe fort), sonst über SEPA-Mandat bzw.
+  Empfänger (bei PayPal der Händler), regelmäßigen Abstand (wöchentlich bis jährlich) und ähnliche Beträge. Jeder
+  Vertrag hat Zyklus, Betrag, Jahressumme, nächste Buchung, Status (läuft, ausgeblieben, beendet) und
+  Preisänderungen. Viele Versicherer ziehen alle Verträge über dasselbe Mandat ein (Sammelmandat): verschiedene
+  Nummern bleiben verschiedene Verträge, ein neuer Betrag ist nur bei derselben Nummer (ohne Nummer: gleicher
+  Gläubiger und gleiche Art) eine Preisänderung. Jährliche Beiträge mit wechselnder Höhe stehen samt Vorgeschichte in
+  einem Vertrag. Schwankende Beträge (z. B. Telefonrechnung, Gehalt mit Sonderzahlungen) zählen als „variabel“.
+  Heißen mehrere Verträge gleich, kommen Art und Nummer aus dem Verwendungszweck dazu. Verträge, die Finanzguru
+  kennt, die eigene Erkennung aber nicht findet (z. B. jährlich, erst einmal gebucht), werden ergänzt.
 - **Auswertungen:** Kontostand je Konto und gesamt, Einnahmen/Ausgaben/Sparen je Monat und Jahr, Sparquote,
   Fixkosten und frei verfügbares Geld, Kategorien mit Verlauf und Vergleich zum Schnitt, Händler, Wochentage,
   Ausgaben je Tag, Betragsstufen, Bargeld und Gebühren, Monatsauszüge mit laufendem Kontostand, Prognose des

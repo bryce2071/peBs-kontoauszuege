@@ -277,7 +277,8 @@ def berechnen(bestand: dict[str, dict[str, Any]], kontext: dict[str, Any]) -> di
     for v in sorted(liste, key=lambda v: (v["status"] == "beendet", v["richtung"] != "ausgabe", -v["jahresbetrag"])):
         if v["status"] == "beendet" and tage(v["letzte"], stand) > 730:
             continue
-        ausgabe_vertraege.append({kk: vv for kk, vv in v.items() if kk not in ("uids", "_familie", "schluessel")})
+        ausgabe_vertraege.append({kk: vv for kk, vv in v.items()
+                                  if kk not in ("uids", "schluessel") and not kk.startswith("_")})
     kategorien_namen = sorted({f"{b['_haupt']}/{b['_unter']}" for b in buchungen})
     return {
         "kennzahlen": kennzahlen,

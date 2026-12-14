@@ -1,19 +1,30 @@
 """Wiederkehrende Buchungen finden und als Verträge anlegen: Zyklus, Betrag, Jahressumme, nächste Buchung, Status,
 Preisänderungen.
 
-Gruppiert wird nach SEPA-Mandat (Gläubiger-ID + Mandatsreferenz), sonst nach Gegenpartei (bei PayPal der Händler).
-In jeder Gruppe werden Beträge zusammengefasst, die nah beieinanderliegen (Preisänderungen bis 12 % je Schritt);
-größere Sprünge werden als Nachfolger erkannt, wenn der alte Betrag endet, wo der neue beginnt. Gruppen mit
-schwankenden Beträgen (z. B. Telefonrechnung) zählen als „variabel“, wenn der Abstand regelmäßig ist.
-Finanzguru-Verträge, die die eigene Erkennung nicht findet, werden ergänzt.
+Zuerst zählt die Nummer im Verwendungszweck (Vertrags-, Versicherungs-, Kunden- oder Ratenplannummer), wenn sie in
+mehreren Buchungen steht; „neu (bisher: alt)“ verbindet beide Nummern. Viele Gläubiger ziehen mehrere Verträge über
+dieselbe Gläubiger-ID und dasselbe SEPA-Mandat ein (Sammelmandat, z. B. Versicherer) – das Mandat allein trennt sie
+nicht. Ohne Nummer wird nach SEPA-Mandat (Gläubiger-ID + Mandatsreferenz) gruppiert, sonst nach Gegenpartei (bei
+PayPal der Händler).
+In jeder Gruppe werden Beträge zusammengefasst, die nah beieinanderliegen (Preisänderungen bis 12 % je Schritt).
+Größere Sprünge werden als Nachfolger erkannt, wenn der alte Betrag endet, wo der neue beginnt – aber nur mit
+denselben Nummern oder, ohne Nummer, mit derselben Art (Unterkategorie): verschiedene Nummern sind verschiedene
+Verträge. Zahlungen mit derselben Nummer, die im Rhythmus liegen, aber wegen eines größeren Preissprungs in keine
+Reihe gepasst haben (z. B. jährliche Kfz-Beiträge), kommen als Vorgeschichte bzw. Fortsetzung dazu.
+Gruppen mit schwankenden Beträgen (z. B. Telefonrechnung) zählen als „variabel“, wenn der Abstand regelmäßig ist.
+Finanzguru-Verträge, die die eigene Erkennung nicht findet, werden ergänzt. Tragen mehrere Verträge denselben Namen
+(z. B. nur nach dem Versicherer), kommen Art und Nummer aus dem Verwendungszweck dazu.
 """
 
 from __future__ import annotations
 
+import datetime as dt
+import re
+from collections import Counter
 from typing import Any
 
 from .finanzguru import TURNUS
-from .hilfen import kurz_id, median, plus_monate, plus_tage, r2, tag, tage, zweck_norm
+from .hilfen import kurz_id, median, plus_monate, plus_tage, r2, tag, tage, text_norm, zweck_norm
 
 # Name, Tage, Toleranz (Tage), je Jahr, Mindestanzahl, Monate (für Kalenderrechnung)
 ZYKLEN: tuple[tuple[str, float, int, int, int, int], ...] = (
@@ -30,7 +41,176 @@ _ZYKLUS = {z[0]: z for z in ZYKLEN}
 GEWOHNHEIT = ("lebensmittel", "supermarkt", "tanken", "essen", "restaurant", "drogerie", "shopping", "bargeld",
               "laden", "lifestyle", "kleidung", "bekleidung", "baumarkt", "haushalt", "baecker", "imbiss", "kiosk")
 KLEINSTBETRAG = 0.5
+NUMMER_SPANNE = 25  # Tage: so weit liegen zwei Buchungen mit derselben Nummer mindestens auseinander (sonst Einzelfall)
+SIGNATUR_ANTEIL = 0.8  # eine Nummer gehört zum Vertrag, wenn sie in so vielen seiner Buchungen steht
+VERLAENGERN_FAKTOR = 2.0  # Vorgeschichte/Fortsetzung: Betrag höchstens doppelt bzw. halb so hoch wie der Nachbar
+_ALLGEMEIN = ("", "sonstiges", "sonstige", "none")
 
+# ---------------------------------------------------------------- Vertragsnummern im Verwendungszweck
+
+# SEPA-Felder im Buchungstext („SVWZ+ … EREF+ … MREF+ … CRED+ …“): vom Verwendungszweck zählt nur SVWZ
+_SEPA_FELD = re.compile(r"(SVWZ|EREF|MREF|CRED|KREF|ABWA|ABWE|PURP|IBAN|BIC|DEBT|SQTP|COAM|OAMT)\+", re.IGNORECASE)
+# Mandat, Gläubiger, End-to-End-Referenz, IBAN, BIC und Bankleitzahl kennzeichnen keinen einzelnen Vertrag
+_REFERENZ = re.compile(r"\b(?:end-?to-?end-?ref\w*|e-?ref|mandats?-?ref\w*|mandat|gl(?:ae|ä)ubiger-?id|"
+                       r"cred(?:itor)?-?id|iban|bic|blz)\s*[.:+]?\s*[\w/\-.]+", re.IGNORECASE)
+_DATUM = re.compile(r"\b\d{1,2}\.\s?\d{1,2}\.\s?(?:\d{4}|\d{2})\b|\b\d{4}-\d{2}-\d{2}\b")
+_BESTELLUNG = re.compile(r"\b\d{3}-\d{7}-\d{7}\b")  # Bestellnummern (z. B. Amazon): je Einkauf neu
+_VERDECKT = re.compile(r"\b[A-Za-z]{2}…\d{4}\b")  # IBAN, wie finanzguru.ohne_iban sie verdeckt
+# Telefonnummern des Anbieters (stehen in jeder Buchung, egal welcher Vertrag)
+_TELEFON = re.compile(r"\+\d{2}[\s\-/]*(?:\(0\)[\s\-/]*)?\d{2,5}[\s\-/]*\d{3,}(?:[\s\-]\d+)*|"
+                      r"\b(?:tel|telefon|fon|fax|hotline)\b\.?\s*[:.]?\s*[\d\s\-/()+]{6,}", re.IGNORECASE)
+# Ziffernfolge (auch an ein Wort gehängt: „Unfallversicherung75190088714“), höchstens ein Prüfbuchstabe dahinter
+_NUMMER = re.compile(r"(?<!\d)(\d{7,20})([A-Za-z](?![A-Za-z]))?(?!\d)")
+_BISHER = re.compile(r"(?<!\d)(\d{7,20}[A-Za-z]?)\s*\(?\s*(?:bisher|vormals|ehemals|fr(?:ue|ü)her)\s*[:.]?\s*"
+                     r"(\d{7,20}[A-Za-z]?)(?![A-Za-z\d])", re.IGNORECASE)
+# Wörter vor der Nummer, die nichts über die Art des Vertrags sagen
+_FUELLWORT = re.compile(r"^(?:othr|sonstige|zahlung|umsatz|basislastschrift|lastschrift|svwz|beitrag|beitr|btr|nr|"
+                        r"vers|versnr|kd|kdnr|kunde|kundennr|kundennummer|kundenkonto|rechnung|re|chnung|rg|"
+                        r"abbuchung|vertrag|vertragsnr|vertragsnummer|versicherungsnr|ihr|ihre|referenz)$",
+                        re.IGNORECASE)
+
+
+def _ohne_referenzen(zweck: Any) -> str:
+    text = str(zweck or "")
+    teile = _SEPA_FELD.split(text)
+    if len(teile) > 1:  # [vor dem ersten Feld, Feld, Inhalt, Feld, Inhalt, …]
+        text = " ".join([teile[0], *(teile[i + 1] for i in range(1, len(teile) - 1, 2) if teile[i].upper() == "SVWZ")])
+    for muster in (_REFERENZ, _BESTELLUNG, _VERDECKT, _TELEFON, _DATUM):
+        text = muster.sub(" ", text)
+    return text
+
+
+def _nummer_norm(t: str) -> str:
+    t = t.upper()
+    return t.lstrip("0") or t
+
+
+def _datumartig(t: str) -> bool:
+    if len(t) != 8 or not t.isdigit():
+        return False
+    for jahr, monat, tag_ in ((t[:4], t[4:6], t[6:]), (t[4:], t[2:4], t[:2])):
+        try:
+            dt.date(int(jahr), int(monat), int(tag_))
+        except ValueError:
+            continue
+        if 1990 <= int(jahr) <= 2045:
+            return True
+    return False
+
+
+def _kandidaten(text: str) -> list[tuple[str, str, int]]:
+    """(normiert, wie im Text, Stelle) je Nummer: 7–20 Ziffern, höchstens ein Buchstabe dahinter (z. B. „…253X“)."""
+    aus = []
+    for m in _NUMMER.finditer(text):
+        if not m.group(2) and _datumartig(m.group(1)):
+            continue
+        aus.append((_nummer_norm(m.group(0)), m.group(0), m.start()))
+    return aus
+
+
+def vertragsnummern(zweck: Any) -> tuple[list[str], list[tuple[str, str]]]:
+    """Nummern im Verwendungszweck, die einen Vertrag kennzeichnen können (Vertrags-, Versicherungs-, Kunden-,
+    Ratenplannummer) – ohne SEPA-Referenzen (Mandat, Gläubiger, End-to-End), IBAN, BLZ, Datum und Bestellnummern.
+    Dazu Paare „neu (bisher: alt)“, die dieselbe Sache unter neuer Nummer kennzeichnen."""
+    text = _ohne_referenzen(zweck)
+    nummern = list(dict.fromkeys(n for n, _t, _s in _kandidaten(text)))
+    paare = [(a, b) for a, b in ((_nummer_norm(x), _nummer_norm(y)) for x, y in _BISHER.findall(text))
+             if a in nummern and b in nummern and a != b]
+    return nummern, paare
+
+
+def _mit_nummer(b: dict[str, Any]) -> bool:
+    """Kartenzahlungen (Terminal-Nummern), Bargeld und PayPal (Zahlungsreferenz je Einkauf) bleiben außen vor."""
+    text = text_norm(f"{b.get('gegenpartei') or ''} {b.get('zweck') or ''}")
+    return ("karte" not in text_norm(b.get("umsatzart")) and not b.get("_bargeld") and "paypal" not in text
+            and "einkauf bei" not in text)
+
+
+def nummern_zuordnen(buchungen: list[dict[str, Any]]) -> dict[str, Any]:
+    """Verlässliche Nummern je Buchung und die Nummer, an der ihr Vertrag erkannt wird.
+
+    Verlässlich ist eine Nummer, die in mindestens zwei Buchungen derselben Richtung steht, die mindestens
+    NUMMER_SPANNE Tage auseinanderliegen (Rechnungs- und Referenznummern stehen nur einmal), und die nicht bei
+    verschiedenen Gläubigern vorkommt. Stehen mehrere in einer Buchung, zählt für die Gruppe die häufigste (z. B. die
+    Kundennummer vor der Nummer eines Ratenplans) – die Signatur (alle Nummern) trennt die Verträge darin.
+
+    Antwort: {"je_uid": {uid: (nummer, frozenset(alle verlässlichen Nummern))}, "wurzel": {nummer: gemeinsame Nummer}}.
+    """
+    eltern: dict[str, str] = {}
+
+    def wurzel(x: str) -> str:
+        while eltern[x] != x:
+            eltern[x] = eltern[eltern[x]]
+            x = eltern[x]
+        return x
+
+    roh: dict[str, list[str]] = {}
+    for b in buchungen:
+        if abs(b["betrag"]) < KLEINSTBETRAG or not _mit_nummer(b):
+            continue
+        nummern, paare = vertragsnummern(b.get("zweck"))
+        if not nummern:
+            continue
+        roh[b["uid"]] = nummern
+        for n in nummern:
+            eltern.setdefault(n, n)
+        for a, c in paare:
+            ra, rc = wurzel(a), wurzel(c)
+            if ra != rc:
+                eltern[max(ra, rc)] = min(ra, rc)
+    mitglieder: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    for b in buchungen:
+        if b["uid"] in roh:
+            richtung = "ein" if b["betrag"] > 0 else "aus"
+            for k in {wurzel(n) for n in roh[b["uid"]]}:
+                mitglieder.setdefault((k, richtung), []).append(b)
+    verlaesslich: dict[tuple[str, str], int] = {}
+    for (k, richtung), liste in mitglieder.items():
+        daten = sorted(b["datum"] for b in liste)
+        glaeubiger = {b.get("glaeubiger") for b in liste if b.get("glaeubiger")}
+        if len(liste) >= 2 and tage(daten[0], daten[-1]) >= NUMMER_SPANNE and len(glaeubiger) <= 1:
+            verlaesslich[(k, richtung)] = len(liste)
+    je_uid: dict[str, tuple[str, frozenset[str]]] = {}
+    for b in buchungen:
+        if b["uid"] not in roh:
+            continue
+        richtung = "ein" if b["betrag"] > 0 else "aus"
+        gut = {k for k in (wurzel(n) for n in roh[b["uid"]]) if (k, richtung) in verlaesslich}
+        if gut:
+            haupt = min(gut, key=lambda k: (-verlaesslich[(k, richtung)], k))
+            je_uid[b["uid"]] = (haupt, frozenset(gut))
+    return {"je_uid": je_uid, "wurzel": {n: wurzel(n) for n in eltern}}
+
+
+def _signatur(reihe: list[dict[str, Any]], je_uid: dict[str, tuple[str, frozenset[str]]]) -> frozenset[str]:
+    """Nummern, die in (fast) allen Buchungen einer Reihe stehen."""
+    zaehl = Counter(k for b in reihe for k in (je_uid.get(b["uid"]) or ("", frozenset()))[1])
+    return frozenset(k for k, c in zaehl.items() if c >= len(reihe) * SIGNATUR_ANTEIL)
+
+
+def _bezeichnung(reihe: list[dict[str, Any]], nummer: str, wurzel: dict[str, str]) -> str:
+    """Art und Nummer aus dem jüngsten Verwendungszweck, z. B. „Kfz-Versicherung 12345678“."""
+    for b in reversed(reihe):
+        text = _ohne_referenzen(b.get("zweck"))
+        for norm, original, stelle in _kandidaten(text):
+            if wurzel.get(norm) != nummer:
+                continue
+            woerter: list[str] = []
+            for w in reversed(text[:stelle].split()):
+                w = w.strip(",;:/()+")
+                if (len(woerter) >= 3 or len(w) < 2 or any(c.isdigit() for c in w)
+                        or _FUELLWORT.match(w.rstrip(".")) or w.lower().startswith("sepa")):
+                    break
+                woerter.insert(0, w)
+            while woerter and len(" ".join(woerter)) > 30:  # kurz halten, die Nummer bleibt ganz
+                woerter.pop()
+            while woerter and len(woerter[-1]) <= 3 and woerter[-1].islower():  # kein „mit“, „und“ am Ende
+                woerter.pop()
+            return " ".join([*woerter, original])
+    return ""
+
+
+# ---------------------------------------------------------------- Zyklus und Reihen
 
 def zyklus_erkennen(daten: list[str]) -> dict[str, Any] | None:
     """Regelmäßigen Abstand finden; ein ausgelassener Termin dazwischen ist erlaubt."""
@@ -55,6 +235,13 @@ def naechster_termin(letzte: str, zyklus: str, tag_im_monat: int | None) -> str:
     if monate:
         return plus_monate(letzte, monate, tag_im_monat)
     return plus_tage(letzte, int(round(t)))
+
+
+def _voriger_termin(erste: str, zyklus: str, tag_im_monat: int | None) -> str:
+    _name, t, _tol, _je, _mind, monate = _ZYKLUS[zyklus]
+    if monate:
+        return plus_monate(erste, -monate, tag_im_monat)
+    return plus_tage(erste, -int(round(t)))
 
 
 def termine(start: str, zyklus: str, tag_im_monat: int | None, bis: str) -> list[str]:
@@ -128,14 +315,17 @@ def _ohne_zusatz(reihe: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], lis
     return kern, zusatz
 
 
-def _glaubwuerdig(reihe: list[dict[str, Any]], z: dict[str, Any]) -> bool:
+def _glaubwuerdig(reihe: list[dict[str, Any]], z: dict[str, Any], signatur: frozenset[str] = frozenset()) -> bool:
     """Regelmäßigkeit allein reicht nicht: gleiche Beträge beim selben Händler gibt es auch zufällig.
 
-    Mit SEPA-Mandat oder Finanzguru-Vertrag genügt der Zyklus. Sonst: wöchentlich nur als Dauerauftrag, Gewohnheits-
-    käufe (Supermarkt, Tanken …) nur monatlich mit festem Betrag, halbjährlich/jährlich mindestens dreimal mit fast
-    gleichem Betrag, Kartenzahlungen mindestens viermal.
+    Mit SEPA-Mandat oder Finanzguru-Vertrag genügt der Zyklus, mit wiederkehrender Nummer im Verwendungszweck ab drei
+    Zahlungen. Sonst: wöchentlich nur als Dauerauftrag, Gewohnheitskäufe (Supermarkt, Tanken …) nur monatlich mit
+    festem Betrag, halbjährlich/jährlich mindestens dreimal mit fast gleichem Betrag, Kartenzahlungen mindestens
+    viermal.
     """
     if any(b.get("mandat") for b in reihe) or any(b.get("vertrag") for b in reihe):
+        return True
+    if signatur and len(reihe) >= 3:
         return True
     arten = " ".join(str(b.get("umsatzart") or "").lower() for b in reihe[-4:])
     dauerauftrag = "dauerauftrag" in arten or "überweisung" in arten or "ueberweisung" in arten or "gutschrift" in arten
@@ -169,6 +359,8 @@ def _haeufigste(werte: list[Any]) -> Any:
 
 
 def _preisaenderungen(liste: list[dict[str, Any]], zyklus: str) -> list[dict[str, Any]]:
+    """Neue Beträge, die sich bestätigen (die nächste Zahlung ist gleich). Halbjährlich und jährlich ist jede Zahlung
+    schon der Preis für den ganzen Zeitraum (z. B. Kfz-Beitrag) und zählt sofort."""
     je = _ZYKLUS[zyklus][3]
     aus: list[dict[str, Any]] = []
     stufe = abs(liste[0]["betrag"])
@@ -178,7 +370,7 @@ def _preisaenderungen(liste: list[dict[str, Any]], zyklus: str) -> list[dict[str
             continue
         naechster = abs(liste[i + 1]["betrag"]) if i + 1 < len(liste) else None
         bestaetigt = naechster is not None and abs(naechster - betrag) <= max(0.01, betrag * 0.003)
-        if bestaetigt or (naechster is None and je <= 4):
+        if bestaetigt or je <= 2 or (naechster is None and je <= 4):
             aus.append({"datum": b["datum"], "alt": r2(stufe), "neu": r2(betrag),
                         "prozent": round((betrag / stufe - 1) * 100, 1) if stufe else None,
                         "jahr_mehr": r2((betrag - stufe) * je)})
@@ -255,17 +447,43 @@ def _vertrag(liste: list[dict[str, Any]], z: dict[str, Any], art: str, kontext: 
         "finanzguru": bool(fg), "quelle": "beide" if fg else "peBs",
         "verlauf": [[b["datum"], r2(abs(b["betrag"]))] for b in liste[-36:]],
         "uids": [b["uid"] for b in liste],
+        "_reihe": liste, "_z": z,
     }
 
 
+def _zusatz_anhaengen(v: dict[str, Any], zusatz: list[dict[str, Any]]) -> None:
+    """Gehört zum Vertrag, zählt aber nicht für Zyklus und Betrag (Hinweis kommt aus den Prüfungen)."""
+    v["_zusatz"] = zusatz
+    if zusatz:
+        v["uids"] += [b["uid"] for b in zusatz]
+        v["zusatz"] = [[b["datum"], r2(abs(b["betrag"]))] for b in zusatz]
+        v["summe"] = r2(v["summe"] + sum(abs(b["betrag"]) for b in zusatz))
+
+
+def _gleiche_art(a: dict[str, Any], v: dict[str, Any]) -> bool:
+    ua, uv = text_norm(a.get("unterkategorie")), text_norm(v.get("unterkategorie"))
+    return ua == uv or ua in _ALLGEMEIN or uv in _ALLGEMEIN
+
+
+def _derselbe_vertrag_moeglich(a: dict[str, Any], v: dict[str, Any]) -> bool:
+    """Kann v die Fortsetzung von a sein? Gleiche Nummern belegen es, verschiedene schließen es aus. Ohne Nummer
+    müssen Gläubiger bzw. Gegenpartei und die Art (Unterkategorie) passen – sonst würde z. B. aus der
+    Zusatz-Krankenversicherung und der Kfz-Versicherung desselben Versicherers eine „Preiserhöhung“."""
+    sa, sv = a.get("_signatur"), v.get("_signatur")
+    if sa and sv:
+        return sa == sv
+    return a["_familie"] == v["_familie"] and _gleiche_art(a, v)
+
+
 def _nachfolger_zusammen(kandidaten: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Gleiche Familie (Gläubiger/Händler), gleicher Zyklus: endet A, wo B beginnt, ist B die Fortsetzung von A."""
+    """Gleicher Vertrag, gleicher Zyklus: endet A, wo B beginnt, ist B die Fortsetzung von A (neuer Preis)."""
     kandidaten.sort(key=lambda v: v["erste"])
     aus: list[dict[str, Any]] = []
     for v in kandidaten:
-        vorgaenger = next((a for a in aus if a["_familie"] == v["_familie"] and a["zyklus"] == v["zyklus"]
-                           and a["richtung"] == v["richtung"] and a["status"] != "aktiv" and a["letzte"] < v["erste"]
-                           and tage(a["letzte"], v["erste"]) <= a["zyklus_tage"] * 1.6 + 5), None)
+        vorgaenger = next((a for a in aus if a["zyklus"] == v["zyklus"] and a["richtung"] == v["richtung"]
+                           and a["status"] != "aktiv" and a["letzte"] < v["erste"]
+                           and tage(a["letzte"], v["erste"]) <= a["zyklus_tage"] * 1.6 + 5
+                           and _derselbe_vertrag_moeglich(a, v)), None)
         if vorgaenger and not vorgaenger.get("variabel") and not v.get("variabel"):
             aenderung = {"datum": v["erste"], "alt": vorgaenger["betrag"], "neu": v["verlauf"][0][1],
                          "prozent": round((v["verlauf"][0][1] / vorgaenger["betrag"] - 1) * 100, 1)
@@ -279,6 +497,8 @@ def _nachfolger_zusammen(kandidaten: list[dict[str, Any]]) -> list[dict[str, Any
             v["uids"] = vorgaenger["uids"] + v["uids"]
             v["finanzguru"] = v["finanzguru"] or vorgaenger["finanzguru"]
             v["quelle"] = "beide" if v["finanzguru"] else "peBs"
+            if not v.get("_bezeichnung"):
+                v["_bezeichnung"] = vorgaenger.get("_bezeichnung")
             if v["sicherheit"] != "hoch" and v["anzahl"] >= 4:
                 v["sicherheit"] = "mittel" if v["sicherheit"] == "niedrig" else v["sicherheit"]
             aus.remove(vorgaenger)
@@ -286,71 +506,230 @@ def _nachfolger_zusammen(kandidaten: list[dict[str, Any]]) -> list[dict[str, Any
     return aus
 
 
-def _gruppenschluessel(b: dict[str, Any]) -> tuple[str, str] | None:
+def _gleicher_betrag(a: dict[str, Any], b: dict[str, Any]) -> bool:
+    return abs(abs(a["betrag"]) - abs(b["betrag"])) <= max(0.01, abs(a["betrag"]) * 0.01)
+
+
+def _verlaengern(v: dict[str, Any], frei: list[dict[str, Any]], je_uid: dict[str, tuple[str, frozenset[str]]],
+                 kontext: dict[str, Any]) -> dict[str, Any]:
+    """Vertrag mit Nummer um frühere und spätere Zahlungen mit denselben Nummern ergänzen, die im Rhythmus liegen,
+    aber wegen eines größeren Preissprungs in keine Reihe gepasst haben (z. B. jährliche Kfz-Beiträge).
+
+    Rückwärts (Vorgeschichte) genügt der Rhythmus; vorwärts zählt ein neuer Betrag nur, wenn er sich bestätigt (die
+    Zahlung danach ist gleich) oder halbjährlich/jährlich (jede Zahlung ist dort der neue Preis) – eine einzelne
+    höhere Monatszahlung (z. B. Gehalt mit Weihnachtsgeld) ist kein neuer Preis. Verbrauchte Buchungen werden aus
+    ``frei`` entfernt."""
+    if not v.get("_signatur") or v.get("variabel"):
+        return v
+    z = v["_z"]
+    tol, je = _ZYKLUS[z["name"]][2], _ZYKLUS[z["name"]][3]
+    reihe = list(v["_reihe"])
+
+    def passend(ziel: str, nachbar: dict[str, Any]) -> dict[str, Any] | None:
+        treffer = [b for b in frei if abs(tage(ziel, b["datum"])) <= tol
+                   and (je_uid.get(b["uid"]) or ("", frozenset()))[1] == v["_signatur"]
+                   and 1 / VERLAENGERN_FAKTOR <= abs(b["betrag"]) / abs(nachbar["betrag"]) <= VERLAENGERN_FAKTOR]
+        return min(treffer, key=lambda b: (abs(tage(ziel, b["datum"])), b["datum"]), default=None)
+
+    neu = False
+    while (b := passend(_voriger_termin(reihe[0]["datum"], z["name"], v["tag"]), reihe[0])) is not None:
+        frei.remove(b)
+        reihe.insert(0, b)
+        neu = True
+    while (b := passend(naechster_termin(reihe[-1]["datum"], z["name"], v["tag"]), reihe[-1])) is not None:
+        dazu = [b]
+        if je > 2 and not _gleicher_betrag(b, reihe[-1]):
+            danach = passend(naechster_termin(b["datum"], z["name"], v["tag"]), b)
+            if danach is None or not _gleicher_betrag(danach, b):
+                break
+            dazu.append(danach)
+        for x in dazu:
+            frei.remove(x)
+            reihe.append(x)
+        neu = True
+    if not neu:
+        return v
+    v2 = _vertrag(reihe, z, v["schluessel"], kontext, variabel=False)
+    for feld in ("_familie", "_signatur", "_bezeichnung"):
+        v2[feld] = v.get(feld)
+    _zusatz_anhaengen(v2, v.get("_zusatz") or [])
+    return v2
+
+
+def _parallel(gruppe: list[dict[str, Any]]) -> bool:
+    """Laufen zwei Reihen länger als einen Zyklus nebeneinander (nicht nur am Übergang einer Preisänderung)?"""
+    for i, a in enumerate(gruppe):
+        for b in gruppe[i + 1:]:
+            gemeinsam = tage(max(a["erste"], b["erste"]), min(a["letzte"], b["letzte"]))
+            if gemeinsam > max(a["zyklus_tage"], b["zyklus_tage"]):
+                return True
+    return False
+
+
+def _luecken_gefuellt(gruppe: list[dict[str, Any]], frei: list[dict[str, Any]]) -> bool:
+    """Stehen übrige Zahlungen derselben Nummer regelmäßig genau dort, wo dem Vertrag eine Zahlung fehlt (z. B.
+    Gehalt: im Juni und November kommt statt des üblichen Betrags einer mit Sonderzahlung)?"""
+    if len(gruppe) != 1 or gruppe[0].get("variabel"):
+        return False
+    v = gruppe[0]
+    eigene = [b["datum"] for b in v["_reihe"]]
+    halb = v["zyklus_tage"] / 2
+    luecken = [b for b in frei
+               if v["erste"] < b["datum"] <= plus_tage(v["letzte"], int(v["zyklus_tage"]))
+               and all(abs(tage(d, b["datum"])) > halb for d in eigene)
+               and 1 / VERLAENGERN_FAKTOR <= abs(b["betrag"]) / abs(v["betrag"]) <= VERLAENGERN_FAKTOR]
+    return len(luecken) >= max(2, v["anzahl"] * 0.1)
+
+
+def _variabel(liste: list[dict[str, Any]], schluessel: str, nummer: str | None, familie: str,
+              je_uid: dict[str, tuple[str, frozenset[str]]], wurzel: dict[str, str],
+              kontext: dict[str, Any]) -> dict[str, Any] | None:
+    """Schwankende Beträge mit regelmäßigem Abstand (eine Buchung je Zeitraum) als ein Vertrag „variabel“."""
+    if len(liste) < 4:
+        return None
+    z = zyklus_erkennen([b["datum"] for b in liste])
+    if not z or z["name"] in ("wöchentlich", "14-täglich"):
+        return None
+    kat = f"{liste[-1].get('_haupt')} {liste[-1].get('_unter')}".lower()
+    mandat_oder_fg = any(b.get("mandat") or b.get("vertrag") for b in liste) or bool(nummer)
+    if any(g in kat for g in GEWOHNHEIT) and not mandat_oder_fg:
+        return None
+    if z["name"] in ("halbjährlich", "jährlich") and not mandat_oder_fg:
+        return None
+    # eine Buchung je Zeitraum – sonst sind es Einkäufe, keine Rechnung
+    if len(liste) > (tage(liste[0]["datum"], liste[-1]["datum"]) / z["tage"] + 1) * 1.25:
+        return None
+    v = _vertrag(liste, z, schluessel, kontext, variabel=True)
+    v["_familie"], v["_signatur"] = familie, _signatur(liste, je_uid)
+    v["_bezeichnung"] = _bezeichnung(liste, nummer, wurzel) if nummer else ""
+    return v
+
+
+def _gruppenschluessel(b: dict[str, Any], nummer: str | None) -> tuple[str, str] | None:
+    """(Gruppe, Familie): Gruppe nach Nummer, sonst Mandat, sonst Gegenpartei; die Familie (Gläubiger bzw.
+    Gegenpartei) entscheidet ohne Nummer, ob ein Nachfolger infrage kommt."""
     richtung = "ein" if b["betrag"] > 0 else "aus"
     if b.get("mandat") and b.get("glaeubiger"):
-        return (f"m|{b['glaeubiger']}|{b['mandat']}|{richtung}", f"g|{b['glaeubiger']}|{richtung}")
-    name = b.get("_haendler")
-    if not name:
-        return None
-    return (f"n|{name}|{richtung}", f"n|{name}|{richtung}")
+        basis: tuple[str, str] | None = (f"m|{b['glaeubiger']}|{b['mandat']}|{richtung}",
+                                         f"g|{b['glaeubiger']}|{richtung}")
+    elif b.get("_haendler"):
+        basis = (f"n|{b['_haendler']}|{richtung}", f"n|{b['_haendler']}|{richtung}")
+    else:
+        basis = None
+    if nummer:
+        return f"v|{nummer}|{richtung}", basis[1] if basis else f"v|{nummer}|{richtung}"
+    return basis
+
+
+def _gruppe_auswerten(schluessel: str, liste: list[dict[str, Any]], familie: str, nummern: dict[str, Any],
+                      kontext: dict[str, Any]) -> list[dict[str, Any]]:
+    """Verträge einer Gruppe: Beträge clustern, Reihen trennen, Zyklus prüfen; mit Nummer Vorgeschichte und
+    Fortsetzung ergänzen; sonst schwankende Beträge als „variabel“."""
+    je_uid, wurzel = nummern["je_uid"], nummern["wurzel"]
+    liste.sort(key=lambda b: b["datum"])
+    nummer = schluessel.split("|")[1] if schluessel.startswith("v|") else None
+    gruppe: list[dict[str, Any]] = []
+    for cluster in _cluster(liste):
+        for reihe in _teilreihen(cluster):
+            z = zyklus_erkennen([b["datum"] for b in reihe])
+            zusatz: list[dict[str, Any]] = []
+            if not z:
+                reihe, zusatz = _ohne_zusatz(reihe)
+                z = zyklus_erkennen([b["datum"] for b in reihe]) if zusatz else None
+            signatur = _signatur(reihe, je_uid)
+            if not z or not _glaubwuerdig(reihe, z, signatur):
+                continue
+            v = _vertrag(reihe, z, schluessel, kontext, variabel=False)
+            _zusatz_anhaengen(v, zusatz)
+            v["_familie"], v["_signatur"] = familie, signatur
+            v["_bezeichnung"] = _bezeichnung(reihe, nummer, wurzel) if nummer else ""
+            gruppe.append(v)
+    if nummer and gruppe:
+        vergeben = {u for v in gruppe for u in v["uids"]}
+        frei = [b for b in liste if b["uid"] not in vergeben]
+        if _parallel(gruppe) or _luecken_gefuellt(gruppe, frei):
+            # dieselbe Nummer, mehrere Reihen nebeneinander oder abweichende Beträge genau in den Lücken: bei einer
+            # Zahlung je Zeitraum ist es ein Vertrag mit schwankendem Betrag (z. B. Gehalt mit Urlaubs- und
+            # Weihnachtsgeld), sonst mehrere Verträge (z. B. unter einer Kundennummer)
+            ganz = _variabel(liste, schluessel, nummer, familie, je_uid, wurzel, kontext)
+            if ganz:
+                return [ganz]
+            if _parallel(gruppe):
+                return gruppe
+        return [_verlaengern(v, frei, je_uid, kontext) for v in sorted(gruppe, key=lambda v: -v["anzahl"])]
+    if gruppe:
+        return gruppe
+    v = _variabel(liste, schluessel, nummer, familie, je_uid, wurzel, kontext)
+    return [v] if v else []
 
 
 def erkennen(buchungen: list[dict[str, Any]], kontext: dict[str, Any]) -> list[dict[str, Any]]:
-    """Alle wiederkehrenden Zahlungen (Bank-Sicht, ohne Bargeld). Buchungen tragen _haupt/_unter/_name/_haendler."""
+    """Alle wiederkehrenden Zahlungen (Bank-Sicht, ohne Bargeld). Buchungen tragen _haupt/_unter/_name/_haendler.
+
+    Zuerst die Gruppen mit Nummer; ergibt eine davon keinen Vertrag (z. B. die Nummer steht nur in zwei von fünf
+    Buchungen), gehen ihre Buchungen zurück in die Gruppe nach Mandat bzw. Gegenpartei."""
+    nummern = nummern_zuordnen(buchungen)
+    je_uid = nummern["je_uid"]
     gruppen: dict[str, list[dict[str, Any]]] = {}
-    familie: dict[str, str] = {}
+    familien: dict[str, Counter[str]] = {}
+    basis_von: dict[str, tuple[str, str] | None] = {}
+
+    def dazu(s: tuple[str, str], b: dict[str, Any]) -> None:
+        gruppen.setdefault(s[0], []).append(b)
+        familien.setdefault(s[0], Counter())[s[1]] += 1
+
     for b in buchungen:
         if abs(b["betrag"]) < KLEINSTBETRAG or b.get("_bargeld"):
             continue
-        s = _gruppenschluessel(b)
-        if not s:
-            continue
-        gruppen.setdefault(s[0], []).append(b)
-        familie[s[0]] = s[1]
+        n = je_uid.get(b["uid"])
+        basis_von[b["uid"]] = basis = _gruppenschluessel(b, None)
+        s = _gruppenschluessel(b, n[0]) if n else basis
+        if s:
+            dazu(s, b)
     kandidaten: list[dict[str, Any]] = []
+    for schluessel in [k for k in gruppen if k.startswith("v|")]:
+        liste = gruppen.pop(schluessel)
+        familie = familien.pop(schluessel).most_common(1)[0][0]
+        gefunden = _gruppe_auswerten(schluessel, liste, familie, nummern, kontext)
+        kandidaten += gefunden
+        # was zu keinem Vertrag mit dieser Nummer gehört (z. B. ein Gewinn auf ein Los, dessen Nummer auch in der
+        # jährlichen Auszahlung steht), läuft wie bisher über Mandat bzw. Gegenpartei
+        vergeben = {u for v in gefunden for u in v["uids"]}
+        for b in liste:
+            if b["uid"] not in vergeben and (basis := basis_von.get(b["uid"])):
+                dazu(basis, b)
     for schluessel, liste in gruppen.items():
-        liste.sort(key=lambda b: b["datum"])
-        gefunden = False
-        for cluster in _cluster(liste):
-            for reihe in _teilreihen(cluster):
-                z = zyklus_erkennen([b["datum"] for b in reihe])
-                zusatz: list[dict[str, Any]] = []
-                if not z:
-                    reihe, zusatz = _ohne_zusatz(reihe)
-                    z = zyklus_erkennen([b["datum"] for b in reihe]) if zusatz else None
-                if not z or not _glaubwuerdig(reihe, z):
-                    continue
-                v = _vertrag(reihe, z, schluessel, kontext, variabel=False)
-                if zusatz:
-                    # gehört zum Vertrag, zählt aber nicht für Zyklus und Betrag (Hinweis kommt aus den Prüfungen)
-                    v["uids"] += [b["uid"] for b in zusatz]
-                    v["zusatz"] = [[b["datum"], r2(abs(b["betrag"]))] for b in zusatz]
-                    v["summe"] = r2(v["summe"] + sum(abs(b["betrag"]) for b in zusatz))
-                v["_familie"] = familie[schluessel]
-                kandidaten.append(v)
-                gefunden = True
-        if gefunden or len(liste) < 4:
-            continue
-        # schwankende Beträge mit regelmäßigem Abstand (eine Buchung je Zeitraum)
-        z = zyklus_erkennen([b["datum"] for b in liste])
-        if not z or z["name"] in ("wöchentlich", "14-täglich"):
-            continue
-        kat = f"{liste[-1].get('_haupt')} {liste[-1].get('_unter')}".lower()
-        mandat_oder_fg = any(b.get("mandat") or b.get("vertrag") for b in liste)
-        if any(g in kat for g in GEWOHNHEIT) and not mandat_oder_fg:
-            continue
-        if z["name"] in ("halbjährlich", "jährlich") and not mandat_oder_fg:
-            continue
-        # eine Buchung je Zeitraum – sonst sind es Einkäufe, keine Rechnung
-        if len(liste) > (tage(liste[0]["datum"], liste[-1]["datum"]) / z["tage"] + 1) * 1.25:
-            continue
-        v = _vertrag(liste, z, schluessel, kontext, variabel=True)
-        v["_familie"] = familie[schluessel]
-        kandidaten.append(v)
+        kandidaten += _gruppe_auswerten(schluessel, liste, familien[schluessel].most_common(1)[0][0], nummern,
+                                        kontext)
     vertraege = _nachfolger_zusammen(kandidaten)
     vertraege += _finanzguru_ergaenzen(buchungen, vertraege, kontext)
+    _namen_unterscheiden(vertraege)
+    for v in vertraege:
+        for feld in ("_reihe", "_z", "_zusatz", "_signatur", "_bezeichnung"):
+            v.pop(feld, None)
     return vertraege
+
+
+def _namen_unterscheiden(vertraege: list[dict[str, Any]]) -> None:
+    """Mehrere Verträge mit gleichem Namen (z. B. nur der Versicherer für Kfz-, Unfall- und Gebäudeversicherung): Name um Art und
+    Nummer aus dem Verwendungszweck ergänzen, sofern die Nummer nicht schon darin steht."""
+    gleich: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    for v in vertraege:
+        gleich.setdefault((text_norm(v["name"]), v["richtung"]), []).append(v)
+    for liste in gleich.values():
+        if len(liste) < 2:
+            continue
+        neu: dict[int, str] = {}
+        for v in liste:
+            zusatz = v.get("_bezeichnung") or ""
+            nummer = zusatz.rsplit(" ", 1)[-1]
+            if zusatz and _nummer_norm(nummer) not in _nummer_norm(re.sub(r"[^A-Za-z0-9]", "", v["name"])):
+                neu[id(v)] = f"{v['name']} {zusatz}"[:80]
+        # nur, wenn der Name damit eindeutig wird (zwei Verträge unter derselben Kundennummer bleiben, wie sie sind)
+        namen = Counter(text_norm(neu.get(id(v), v["name"])) for v in liste)
+        for v in liste:
+            if id(v) in neu and namen[text_norm(neu[id(v)])] == 1:
+                v["name"] = neu[id(v)]
 
 
 def _finanzguru_ergaenzen(buchungen: list[dict[str, Any]], vertraege: list[dict[str, Any]],

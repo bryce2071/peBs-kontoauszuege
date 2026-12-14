@@ -45,4 +45,11 @@
   Zahlungsabgleich auf; „Zuordnung lösen“ in der Karte ruft dort `pebs_assistent.zahlung` (aktion `loesen`). Ändern sich
   Felder oder Antwort, im Assistenten (`kern.py`, Zahlungsabgleich) mitziehen. `zuruecksetzen` einer Buchung lässt die
   Belege stehen.
+- Verträge (ab 1.16): `vertraege.nummern_zuordnen` erkennt Vertrags-/Kunden-/Ratenplannummern im Verwendungszweck
+  (ohne SEPA-Felder, Telefon-, Bestell-, End-to-End-Nummern; „neu (bisher: alt)“ verbindet). Gruppen mit Nummer
+  kommen vor Mandat/Gegenpartei, weil Versicherer oft alle Verträge über ein Sammelmandat einziehen; was in einer
+  Nummer-Gruppe zu keinem Vertrag gehört, läuft wie früher über Mandat bzw. Gegenpartei. Nachfolger (Preissprung > 12 %)
+  nur bei gleicher Signatur (Nummern) bzw. ohne Nummer bei gleicher Familie und Unterkategorie; Vorgeschichte und
+  Fortsetzung je Nummer in `_verlaengern`; gleiche Namen bekommen Art + Nummer. Felder mit `_` gehen nicht in die
+  Ausgabe (`gesamt.berechnen`). Tests: `tests/test_vertragsnummern.py` (erfundene Daten).
 - Ändert sich das Lesen so, dass alte Ergebnisse falsch wären: `LESER_VERSION` in `const.py` erhöhen – dann werden alle Exporte neu eingelesen.
