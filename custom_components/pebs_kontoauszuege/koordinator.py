@@ -19,13 +19,14 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from . import buchungen as bu
-from . import ablageorte, bestellungen, finanzguru, gesamt, hilfen, quellen
+from . import ablageorte, bestellungen, finanzguru, gesamt, google, hilfen, quellen
 from . import kategorien as kat
 from .const import (
     ORDNER_THEMEN,
     ABLAGE_HILFE,
     ABLAGE_HILFE_EINGANG,
     ASSISTENT_DOMAIN,
+    ASSISTENT_POSTFACH,
     BESTELL_NACHLAUF_S,
     BESTELLLISTE_DIENST,
     BESTELLLISTE_DOMAIN,
@@ -39,6 +40,13 @@ from .const import (
     CONF_WEBDAV,
     DOMAIN,
     EREIGNIS_IMPORT,
+    GOOGLE_INTERVALL_H,
+    GOOGLE_PAKET,
+    GOOGLE_RUNDEN,
+    GOOGLE_START_S,
+    GOOGLE_TEXT,
+    GOOGLE_VORLAUF_TAGE,
+    GOOGLE_WARTEN_S,
     LESER_VERSION,
     NAME,
     PRO_SEITE_STANDARD,
@@ -68,6 +76,9 @@ LEER: dict[str, Any] = {
     # Letzte Zuordnung zu peBs Bestellliste {zeit, quelle, daten, zuordnung: uid → Bestellung} – gilt weiter, solange
     # die Bestellliste nicht erreichbar ist (z. B. kurz nach dem Start von Home Assistant)
     "bestellungen": {},
+    # Google-Belege aus dem Postfach (google.py): belege {id: Beleg}, gelesen {uid: id oder ""} (gelesene Mails, auch
+    # solche ohne Zahlung), leser (Version des Lesens), zeit, fehler, grund, neu_zuletzt, ordner
+    "google": {},
 }
 IMPORTE_MAX = 60
 
@@ -93,6 +104,7 @@ class Kontoauszuege:
         self._sperre = asyncio.Lock()
         self._abmelden: list[Any] = []
         self._bestell_nachlauf: Any = None
+        self._google_task: asyncio.Task[dict[str, Any]] | None = None
 
     # ------------------------------------------------------------------ Grundlagen
 
@@ -130,6 +142,10 @@ class Kontoauszuege:
         self._abmelden.append(self.hass.bus.async_listen(EREIGNIS_LOVELACE, self._lovelace_geaendert))
         # Startet die Bestellliste nach dieser Integration, holt die Auswertung ihre Bestellungen etwas später nach
         self._abmelden.append(async_call_later(self.hass, START_VERZOEGERUNG_S + 30, self._bestell_nachstart))
+        # Google-Belege aus dem Postfach (über den peBs Assistenten): kurz nach dem Start, dann regelmäßig
+        self._abmelden.append(async_call_later(self.hass, GOOGLE_START_S, self._google_zeitplan))
+        self._abmelden.append(async_track_time_interval(self.hass, self._google_zeitplan,
+                                                        dt.timedelta(hours=GOOGLE_INTERVALL_H)))
 
     async def async_stop(self) -> None:
         for ab in self._abmelden:
@@ -138,6 +154,8 @@ class Kontoauszuege:
         if self._bestell_nachlauf:
             self._bestell_nachlauf()
             self._bestell_nachlauf = None
+        if self._google_task and not self._google_task.done():
+            self._google_task.cancel()
         await self.speicher.async_save(self.daten)
 
     async def _zeitplan(self, _jetzt: Any = None) -> None:
@@ -337,6 +355,93 @@ class Kontoauszuege:
         await self.async_berechnen("Warengruppe geändert")
         return {"warengruppen": anp["warengruppen"]}
 
+    # ------------------------------------------------------------------ Google-Belege aus dem Postfach
+
+    def _google_verfuegbar(self) -> bool:
+        return self.hass.services.has_service(ASSISTENT_DOMAIN, ASSISTENT_POSTFACH)
+
+    def google_abruf(self) -> dict[str, Any]:
+        """Stand des Abrufs für Karte und Diagnose (ohne Inhalte)."""
+        g = self.daten.get("google") or {}
+        return {"verfuegbar": self._google_verfuegbar(), "laeuft": bool(self._google_task and not
+                                                                          self._google_task.done()),
+                "zeit": g.get("zeit"), "fehler": g.get("fehler"), "grund": g.get("grund"),
+                "gelesen": len(g.get("gelesen") or {}), "belege": len(g.get("belege") or {}),
+                "neu_zuletzt": g.get("neu_zuletzt") or 0, "intervall_h": GOOGLE_INTERVALL_H}
+
+    async def _google_zeitplan(self, _jetzt: Any = None) -> None:
+        if self._google_verfuegbar():
+            await self.async_google_holen("Zeitplan", warten=True, zeitlimit=None)
+
+    async def async_google_holen(self, grund: str, neu: bool = False, warten: bool = False,
+                                 zeitlimit: float | None = GOOGLE_WARTEN_S) -> dict[str, Any]:
+        """Neue Belege holen; läuft schon ein Abruf, wird auf ihn gewartet bzw. sein Stand gemeldet. Ohne ``warten``
+        (oder nach ``zeitlimit`` Sekunden) läuft der Abruf im Hintergrund weiter – die Karte zeigt den Stand."""
+        if not self._google_verfuegbar():
+            return {"ok": False, "fehler": "Der peBs Assistent mit E-Mail-Postfach ist nicht eingerichtet – über ihn "
+                                           "kommen die Belege.", **self.google_abruf()}
+        if not self._google_task or self._google_task.done():
+            self._google_task = self.entry.async_create_background_task(
+                self.hass, self._google_lauf(grund, neu), f"{DOMAIN}_google")
+            async_dispatcher_send(self.hass, SIGNAL_NEU)
+        if not warten:
+            return {"ok": True, **self.google_abruf()}
+        try:
+            erg = await asyncio.wait_for(asyncio.shield(self._google_task), zeitlimit)
+        except TimeoutError:
+            return {"ok": True, "im_hintergrund": True, **self.google_abruf()}
+        return {**erg, **self.google_abruf()}
+
+    async def _google_lauf(self, grund: str, neu: bool) -> dict[str, Any]:
+        g = self.daten.setdefault("google", {})
+        if neu or g.get("leser") != google.LESER_VERSION:
+            g.update({"belege": {}, "gelesen": {}, "leser": google.LESER_VERSION})
+        g.setdefault("belege", {})
+        g.setdefault("gelesen", {})
+        erste = min((b["datum"] for b in self.daten["buchungen"].values() if b.get("datum")), default=None)
+        ab = (dt.date.fromisoformat(erste) if erste else dt_util.now().date() - dt.timedelta(days=400)) - \
+            dt.timedelta(days=GOOGLE_VORLAUF_TAGE)
+        neue, gelesen, fehler = 0, 0, None
+        try:
+            for quelle, such in google.SUCHEN.items():
+                for _runde in range(GOOGLE_RUNDEN):
+                    antwort = await self.hass.services.async_call(
+                        ASSISTENT_DOMAIN, ASSISTENT_POSTFACH,
+                        {"suche": such["suche"], "absender": such["absender"], "ab": ab.isoformat(),
+                         "bekannte": list(g["gelesen"])[-5000:], "max": GOOGLE_PAKET, "text_len": GOOGLE_TEXT,
+                         "textart": "einfach"}, blocking=True, return_response=True)
+                    if not isinstance(antwort, dict) or not antwort.get("ok"):
+                        fehler = str((antwort or {}).get("fehler") or "Postfach nicht lesbar")[:200]
+                        break
+                    if antwort.get("ordner"):
+                        g["ordner"] = antwort["ordner"]
+                    mails = [m for m in antwort.get("mails") or [] if isinstance(m, dict) and m.get("uid")]
+                    belege = await self.hass.async_add_executor_job(
+                        lambda q=quelle, ms=mails: [(str(m["uid"]), google.mail_lesen(q, m)) for m in ms])
+                    for uid, beleg in belege:
+                        g["gelesen"][uid] = beleg["id"] if beleg else ""
+                        if beleg:
+                            g["belege"][beleg["id"]] = beleg
+                            neue += 1
+                    gelesen += len(mails)
+                    if len(mails) < GOOGLE_PAKET:
+                        break
+                if fehler:
+                    break
+        except asyncio.CancelledError:
+            raise
+        except Exception as err:  # noqa: BLE001 – ohne Postfach geht es mit den gespeicherten Belegen weiter
+            _LOGGER.warning("Google-Belege nicht abrufbar: %s", err)
+            fehler = f"Postfach nicht erreichbar ({str(err)[:150]})"
+        g.update({"zeit": self._jetzt(), "fehler": fehler, "grund": grund, "neu_zuletzt": neue})
+        self._speichern_spaeter()
+        _LOGGER.debug("Google-Belege: %s Mails gelesen, %s neue Belege", gelesen, neue)
+        if neue or neu:
+            await self.async_berechnen("Google-Belege")
+        else:
+            async_dispatcher_send(self.hass, SIGNAL_NEU)
+        return {"ok": not fehler, "fehler": fehler, "gelesen_jetzt": gelesen, "neu": neue}
+
     # ------------------------------------------------------------------ Auswertung
 
     def _kontext(self, bestell: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -348,7 +453,10 @@ class Kontoauszuege:
                         "alt": gemerkt.get("zuordnung") or {},
                         "quelle": (bestell or gemerkt).get("quelle"),
                         "zeit": self._jetzt() if bestell else gemerkt.get("zeit")}
+        belege = list(((self.daten.get("google") or {}).get("belege") or {}).values())
         return {"heute": self._heute(), "stand": self.daten.get("stand"),
+                # Google-Belege aus dem Postfach – mit dem peBs Assistenten (sonst nur, wenn schon welche da sind)
+                "google": {"belege": belege} if belege or self._google_verfuegbar() else None,
                 "anpassungen": copy.deepcopy(self.daten["anpassungen"]),
                 "antworten": copy.deepcopy(self.daten["antworten"]),
                 "bekannte_vertraege": copy.deepcopy(self.daten["vertraege_bekannt"]),

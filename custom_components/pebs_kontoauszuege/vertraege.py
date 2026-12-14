@@ -327,6 +327,8 @@ def _glaubwuerdig(reihe: list[dict[str, Any]], z: dict[str, Any], signatur: froz
         return True
     if signatur and len(reihe) >= 3:
         return True
+    if all((b.get("_google") or {}).get("abo") for b in reihe):
+        return True  # laut Beleg von Google ein Abo
     arten = " ".join(str(b.get("umsatzart") or "").lower() for b in reihe[-4:])
     dauerauftrag = "dauerauftrag" in arten or "überweisung" in arten or "ueberweisung" in arten or "gutschrift" in arten
     betraege = [abs(b["betrag"]) for b in reihe]
@@ -426,9 +428,10 @@ def _vertrag(liste: list[dict[str, Any]], z: dict[str, Any], art: str, kontext: 
     sparen = all(b.get("_sparen") for b in liste[-3:])
     umbuchung = all(b.get("_umbuchung") for b in liste[-3:])
     je = z["je_jahr"]
+    google = [b["_google_vertrag"][1] for b in liste if b.get("_google_vertrag")]
     return {
         "schluessel": art,
-        "name": _name(liste),
+        "name": _haeufigste(google) or _name(liste),
         "richtung": richtung,
         "kategorie": haupt, "unterkategorie": unter,
         "zahlart": zahlart,
@@ -620,6 +623,10 @@ def _gruppenschluessel(b: dict[str, Any], nummer: str | None) -> tuple[str, str]
     """(Gruppe, Familie): Gruppe nach Nummer, sonst Mandat, sonst Gegenpartei; die Familie (Gläubiger bzw.
     Gegenpartei) entscheidet ohne Nummer, ob ein Nachfolger infrage kommt."""
     richtung = "ein" if b["betrag"] > 0 else "aus"
+    # Google: je Produkt aus dem Beleg im Postfach (google.py) statt alles unter „Google Play Store“
+    g = b.get("_google_vertrag")
+    if g:
+        return (f"n|{g[0]}|{richtung}", f"n|{g[0]}|{richtung}")
     if b.get("mandat") and b.get("glaeubiger"):
         basis: tuple[str, str] | None = (f"m|{b['glaeubiger']}|{b['mandat']}|{richtung}",
                                          f"g|{b['glaeubiger']}|{richtung}")

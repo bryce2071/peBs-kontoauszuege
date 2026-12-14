@@ -6,7 +6,7 @@ from typing import Any
 
 DOMAIN = "pebs_kontoauszuege"
 NAME = "peBs Kontoauszüge"
-VERSION = "1.16.2"
+VERSION = "1.17.0"
 REPO = "https://github.com/bryce2071/peBs-kontoauszuege"
 
 # Ändert sich das Lesen des Exports so, dass alte Ergebnisse falsch wären: erhöhen → alle Exporte neu lesen
@@ -45,6 +45,17 @@ BESTELLLISTE_DIENST = "bestellungen"
 BESTELL_NACHLAUF_S = 90
 EREIGNIS_LOVELACE = "lovelace_updated"
 
+# Google-Belege aus dem Postfach (google.py): der peBs Assistent liest die Mails (Dienst „postfach_lesen“), hier werden
+# sie nur ausgewertet. Neue Mails kommen in kleinen Paketen (ein Beleg von Google Play hat rund 120 KB).
+ASSISTENT_POSTFACH = "postfach_lesen"
+GOOGLE_INTERVALL_H = 3  # so oft wird nach neuen Belegen gesehen
+GOOGLE_START_S = 240  # nach dem Start (der Assistent braucht etwas, bis sein Postfach bereit ist)
+GOOGLE_PAKET = 20  # Mails je Abruf
+GOOGLE_RUNDEN = 15  # Abrufe je Quelle und Lauf (beim ersten Mal kommen so bis zu 300 Mails je Quelle)
+GOOGLE_TEXT = 5000  # Zeichen je Mail (Artikel, Preis und Zahlungsart stehen weit vorne)
+GOOGLE_VORLAUF_TAGE = 30  # Mails ab so vielen Tagen vor der ersten Buchung
+GOOGLE_WARTEN_S = 25  # so lange wartet der Dienst mit „warten“ nicht – danach läuft es im Hintergrund weiter
+
 ZEITLIMIT_S = 30
 MAX_GROESSE = 40 * 1024 * 1024
 SUCHE_TAGE = 7  # so oft wird der Ordner neu gesucht, wenn keiner eingetragen ist
@@ -66,6 +77,7 @@ DIENST_UMBENENNEN = "umbenennen"
 DIENST_ANTWORT = "antwort"
 ANTWORTEN = ("erledigt", "ignorieren", "spaeter", "notiz", "zuruecksetzen")
 DIENST_EINSTELLUNGEN = "einstellungen"
+DIENST_GOOGLE = "google_holen"  # Google-Belege aus dem Postfach holen (über den peBs Assistenten)
 
 # Ansicht der Karte: Einträge pro Seite in der Buchungsliste (Standard, wenn nichts gespeichert ist)
 PRO_SEITE_STANDARD = 50

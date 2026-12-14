@@ -32,4 +32,9 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: ConfigE
                          ("frisch", "zeilen", "buchungen", "zugeordnet", "umbuchungen", "mit_kategorie", "ohne",
                           "allgemein")},
         "warengruppen_eigen": len((ka.daten.get("anpassungen") or {}).get("warengruppen") or []),
+        # Google-Belege aus dem Postfach (nur Zahlen, ohne Artikel, Beträge oder Bestellnummern)
+        "google": {"abruf": {k: v for k, v in ka.google_abruf().items() if k != "fehler"},
+                   "fehler": bool(ka.google_abruf().get("fehler")),
+                   **{k: (e.get("google") or {}).get(k) for k in
+                      ("buchungen", "zugeordnet", "ohne", "umbuchungen", "belege", "play", "paypal", "ohne_buchung")}},
     }

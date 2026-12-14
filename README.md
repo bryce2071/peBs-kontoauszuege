@@ -56,6 +56,19 @@ vielen Auswertungen, Gegenprüfungen, Diagrammen und Vorschlägen.
   meist nicht, gilt bei seinen übrigen Buchungen die allgemeine Kategorie „Shopping/Online & Handel“. Die letzte
   Zuordnung wird gespeichert und gilt weiter, wenn die Bestellliste einmal nicht erreichbar ist; ändert sich ihr
   Dashboard, rechnet die Integration nach 90 Sekunden neu.
+- **Google Play, YouTube & Co.: was hinter einer Abbuchung steckt** (ab 1.17, mit dem
+  [peBs Assistenten](https://github.com/bryce2071/peBs-Assistent) und seinem E-Mail-Postfach): Im Kontoauszug steht
+  bei Zahlungen an Google nur „Google Play Store“ oder „Google Payment“. Die Integration holt alle 3 Stunden über den
+  Dienst `pebs_assistent.postfach_lesen` die Belege von Google Play und die PayPal-Belege zu Zahlungen an Google – nur
+  lesend, nur diese Absender, jede Mail einmal – und liest daraus Produkt, App, Entwickler, Art (Kauf, Abo, Verlängerung,
+  Ende des Probeabos, Abo-Änderung, Kauf eines Familienmitglieds, Erstattung), Betrag, Zahlungsart, Bestellnummer und
+  PayPal-Transaktionscode. Play- und PayPal-Beleg derselben Zahlung werden eins. Zugeordnet wird über Betrag und
+  Datum (bei PayPal auch nur der Teil vom Bankkonto, wenn PayPal- oder Play-Guthaben den Rest zahlte; mehrdeutige
+  Fälle bleiben offen), eine einzelne Abo-Zahlung ohne Beleg über ihre Serie und die Abbuchung bei Bank oder Karte
+  zur selben PayPal-Zahlung gleich mit. Die Karte zeigt das Produkt unter dem Namen, aufgeklappt den Beleg mit Links
+  zum selbst Nachsehen (Google Play, YouTube, Google-Zahlungscenter, PayPal, die Mail in Gmail); Abos werden je
+  Produkt ein eigener Vertrag. Filter „Google mit/ohne Beleg“, Suche nach Produkt, Bestellnummer und Code; Stand,
+  „Jetzt holen“ und „Wofür Google Geld bekam“ im Tab „Import & Hilfe“ (Dienst `google_holen`). Die Kategorie bleibt.
 - **Markieren und kopieren:** Texte der Karte lassen sich markieren und kopieren (Home Assistant sperrt das sonst im
   Dashboard); „Kopieren“ übernimmt eine ganze Buchung, das Symbol neben dem Verwendungszweck nur diesen.
 - **✕ zum Leeren:** Such- und Eingabefelder zeigen rechts ein ✕, sobald etwas drinsteht (Suchfelder immer, andere
@@ -101,7 +114,8 @@ den erwarteten Buchungen; Knöpfe „Jetzt prüfen“ und „Alle Exporte neu ei
 | `pebs_kontoauszuege.aktualisieren` | Ordner prüfen, neue Exporte übernehmen |
 | `pebs_kontoauszuege.importieren` | Exporte (neu) einlesen |
 | `pebs_kontoauszuege.daten` | Auswertung (für die Karte) |
-| `pebs_kontoauszuege.buchungen` | Buchungen suchen und filtern (auch `beleg`: `mit`/`ohne` zugeordnete Rechnung, `bestellung`: `mit`/`ohne` zugeordnete Bestellung bei Amazon & Co., `ids`: nur diese Buchungen, `auswertung`: nur was in die Auswertung zählt – ohne Umbuchungen, Teile statt aufgeteiltem Original) – auch für andere Integrationen; jede Buchung mit `bestellung` (Shop, Nummer, Datum, Artikel, Warengruppe, Kategorie) und `kategorie_hinweis` |
+| `pebs_kontoauszuege.buchungen` | Buchungen suchen und filtern (auch `beleg`: `mit`/`ohne` zugeordnete Rechnung, `bestellung`: `mit`/`ohne` zugeordnete Bestellung bei Amazon & Co. bzw. Google-Beleg, `google`/`google_ohne` nur Zahlungen an Google mit/ohne Beleg, `ids`: nur diese Buchungen, `auswertung`: nur was in die Auswertung zählt – ohne Umbuchungen, Teile statt aufgeteiltem Original) – auch für andere Integrationen; jede Buchung mit `bestellung` (Shop, Nummer, Datum, Artikel, Warengruppe, Kategorie), `google` (Produkt, Art, Artikel, App, Abo, Bestellnummer, PayPal-Code, Zahlungsart, Zuordnung), `google_ohne_beleg` und `kategorie_hinweis` |
+| `pebs_kontoauszuege.google_holen` | Google-Belege jetzt aus dem Postfach holen (`neu`: alle neu lesen; `warten`: bis zu 25 s auf das Ergebnis warten, sonst läuft der Abruf im Hintergrund weiter) |
 | `pebs_kontoauszuege.auszug` | Monatsauszug eines Kontos |
 | `pebs_kontoauszuege.vertrag` | Vertrag umbenennen, einordnen, ignorieren, als gekündigt markieren |
 | `pebs_kontoauszuege.buchung` | Name (Überschrift), Kategorie oder Notiz einer Buchung; `name_alle` für die ganze Gegenpartei |
@@ -119,6 +133,9 @@ Nach jedem Import feuert das Ereignis `pebs_kontoauszuege_import` (Dateien, Zahl
 Die Buchungen bleiben lokal in Home Assistant (`.storage`, nur für Home Assistant lesbar). IBANs werden nicht
 übernommen – nur eine Prüfsumme, um eigene Konten und Gegenparteien wiederzuerkennen. Die Integration liest nur
 (WebDAV PROPFIND/GET) und speichert keine Zugangsdaten. Diagnose-Daten enthalten keine Buchungstexte oder Beträge.
+Aus dem Postfach liest sie nur über den peBs Assistenten und nur Belege von Google Play und PayPal zu Zahlungen an
+Google; gespeichert werden daraus nur die Angaben zum Kauf (ohne Mailadressen und Kontonummern) und welche Mails schon
+gelesen sind.
 
 ## Haftungsausschluss
 

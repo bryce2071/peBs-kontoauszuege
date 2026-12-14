@@ -11,7 +11,7 @@
  */
 (() => {
   const TAG = "pebs-kontoauszuege-karte";
-  const VERSION = "1.16.2";
+  const VERSION = "1.17.0";
   if (customElements.get(TAG)) return;
   const DOMAIN = "pebs_kontoauszuege";
   const HERKUNFT = "peBs Kontoauszüge";
@@ -60,6 +60,25 @@
   // Rechnung bzw. Beleg, den eine andere peBs-Integration (peBs Assistent) einer Buchung zugeordnet hat
   const belegArt = (x) => (/rechnung|mahnung|zahlungserinnerung/i.test(x?.art || "") || !x?.art ? "Rechnung" : String(x.art));
   const belegText = (x) => [`${x.art || "Rechnung"} „${x.titel || "ohne Titel"}“`, x.datum ? `vom ${datum(x.datum)}` : "", ok(x.betrag) ? `über ${eur(x.betrag, 2)}` : "", x.hinweis ? `– ${x.hinweis}` : ""].filter(Boolean).join(" ");
+  // Google-Belege aus dem Postfach (Google Play, PayPal): Art, Rhythmus, Symbol und wo man selbst nachsieht
+  const GOOGLE_ART = { kauf: "Kauf", abo: "Abo abgeschlossen", verlaengerung: "Abo verlängert", probe_ende: "Probeabo beendet – erste Zahlung", aenderung: "Abo geändert (anteiliger Betrag)", familie: "Kauf eines Familienmitglieds", zahlung: "Zahlung", karte: "Zahlung mit der PayPal Card", rueckzahlung: "Erstattung" };
+  const RHYTHMUS = { Woche: "wöchentlich", Monat: "monatlich", Quartal: "vierteljährlich", Jahr: "jährlich" };
+  const googleYoutube = (g) => /youtube/i.test(`${g?.produkt || ""} ${g?.haendler || ""}`);
+  const googleSymbol = (g) => (googleYoutube(g) ? "mdi:youtube" : g?.quelle === "play" || g?.haendler === "Google Play" ? "mdi:google-play" : "mdi:google");
+  const googleKurz = (g) => (g.art === "rueckzahlung" ? "Erstattung" : g.art === "familie" ? `gekauft von ${g.kaeufer || "der Familie"}` : g.abo ? `Abo ${RHYTHMUS[g.abo] || g.abo}` : g.art === "kauf" ? "Kauf" : "");
+  // [Text, Adresse]: Bestellverlauf und Abos bei Google Play bzw. YouTube, Google-Zahlungscenter, PayPal, die Mail selbst
+  const googleLinks = (g, b) => {
+    const links = [];
+    const yt = googleYoutube(g);
+    if (!g || g.quelle === "play" || g.haendler === "Google Play") links.push(["Google Play: Bestellverlauf", "https://play.google.com/store/account/orderhistory"]);
+    if (!g || g.abo) links.push(yt ? ["YouTube: Käufe und Mitgliedschaften", "https://www.youtube.com/paid_memberships"] : ["Google Play: Abos", "https://play.google.com/store/account/subscriptions"]);
+    links.push(["Google-Zahlungscenter", "https://payments.google.com/"]);
+    if (g?.code || /paypal/i.test(`${b?.konto || ""} ${b?.zweck || ""}`) || /\bPP\.\d/.test(b?.zweck || "")) links.push(["PayPal: Aktivitäten", "https://www.paypal.com/myaccount/activities/"]);
+    const such = g?.nr || g?.code;
+    if (such) links.push(["Beleg im Postfach (Gmail)", `https://mail.google.com/mail/#search/${encodeURIComponent(`"${such}"`)}`]);
+    return links;
+  };
+  const linkListe = (links) => links.map(([t, u]) => `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(t)}</a>`).join(" · ");
   const MONATE = ["Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"];
   const MONATE_L = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
   const monatK = (m) => (m ? `${MONATE[Number(m.slice(5, 7)) - 1]} ${m.slice(2, 4)}` : "–");
@@ -446,6 +465,11 @@
     .bestellung { margin:6px 0; padding:6px 8px; border-left:3px solid ${BLAU}; border-radius:6px; background:rgba(30,136,229,.06); }
     .bestellung ul { margin:4px 0 4px 18px; padding:0; }
     .bestellbox { padding:0 10px; } .bestellbox h4 { margin:12px 0 4px; font-size:.86rem; }
+    .u.best.grau { font-style:italic; opacity:.85; }
+    .googlebox { border-left-color:#34a853; background:rgba(52,168,83,.07); }
+    .googlebox ul { margin:4px 0 4px 18px; padding:0; } .googlebox a, .googlelinks a { color:var(--primary-color); }
+    .googlebox button.kopie { margin:-4px 0 -4px 2px; vertical-align:middle; }
+    .googletab tr.klickbar { cursor:pointer; } .googletab ha-icon { --mdc-icon-size:14px; vertical-align:-2px; }
     .wgzeile .u { white-space:normal; } .wgregel { margin-top:2px; } .wgregel button.k { padding:1px 8px; font-size:.72rem; }
     .wgfeld { display:flex; gap:4px; align-items:center; flex-wrap:wrap; justify-content:flex-end; }
     .wgfeld input { font:inherit; font-size:.82rem; padding:5px 8px; border-radius:10px; border:1px solid var(--divider-color); background:var(--card-background-color); color:var(--primary-text-color); width:min(240px, 52vw); box-sizing:border-box; }
@@ -2372,6 +2396,7 @@
     }
 
     disconnectedCallback() {
+      clearTimeout(this._googleTimer);
       if (this._ro) {
         this._ro.disconnect();
         this._ro = null;
@@ -2411,6 +2436,8 @@
       try {
         this._d = await this._dienst("daten");
         this._fehler = null;
+        clearTimeout(this._googleTimer);
+        if (this._d?.google?.abruf?.laeuft) this._googleTimer = setTimeout(() => this._laden(true), 15000);
       } catch (e) {
         this._fehler = `Daten nicht lesbar: ${e.message || e}`;
       }
@@ -2586,8 +2613,8 @@
       this._zuBuchungen({ richtung: "aus", steuer: art, zeitraum: `j${jahr}` });
     }
 
-    _a_filterbestellung(art) {
-      this._zuBuchungen({ richtung: art === "ohne" ? "aus" : "", bestellung: art, zeitraum: "12m" });
+    _a_filterbestellung(art, zeitraum) {
+      this._zuBuchungen({ richtung: art === "ohne" ? "aus" : "", bestellung: art, zeitraum: zeitraum || "12m" });
     }
 
     // „Buchungen“ unter einem Hinweis: genau die Buchungen dazu. Welche das sind, sagt filter aus pruefungen.py
@@ -2609,6 +2636,30 @@
       this._offen.add("kat:bestell");
       this._darstellen();
       requestAnimationFrame(() => this.shadowRoot.querySelector("#bestell-abschnitt")?.scrollIntoView({ behavior: "smooth", block: "start" }));
+    }
+
+    _a_zugoogle() {
+      this._tab = "import";
+      this._offen.add("imp:google");
+      this._darstellen();
+      requestAnimationFrame(() => this.shadowRoot.querySelector("#google-abschnitt")?.scrollIntoView({ behavior: "smooth", block: "start" }));
+    }
+
+    // Google-Belege jetzt holen bzw. alle neu lesen: ⟳ dreht sich, bis der Abruf fertig ist (oder im Hintergrund weiterläuft)
+    async _a_googleholen(neu, _x, knopf) {
+      return PebsAktualisieren.anbinden(this.shadowRoot).aktualisieren(knopf, async () => {
+        this._meldung(neu ? "Alle Google-Belege werden neu gelesen – das dauert ein paar Minuten …" : "Neue Google-Belege werden geholt …");
+        try {
+          const r = await this._dienst("google_holen", { warten: true, neu: !!neu });
+          if (r && r.ok === false) throw new Error(r.fehler || "nicht geholt");
+          this._meldung(r?.im_hintergrund ? "Der Abruf läuft im Hintergrund weiter – die Karte zeigt das Ergebnis, sobald er fertig ist." : `${zahlF(r?.gelesen_jetzt || 0)} Mails gelesen, ${zahlF(r?.neu || 0)} neue Belege.`);
+          await this._laden();
+          return true;
+        } catch (e) {
+          this._meldung(`Abruf fehlgeschlagen: ${e.message || e}`);
+          return String(e.message || e);
+        }
+      });
     }
 
     async _wgDienst(knopf, daten, text) {
@@ -2762,13 +2813,13 @@
     async _a_kopieren(art, uid, knopf) {
       const b = this._gezeigt.get(uid);
       if (!b) return;
-      const text = art === "zweck" ? b.zweck || "" : this._buchungText(b);
+      const text = art === "zweck" ? b.zweck || "" : art === "gnr" ? b.google?.nr || "" : art === "gcode" ? b.google?.code || "" : this._buchungText(b);
       if (!text || !(await this._inZwischenablage(text))) {
         this._meldung("Kopieren ging hier nicht – den Text lange antippen bzw. mit der Maus markieren und kopieren.");
         return;
       }
       const vorher = knopf.innerHTML;
-      knopf.innerHTML = `<ha-icon icon="mdi:check"></ha-icon>${art === "zweck" ? "" : " Kopiert"}`;
+      knopf.innerHTML = `<ha-icon icon="mdi:check"></ha-icon>${["zweck", "gnr", "gcode"].includes(art) ? "" : " Kopiert"}`;
       knopf.classList.add("kopiert");
       setTimeout(() => {
         if (!knopf.isConnected) return;
@@ -2826,9 +2877,9 @@
             if (seite >= r.seiten) break;
           }
         }
-        const kopf = ["Datum", "Konto", "Betrag", "Gegenpartei", "Eigener Name", "Verwendungszweck", "Kategorie", "Unterkategorie", "Vertrag", "Kontostand", "Notiz", "Rechnung"];
+        const kopf = ["Datum", "Konto", "Betrag", "Gegenpartei", "Eigener Name", "Verwendungszweck", "Kategorie", "Unterkategorie", "Vertrag", "Kontostand", "Notiz", "Rechnung", "Google-Beleg"];
         const zelle = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
-        const text = [kopf.join(";"), ...zeilen.map((b) => [b.datum, b.konto, String(b.betrag).replace(".", ","), b.gegenpartei, b.name_eigen || "", b.zweck, b.kategorie, b.unterkategorie, b.vertrag_name || "", b.stand ?? b.kontostand ?? "", b.notiz, (b.belege || []).map(belegText).join(" | ")].map(zelle).join(";"))].join("\r\n");
+        const text = [kopf.join(";"), ...zeilen.map((b) => [b.datum, b.konto, String(b.betrag).replace(".", ","), b.gegenpartei, b.name_eigen || "", b.zweck, b.kategorie, b.unterkategorie, b.vertrag_name || "", b.stand ?? b.kontostand ?? "", b.notiz, (b.belege || []).map(belegText).join(" | "), b.google ? [b.google.produkt, GOOGLE_ART[b.google.art], b.google.nr, b.google.code].filter(Boolean).join(" · ") : ""].map(zelle).join(";"))].join("\r\n");
         const blob = new Blob([`﻿${text}`], { type: "text/csv;charset=utf-8" });
         const url = URL.createObjectURL(blob);
         const link = document.createElement("a");
@@ -3016,6 +3067,7 @@
         "<b>Freistellungsaufträge:</b> Zinsen, Dividenden und einbehaltene Kapitalertragsteuer wertet peBs Versicherungen &amp; Verträge in seinem Tab „Freistellungsaufträge“ aus – je Person und Bank, mit Prüfung und Vorschlag. Dafür liest es den Finanzguru-Export selbst; findet es keinen, holt es die Buchungen nur lesend über den Dienst <code>buchungen</code> von hier.",
         "<b>Amazon &amp; Co. – Kategorie aus der Bestellung (neu in 1.14):</b> Finanzguru kennt bei Amazon nur den Händler und gibt allen Käufen dieselbe Kategorie – lernt es aus einer einzigen Änderung „Amazon → Aquarium“, landen sogar alle dort. Ist peBs Bestellliste installiert, ordnet diese Integration jede Amazon-Abbuchung und -Erstattung der passenden Bestellung zu: über die Bestellnummer im Verwendungszweck (Lastschrift), sonst über Betrag und Datum (Kreditkarte, PayPal), und die PayPal-Umbuchungen derselben Zahlung gleich mit. Die Buchung bekommt dann die Kategorie aus der Warengruppe der Artikel (Marke „laut Bestellung“, aufgeklappt mit den Artikeln). Welche Warengruppe welche Kategorie ergibt, stellst du im Tab „Kategorien“ unter „Kategorien aus der Bestellliste“ ein. Eine eigene Kategorie der Buchung geht immer vor.",
         "<b>Ohne passende Bestellung:</b> Passt die Finanzguru-Kategorie eines Händlers bei den zugeordneten Buchungen meist nicht (z. B. fast alles „Aquarium“ bei Amazon), gilt sie bei seinen übrigen Buchungen auch nicht – dort steht die allgemeine Kategorie „Shopping / Online &amp; Handel“ mit der Marke „allgemein“. Das betrifft vor allem Bestellungen aus einem Amazon-Konto, dessen Mails nicht in deinem Postfach landen; kommen sie in die Bestellliste (z. B. als Shop „Amazon (2. Konto)“), ordnen sich die Buchungen von selbst richtig ein. Ändert sich die Bestellliste, rechnet diese Integration nach etwa zwei Minuten neu.",
+        "<b>Google Play, YouTube &amp; Co. – was hinter einer Abbuchung steckt (neu in 1.17):</b> Bei Zahlungen an Google steht im Kontoauszug nur „Google Play Store“ oder „Google Payment“ – welches Abo oder welcher Kauf es war, steht nur im Beleg, den Google bzw. PayPal per Mail schickt. Mit dem peBs Assistenten (E-Mail-Postfach) holt diese Integration alle 3 Stunden die Belege von Google Play und die PayPal-Belege zu Zahlungen an Google aus dem Postfach – nur lesend und nur diese Absender – und ordnet sie den Buchungen zu: über Betrag und Datum (bei PayPal auch nur den Teil, der vom Bankkonto kam), bei Abos auch eine einzelne Zahlung, deren Beleg fehlt, und die Abbuchung bei Bank oder Karte zur selben PayPal-Zahlung gleich mit. Unter dem Namen steht dann, was gekauft wurde; aufgeklappt Bestellnummer, PayPal-Transaktionscode, Zahlungsart, Abo und Links, um selbst nachzusehen. Abos über Google werden je Produkt ein eigener Vertrag statt alle zusammen „Google Play Store“. Stand, „Jetzt holen“ und die Liste, wofür Google Geld bekam, stehen im Tab „Import &amp; Hilfe“ unter „Google-Belege aus dem Postfach“.",
         "<b>Rechnungen:</b> Der peBs Assistent gleicht jede hochgeladene Rechnung mit den Buchungen hier ab – auch Lastschriften und Zahlungen mit abweichendem Betrag (Mahngebühr, Skonto, Teilzahlungen), wenn die Rechnungsnummer im Verwendungszweck steht. Gefundene Zahlungen tragen hinter dem Namen „Rechnung“ und zeigen aufgeklappt das Dokument mit Link (Dienst <code>belege</code>).",
         "<b>Weitergeben und fragen:</b> Unter jeder aufgeklappten Buchung (auch im Auszug), jedem Vertrag, jedem Hinweis und jeder Steuer-Art stehen <b>Kopieren</b>, <b>Teilen</b> (an eine App, z. B. WhatsApp oder E-Mail – in der Android-App von Home Assistant erscheint „Teilen mit …“, dort „Nur einmal“ wählen), <b>Als Aufgabe</b> (Formular „Neue Aufgabe“ von peBs Familienaufgaben, vorausgefüllt über dieser Seite) und <b>Claude fragen</b> (die Frage geht samt Eintrag an den peBs Assistenten; die Antwort steht darunter – mit Token sofort, sonst beim nächsten Lauf).",
       ]);
@@ -3035,6 +3087,7 @@
           "<b>Aus einem Hinweis:</b> „Buchungen“ unter einem Hinweis (Prüfungen, Übersicht) stellt die Filter passend ein – z. B. Kategorie und Monat, der dann als „November 2026“ in der Zeitraum-Auswahl steht. Was zusätzlich eingrenzt (nur diese Buchungen, ohne Umbuchungen), steht oben bei „Hinweis: …“; ein Tipp darauf oder „Filter zurücksetzen“ hebt alles auf.",
           "Eine Buchung antippen: Name (Überschrift), Kategorie oder Notiz ändern. Mit „als Regel“ gilt die Kategorie künftig für alle Buchungen mit diesem Text.",
           "<b>Bestellung an der Buchung (Amazon &amp; Co.):</b> Unter dem Namen steht mit 🛒 der erste Artikel der zugeordneten Bestellung, aufgeklappt alle Artikel, Bestellnummer und Datum, wie die Zuordnung zustande kam und aus welcher Warengruppe die Kategorie kommt („laut Bestellung“). „Warengruppen einordnen“ springt in den Tab „Kategorien“. Die Suche findet auch die Artikel (z. B. „zahnpasta“). Die Auswahl „mit/ohne Bestellung“ in der Filterleiste zeigt die zugeordneten bzw. die Amazon-Käufe, zu denen die Bestellliste nichts hat (Marke „allgemein“: die Finanzguru-Kategorie passte beim Händler meist nicht).",
+          "<b>Google-Beleg an der Buchung (neu in 1.17):</b> Bei Zahlungen an Google steht unter dem Namen mit dem Symbol von Google Play, YouTube bzw. Google, was gekauft wurde – mit „Abo monatlich“, „Kauf“, „Erstattung“ oder „gekauft von …“ (Familienzahlungsmethode). Aufgeklappt: was im Beleg steht (Artikel, App, Entwickler), Betrag und Zahlungsart (auch der Teil aus Play- oder PayPal-Guthaben), Abo mit nächster Verlängerung, Hinweise wie „erste Zahlung nach dem Probeabo“, Bestellnummer und PayPal-Transaktionscode mit Kopier-Symbol, wie die Zuordnung zustande kam – und Links zum selbst Nachsehen: Google Play-Bestellverlauf und Abos (bei YouTube: Käufe und Mitgliedschaften), Google-Zahlungscenter, PayPal-Aktivitäten und die Mail in Gmail (sucht die Bestellnummer). „kein Beleg im Postfach“ heißt: Die Zahlung ging an Google, eine passende Mail gibt es nicht – dann helfen dieselben Links. In der Filterleiste zeigen „Google mit Beleg“ bzw. „Google ohne Beleg“ nur die Zahlungen an Google (ohne die Umbuchungen derselben Zahlung); die Suche findet auch Produkt, App, Bestellnummer und Transaktionscode, „Kopieren“ nimmt sie mit.",
           "<b>Rechnung an der Buchung:</b> Der peBs Assistent gleicht jede hochgeladene Rechnung mit den Buchungen ab. Findet er die Zahlung, steht hinter dem Namen grün „Rechnung“; aufgeklappt Titel, Datum und Betrag der Rechnung – bei abweichendem Betrag auch, um wie viel (z. B. 5,00 € mehr durch eine Mahngebühr). Ein Tipp auf den Titel öffnet das Dokument im Assistenten (mit „Zurück zu den Kontoauszügen“). „Zuordnung lösen“ nimmt eine falsche Zuordnung weg – der Assistent ordnet diese Buchung der Rechnung dann nicht noch einmal zu. Die Auswahl „nur mit/ohne Rechnung“ in der Filterleiste (erscheint, sobald es Zuordnungen gibt) und die Suche nach dem Titel der Rechnung finden sie; „Kopieren“ und die CSV-Datei nehmen die Rechnung mit.",
           "Unter einer aufgeklappten Buchung: <b>Kopieren</b>, <b>Teilen</b>, <b>Als Aufgabe</b> und <b>Claude fragen</b>. Kopieren nimmt die ganze Buchung (Datum, Name, Betrag, Verwendungszweck, Konto, Kategorie, Notiz) wie bisher; Teilen und Als Aufgabe dazu den Kontostand danach. „Claude fragen“: Frage eintippen (z. B. „Was ist das für eine Abbuchung?“ oder „Ist das doppelt?“), Zeitpunkt wählen, senden – Claude bekommt die Buchung dazu, kann in den Kontoauszügen und in Paperless nachsehen und antwortet direkt unter der Buchung (über den peBs Assistenten). Das Symbol neben dem Verwendungszweck kopiert nur diesen.",
           "<b>Umbenennen:</b> Im Feld „Name (Überschrift)“ einen eigenen Namen eintragen und „Speichern“ – leer heißt wieder der Name aus dem Export. Mit „Name für alle Buchungen von …“ gilt er für alle Buchungen dieser Gegenpartei, auch für künftige. Der Stift hinter der Überschrift zeigt einen eigenen Namen, „Im Export“ in der geöffneten Buchung den ursprünglichen. Namen für alle stehen unter „Prüfungen“ und lassen sich dort löschen; Verträge benennst du im Tab „Verträge“ um.",
@@ -3052,6 +3105,7 @@
           "Jeder Vertrag hat Zyklus, Betrag, Jahressumme, nächste Buchung, Status (läuft, ausgeblieben, beendet) und Preisänderungen; schwankende Beträge zählen als „variabel“.",
           "<b>So werden Verträge erkannt (ab 1.16.0):</b> zuerst an der Nummer im Verwendungszweck – Vertrags-, Versicherungs-, Kunden- oder Ratenplannummer, die in mehreren Buchungen steht. Das klappt über alle Formate der Exporte hinweg (alte Buchungstexte mit SEPA-Angaben, Monate ohne Mandat) und auch, wenn die Nummer am Wort hängt. Steht „neu (bisher: alt)“ im Text, läuft der Vertrag unter der neuen Nummer weiter. Läuft unter einer Kundennummer ein Ratenplan mit eigener Nummer neben den Rechnungen (z. B. fürs Handy), ist er ein eigener Vertrag – Rechnungen mit ähnlichem Betrag kommen nicht hinein. Viele Versicherer ziehen alle Verträge eines Kunden mit derselben Gläubiger-ID und demselben Mandat ein: Verschiedene Nummern bleiben deshalb verschiedene Verträge (z. B. Kfz- und Zusatz-Krankenversicherung), und ein neuer Betrag zählt nur als Preisänderung, wenn die Nummer gleich ist – ohne Nummer, wenn Gläubiger und Art (Unterkategorie) passen. Jährliche Beiträge mit wechselnder Höhe (z. B. Kfz) stehen samt Vorgeschichte in einem Vertrag; ein Gehalt mit Urlaubs- und Weihnachtsgeld ist ein Vertrag mit schwankendem Betrag. Heißen mehrere Verträge gleich (z. B. nur nach dem Versicherer), hängen Art und Nummer aus dem Verwendungszweck daran, etwa „… Kfz-Versicherung 12345678“. Ohne Nummer zählen wie bisher Mandat bzw. Gegenpartei. Telefonnummern, Mandats-, End-to-End- und Bestellnummern zählen nie als Vertragsnummer.",
           "Antippen zum Umbenennen, Einordnen, Ignorieren oder als gekündigt markieren. Darunter die Zahlungen der nächsten Wochen.",
+          "<b>Abos über Google (neu in 1.17):</b> Sobald die Belege aus dem Postfach den Buchungen zugeordnet sind, ist jedes Produkt ein eigener Vertrag – „Name (Google Play)“ für Käufe über Google Play, „Name (Google)“ für andere Zahlungen an Google wie YouTube. Vorher liefen alle Zahlungen an Google als ein Vertrag „Google Play Store“ mit wechselndem Betrag. Hattest du dem bisherigen Vertrag einen eigenen Namen, eine Kategorie oder eine Notiz gegeben, bleibt sie bei dem Produkt, zu dem seine letzten Zahlungen gehören – dort bei Bedarf anpassen.",
           "Unter einem aufgeklappten Vertrag: <b>Kopieren</b>, <b>Teilen</b>, <b>Als Aufgabe</b> und <b>Claude fragen</b> – mit Betrag, Zyklus, Jahressumme, Konto, seit wann, Zahlungen, Preisänderungen, Kündigung und Notiz (z. B. „Kann ich das günstiger bekommen?“).",
         ],
         kategorien: [
@@ -3082,6 +3136,7 @@
           "<b>Finanzguru-Ordner aus peBs Ordnerstruktur (neu in 1.13):</b> Ist nichts eingetragen, fragt diese Integration peBs Ordnerstruktur nach dem Ordner für Konten (gemeinsame Bereiche zuerst) – in einem Bereich, der dort noch keine Struktur hat (etwa ein gemeinsamer Ordner vor dem Aufräumen), nach dem vorhandenen Ordner, der zu Konten bzw. Finanzen passt. Liegt dort ein Unterordner mit „finanzguru“ im Namen oder schon ein Export, wird er die Ablage – so findet sie den Ordner auch, nachdem peBs Ordnerstruktur ihn beim Aufräumen verschoben hat. Sonst bleibt es beim bisher gefundenen Ordner; gibt es noch keinen, wird der Konten-Ordner aus peBs Ordnerstruktur die Ablage. Ein eingetragener Ordner geht immer vor.",
           "Hier stehen Ordner, Dateien und der Stand der Prüfung – immer der aktuelle Stand, auch wenn nichts Neues kam. „Jetzt prüfen“ sieht sofort nach, „Alle Exporte neu einlesen“ liest alles noch einmal – solange dreht sich das ⟳ am Knopf, danach steht dort kurz „Geprüft“ bzw. „Eingelesen“ mit ✓ (oder rot der Grund).",
           "Nach jedem Import rechnen peBs Strom &amp; Wasser und peBs Versicherungen &amp; Verträge neu.",
+          "<b>Google-Belege aus dem Postfach (neu in 1.17, zum Aufklappen):</b> wie viele Zahlungen an Google einen Beleg haben, wann zuletzt geholt wurde (alle 3 Stunden; Fehler rot) und wie viele Mails und Belege gelesen sind. „Jetzt holen“ liest nur neue Mails, „Alle neu lesen“ alles noch einmal (dauert ein paar Minuten, läuft notfalls im Hintergrund weiter – die Karte zeigt den Stand, sobald er fertig ist); solange dreht sich das ⟳ am Knopf. „Wofür Google Geld bekam“ listet die Produkte mit Anzahl, Summe und letzter Zahlung – antippen zeigt die Buchungen. „Belege ohne Buchung“ sind Zahlungen, die in keinem Konto aus Finanzguru stehen. Darunter die Links, um selbst bei Google, YouTube und PayPal nachzusehen. Ohne peBs Assistent mit Postfach kommen keine neuen Belege; die geholten bleiben.",
         ],
       };
       return texte[tab] ? this._hilfe(`tab:${tab}`, titel, texte[tab]) : "";
@@ -3311,7 +3366,7 @@
           <select data-filter="konto"><option value="">Alle Konten</option>${konten}</select>
           <select data-filter="kategorie"><option value="">Alle Kategorien</option>${kats}</select>
           <select data-filter="richtung"><option value="">Ein- und Ausgänge</option><option value="aus" ${f.richtung === "aus" ? "selected" : ""}>nur Abbuchungen</option><option value="ein" ${f.richtung === "ein" ? "selected" : ""}>nur Gutschriften</option></select>
-          ${d.bestellungen?.buchungen || f.bestellung ? `<select data-filter="bestellung"><option value="">Mit und ohne Bestellung</option><option value="mit" ${f.bestellung === "mit" ? "selected" : ""}>nur mit Bestellung</option><option value="ohne" ${f.bestellung === "ohne" ? "selected" : ""}>${esc((d.bestellungen?.haendler || ["Amazon"]).join(", "))} ohne Bestellung</option></select>` : ""}
+          ${this._bestellFilter()}
           ${d.anpassungen?.belege || f.beleg ? `<select data-filter="beleg"><option value="">Mit und ohne Rechnung</option><option value="mit" ${f.beleg === "mit" ? "selected" : ""}>nur mit Rechnung</option><option value="ohne" ${f.beleg === "ohne" ? "selected" : ""}>nur ohne Rechnung</option></select>` : ""}
           <select data-filter="zeitraum">${zeitraeume.map(([k, n]) => `<option value="${k}" ${f.zeitraum === k ? "selected" : ""}>${n}</option>`).join("")}</select>
           <select data-filter="sortierung"><option value="datum_ab">Neueste zuerst</option><option value="datum_auf" ${f.sortierung === "datum_auf" ? "selected" : ""}>Älteste zuerst</option><option value="betrag_ab" ${f.sortierung === "betrag_ab" ? "selected" : ""}>Größte Beträge</option><option value="betrag_auf" ${f.sortierung === "betrag_auf" ? "selected" : ""}>Kleinste Beträge</option></select>
@@ -3319,6 +3374,21 @@
         ${vertrag || f.steuer || ausHinweis ? `<div class="chips">${ausHinweis}${vertrag ? `<button class="an" data-aktion="filterleeren">Vertrag: ${esc(vertrag.name)} ✕</button>` : ""}${f.steuer ? `<button class="an" data-aktion="filterleeren">${esc(STEUER_NAMEN[f.steuer] || f.steuer)} ✕</button>` : ""}</div>` : ""}
         <div class="knoepfe"><button data-aktion="filterleeren">Filter zurücksetzen</button><button data-aktion="csv|buchungen">Als CSV herunterladen</button></div>
         <div class="ergebnis">${this._trefferHtml()}</div>`;
+    }
+
+    // Auswahl „mit/ohne Bestellung bzw. Beleg“: Amazon & Co. (peBs Bestellliste) und Google (Belege aus dem Postfach)
+    _bestellFilter() {
+      const d = this._d;
+      const f = this._f;
+      const amazon = !!d.bestellungen?.buchungen;
+      const google = !!d.google?.buchungen;
+      if (!amazon && !google && !f.bestellung) return "";
+      const wort = amazon && google ? "Bestellung/Beleg" : google ? "Google-Beleg" : "Bestellung";
+      const opt = [["", `Mit und ohne ${wort}`]];
+      if (amazon || !google) opt.push(["mit", `nur mit ${wort}`], ["ohne", `${[...(d.bestellungen?.haendler || ["Amazon"]), ...(google ? ["Google"] : [])].join(", ")} ohne ${wort}`]);
+      if (google) opt.push(["google", "Google mit Beleg"], ["google_ohne", "Google ohne Beleg"]);
+      if (f.bestellung && !opt.some(([k]) => k === f.bestellung)) opt.push([f.bestellung, f.bestellung === "google_ohne" ? "Google ohne Beleg" : f.bestellung === "google" ? "Google mit Beleg" : f.bestellung]);
+      return `<select data-filter="bestellung">${opt.map(([k, n]) => `<option value="${k}" ${f.bestellung === k ? "selected" : ""}>${esc(n)}</option>`).join("")}</select>`;
     }
 
     _trefferHtml() {
@@ -3390,7 +3460,7 @@
       const fuerAlle = b.name_quelle === "alle";
       const katText = `${b.kategorie}${b.unterkategorie && b.unterkategorie !== b.kategorie ? `/${b.unterkategorie}` : ""}`;
       return `<div class="zeile klickbar" data-aktion="umschalten|${esc(id)}">
-        <div><div class="n">${esc(name)}${b.name_eigen ? `<ha-icon class="eigen" icon="mdi:pencil-outline" title="${esc(`Eigener Name – im Export: ${original}`)}"></ha-icon>` : ""}${marken}</div><div class="u">${datum(b.datum)} · ${esc(b.kategorie)}${b.unterkategorie && b.unterkategorie !== b.kategorie ? ` / ${esc(b.unterkategorie)}` : ""} · ${esc(b.konto)}</div>${b.bestellung && (b.bestellung.artikel || []).length ? `<div class="u best"><ha-icon icon="mdi:cart-outline"></ha-icon>${esc(b.bestellung.artikel[0])}${b.bestellung.artikel.length + (b.bestellung.mehr || 0) > 1 ? ` <span class="klein">+${b.bestellung.artikel.length + (b.bestellung.mehr || 0) - 1}</span>` : ""}</div>` : ""}</div>
+        <div><div class="n">${esc(name)}${b.name_eigen ? `<ha-icon class="eigen" icon="mdi:pencil-outline" title="${esc(`Eigener Name – im Export: ${original}`)}"></ha-icon>` : ""}${marken}</div><div class="u">${datum(b.datum)} · ${esc(b.kategorie)}${b.unterkategorie && b.unterkategorie !== b.kategorie ? ` / ${esc(b.unterkategorie)}` : ""} · ${esc(b.konto)}</div>${b.bestellung && (b.bestellung.artikel || []).length ? `<div class="u best"><ha-icon icon="mdi:cart-outline"></ha-icon>${esc(b.bestellung.artikel[0])}${b.bestellung.artikel.length + (b.bestellung.mehr || 0) > 1 ? ` <span class="klein">+${b.bestellung.artikel.length + (b.bestellung.mehr || 0) - 1}</span>` : ""}</div>` : ""}${b.google ? `<div class="u best"><ha-icon icon="${googleSymbol(b.google)}"></ha-icon>${esc(b.google.produkt || "Google")}${googleKurz(b.google) ? ` <span class="klein">· ${esc(googleKurz(b.google))}</span>` : ""}</div>` : b.google_ohne_beleg && !b.umbuchung ? `<div class="u best grau"><ha-icon icon="mdi:google"></ha-icon>kein Beleg im Postfach</div>` : ""}</div>
         <div><div class="b ${b.betrag > 0 ? "plus" : ""}">${eurVz(b.betrag)}</div><div class="bu">${mitStand && ok(b.stand) ? `Stand ${eur(b.stand)}` : esc(b.umsatzart || "")}</div></div>
         ${auf ? `<div class="det" data-aktion="nichts">
           <div class="zweck"><span>${esc(b.zweck || "–")}</span>${b.zweck ? `<button class="kopie" data-aktion="kopieren|zweck|${esc(b.id)}" title="Verwendungszweck kopieren"><ha-icon icon="mdi:content-copy"></ha-icon></button>` : ""}</div>
@@ -3398,6 +3468,7 @@
           ${b.vertrag_name ? `<div class="klein">Vertrag: <a href="#" data-aktion="filtervertrag|${esc(b.vertrag)}">${esc(b.vertrag_name)}</a></div>` : ""}
           ${this._belegeHtml(b)}
           ${this._bestellungHtml(b)}
+          ${this._googleHtml(b)}
           ${b.kategorie_hinweis ? `<div class="klein hinweis-kat"><ha-icon icon="mdi:information-outline"></ha-icon> ${esc(b.kategorie_hinweis)}</div>` : ""}
           ${ok(b.kontostand) ? `<div class="klein">Kontostand danach: ${eur(b.kontostand)}</div>` : ""}
           <div class="feld"><div><label>Name (Überschrift)</label><input name="name" value="${esc(b.name_eigen || "")}" placeholder="${esc(original)}"></div>
@@ -3431,6 +3502,7 @@
         b.notiz ? `Notiz: ${b.notiz}` : "",
         ...(b.belege || []).map((x) => `Zugeordnet: ${belegText(x)}`),
         b.bestellung ? `Bestellung ${b.bestellung.shop || ""}${b.bestellung.nr ? ` ${b.bestellung.nr}` : ""} vom ${datum(b.bestellung.datum)}: ${(b.bestellung.artikel || []).join("; ")}${b.bestellung.mehr ? ` (+${b.bestellung.mehr})` : ""}` : "",
+        b.google ? `Google: ${b.google.produkt || ""}${GOOGLE_ART[b.google.art] ? ` (${GOOGLE_ART[b.google.art]})` : ""}${b.google.nr ? ` · Bestellnr. ${b.google.nr}` : ""}${b.google.code ? ` · PayPal-Transaktionscode ${b.google.code}` : ""}` : "",
       ].filter(Boolean).join("\n");
     }
 
@@ -3445,6 +3517,39 @@
         ? `Kategorie aus der Warengruppe „${esc(x.warengruppe || "–")}“: ${esc(kat)}${x.kategorien > 1 && ok(x.anteil) ? ` (${pct(x.anteil)} des Betrags; die Bestellung hat Artikel aus ${x.kategorien} Kategorien)` : ""}${b.kategorie_quelle === "eigen" ? " – deine eigene Kategorie dieser Buchung geht vor" : ""}.`
         : `Die Warengruppe „${esc(x.warengruppe || "–")}“ gibt keine Kategorie vor – es bleibt die bisherige.`;
       return `<div class="bestellung"><div class="klein"><ha-icon icon="mdi:cart-outline"></ha-icon> <b>Bestellung</b> ${esc(x.shop || "")}${x.nr ? ` · Nr. ${esc(x.nr)}` : ""} vom ${datum(x.datum)}${art ? ` – zugeordnet ${art}` : ""}</div><ul>${artikel}</ul><div class="klein">${herkunft} <a href="#" data-aktion="zubestell">Warengruppen einordnen</a></div></div>`;
+    }
+
+    // Google-Beleg aus dem Postfach (Google Play bzw. PayPal): was gekauft wurde, wie zugeordnet und wo du selbst nachsiehst
+    _googleHtml(b) {
+      const g = b.google;
+      if (!g && !b.google_ohne_beleg) return "";
+      const links = linkListe(googleLinks(g, b));
+      if (!g) {
+        return `<div class="bestellung googlebox"><div class="klein"><ha-icon icon="mdi:google"></ha-icon> <b>Kein Google-Beleg im Postfach</b></div><div class="klein">Die Zahlung ging an Google, im Postfach liegt aber kein passender Beleg – etwa bei einem Kauf mit einem anderen Google-Konto oder wenn die Mail gelöscht ist.${b.umbuchung ? " Bei einer Umbuchung (z. B. Abbuchung für PayPal) steht der Beleg an der Zahlung im PayPal-Konto." : ""} Selbst nachsehen: ${links}</div></div>`;
+      }
+      const art = GOOGLE_ART[g.art] || "";
+      const beleg = g.quelle === "play" ? "Google Play-Beleg" : `PayPal-Beleg${g.haendler ? ` (Zahlung an ${g.haendler})` : ""}`;
+      const imBeleg = [g.artikel && g.artikel !== g.produkt ? `„${g.artikel}“` : "", g.app ? `App „${g.app}“` : "", g.entwickler ? `von ${g.entwickler}` : ""].filter(Boolean).join(" · ");
+      const zahlung = [ok(g.betrag) ? eur(g.betrag, 2) : "", ok(g.guthaben) && g.guthaben > 0 ? `dazu ${eur(g.guthaben, 2)} Play-Guthaben` : "", g.zahlung ? `bezahlt mit ${g.zahlung}` : ""].filter(Boolean).join(", ");
+      // Woher der Beleg kommt und wie er zu dieser Buchung kam
+      const herkunft = g.zuordnung === "serie"
+        ? `Kein eigener Beleg im Postfach – zugeordnet über das Abo: gleicher Betrag im Abstand des Abos zur Zahlung mit dem ${beleg} vom ${datum(g.datum)}`
+        : `${beleg} vom ${datum(g.datum)} – ${g.zuordnung === "paar" ? "diese Buchung ist die Abbuchung derselben Zahlung (Gegenbuchung, z. B. für PayPal)" : "zugeordnet über Betrag und Datum"}`;
+      const nummern = [
+        g.nr ? `Bestellnr. ${esc(g.nr)}<button class="kopie" data-aktion="kopieren|gnr|${esc(b.id)}" title="Bestellnummer kopieren"><ha-icon icon="mdi:content-copy"></ha-icon></button>` : "",
+        g.code ? `PayPal-Transaktionscode ${esc(g.code)}<button class="kopie" data-aktion="kopieren|gcode|${esc(b.id)}" title="Transaktionscode kopieren"><ha-icon icon="mdi:content-copy"></ha-icon></button>` : "",
+      ].filter(Boolean).join(" · ");
+      const zeilen = [
+        imBeleg ? `Im Beleg: ${esc(imBeleg)}` : "",
+        zahlung ? `Laut Beleg: ${esc(zahlung)}` : "",
+        g.abo ? `Abo: ${esc(RHYTHMUS[g.abo] || g.abo)}${g.naechste ? ` – nächste Verlängerung laut Beleg am ${datum(g.naechste)}` : ""}` : "",
+        g.kaeufer ? `Gekauft von ${esc(g.kaeufer)} mit der Familienzahlungsmethode` : "",
+        g.hinweis ? `Hinweis: ${esc(g.hinweis)}` : "",
+        g.artikel_quelle === "serie" ? "Das Produkt stammt aus den anderen Belegen desselben Abos – dieser PayPal-Beleg nennt keins." : "",
+        esc(herkunft),
+        nummern,
+      ].filter(Boolean).map((z) => `<li>${z}</li>`).join("");
+      return `<div class="bestellung googlebox"><div class="klein"><ha-icon icon="${googleSymbol(g)}"></ha-icon> <b>${esc(g.produkt || "Google")}</b>${art ? ` – ${esc(art)}` : ""}</div><ul class="klein">${zeilen}</ul><div class="klein">Selbst nachsehen: ${links} · <a href="#" data-aktion="zugoogle">Alle Google-Belege</a></div></div>`;
     }
 
     // Zugeordnete Rechnungen (peBs Assistent): Titel öffnet das Dokument im Assistenten, „Zuordnung lösen“ nimmt sie weg
@@ -3759,6 +3864,31 @@
           }).join("")}`).join("")}`;
     }
 
+    // Google-Belege aus dem Postfach: Stand des Abrufs, Knöpfe, wofür Google Geld bekam, Belege ohne Buchung
+    _googleBox() {
+      const g = this._d?.google;
+      if (!g) return "";
+      const a = g.abruf || {};
+      const auf = this._offen.has("imp:google");
+      const stand = a.laeuft ? "Abruf läuft …" : a.zeit ? `geholt ${zeit(a.zeit)}` : a.verfuegbar ? "noch nicht geholt" : "";
+      const kopf = `<div class="zeile klickbar" id="google-abschnitt" data-aktion="umschalten|imp:google"><div><div class="n"><ha-icon icon="mdi:google-play"></ha-icon> Google-Belege aus dem Postfach${a.fehler ? ` <span class="marke rot">Fehler</span>` : ""}</div><div class="u">${zahlF(g.zugeordnet || 0)} von ${zahlF(g.buchungen || 0)} Zahlungen an Google mit Beleg${g.ohne ? ` · ${zahlF(g.ohne)} ohne` : ""}${stand ? ` · ${esc(stand)}` : ""}</div></div><div><ha-icon icon="mdi:chevron-${auf ? "up" : "down"}"></ha-icon></div>`;
+      if (!auf) return `<div class="box bestellbox">${kopf}</div></div>`;
+      const produkte = (g.produkte || []).map((p) => `<tr class="klickbar" data-aktion="filtersuche|${esc(p.produkt)}"><td><ha-icon icon="${googleSymbol(p)}"></ha-icon> ${esc(p.produkt)}${p.abo ? ` <span class="klein">${esc(RHYTHMUS[p.abo] || p.abo)}</span>` : ""}</td><td class="z">${zahlF(p.anzahl)}</td><td class="z">${eur(p.summe, 2)}</td><td class="z">${datum(p.letzte)}</td></tr>`).join("");
+      const frei = (g.ohne_buchung_liste || []).map((x) => `<tr><td>${datum(x.datum)}</td><td>${esc(x.produkt)}<div class="klein">${esc([x.zahlung, x.nr || x.code].filter(Boolean).join(" · "))}</div></td><td class="z">${eur(x.betrag, 2)}</td></tr>`).join("");
+      const aus = a.verfuegbar ? "" : "disabled";
+      return `<div class="box bestellbox">${kopf}
+        <div class="det" data-aktion="nichts">
+          ${a.verfuegbar ? "" : `<div class="klein minus">Der peBs Assistent mit E-Mail-Postfach ist nicht eingerichtet – nur über ihn kommen neue Belege. Es gelten die bisher geholten.</div>`}
+          ${a.fehler ? `<div class="klein minus">Letzter Abruf fehlgeschlagen: ${esc(a.fehler)}</div>` : ""}
+          <div class="klein">Bei Zahlungen an Google steht im Kontoauszug kein Produkt. Deshalb liest diese Integration über den peBs Assistenten die Belege von Google Play und die PayPal-Belege zu Zahlungen an Google aus deinem Postfach – nur lesend und nur diese Absender – und ordnet sie den Buchungen zu. ${zahlF(a.gelesen || 0)} Mails gelesen, daraus ${zahlF(g.belege || 0)} Belege (${zahlF(g.play || 0)} von Google Play, ${zahlF(g.paypal || 0)} nur von PayPal)${g.umbuchungen ? `; dazu tragen ${zahlF(g.umbuchungen)} Umbuchungen derselben Zahlungen (Bank, Karte) den Beleg` : ""}. Neue holt sie alle ${a.intervall_h || 3} Stunden${a.zeit ? `, zuletzt ${zeit(a.zeit)}${a.neu_zuletzt ? ` (${zahlF(a.neu_zuletzt)} neu)` : ""}` : ""}.</div>
+          <div class="knoepfe"><button class="k haupt" data-aktion="googleholen" data-pebs-ak data-pebs-ak-text="Wird geholt …|Geholt|Nicht geholt" ${aus}><ha-icon icon="mdi:refresh"></ha-icon> Jetzt holen</button><button data-aktion="googleholen|neu" data-pebs-ak data-pebs-ak-text="Wird gelesen …|Gelesen|Nicht gelesen" ${aus}><ha-icon icon="mdi:refresh"></ha-icon> Alle neu lesen</button><button data-aktion="filterbestellung|google|alle">Zahlungen mit Beleg zeigen</button>${g.ohne ? `<button data-aktion="filterbestellung|google_ohne|alle">${zahlF(g.ohne)} ohne Beleg zeigen</button>` : ""}</div>
+          ${produkte ? `<h4>Wofür Google Geld bekam</h4><table class="googletab"><tr><th>Produkt</th><th class="z">Zahlungen</th><th class="z">Summe</th><th class="z">zuletzt</th></tr>${produkte}</table><div class="klein">Antippen zeigt die Buchungen dazu. Abos sind in den Verträgen je Produkt getrennt („… (Google Play)“ bzw. „… (Google)“).</div>` : ""}
+          ${frei ? `<h4>Belege ohne Buchung${g.ohne_buchung > 12 ? ` (die neuesten 12 von ${zahlF(g.ohne_buchung)})` : ""}</h4><div class="klein">Zahlungen, die in keinem Konto aus Finanzguru stehen – etwa mit einer Karte, deren Konto nicht in Finanzguru ist, oder ganz mit Play-Guthaben bezahlt.</div><table class="googletab">${frei}</table>` : ""}
+          <h4>Selbst nachsehen</h4>
+          <div class="klein googlelinks">${linkListe([...googleLinks(null, { konto: "PayPal" }), ["YouTube: Käufe und Mitgliedschaften", "https://www.youtube.com/paid_memberships"]])}</div>
+        </div></div></div>`;
+    }
+
     _tab_import() {
       const d = this._d;
       const st = d.status || {};
@@ -3778,6 +3908,7 @@
           </ol>
         </div>
         <div class="knoepfe"><button class="k haupt" data-aktion="pruefen" data-pebs-ak data-pebs-ak-text="Wird geprüft …|Geprüft|Nicht geprüft"><ha-icon icon="mdi:refresh"></ha-icon> Jetzt prüfen</button><button data-aktion="pruefen|neu" data-pebs-ak data-pebs-ak-text="Wird eingelesen …|Eingelesen|Nicht eingelesen"><ha-icon icon="mdi:refresh"></ha-icon> Alle Exporte neu einlesen</button></div>
+        ${this._googleBox()}
         <h3><ha-icon icon="mdi:information-outline"></ha-icon>Status</h3>
         <table>
           <tr><td>Zustand</td><td>${esc(st.zustand || "–")}</td></tr>

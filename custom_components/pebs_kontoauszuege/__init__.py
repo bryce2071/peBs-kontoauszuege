@@ -33,6 +33,7 @@ from .const import (
     DIENST_BUCHUNGEN,
     DIENST_DATEN,
     DIENST_EINSTELLUNGEN,
+    DIENST_GOOGLE,
     DIENST_IMPORTIEREN,
     DIENST_REGEL,
     DIENST_WARENGRUPPE,
@@ -56,7 +57,7 @@ _ZAHL = vol.Any(None, vol.Coerce(float))
 TEILE = ("kennzahlen", "konten", "gesamtsaldo", "monate", "jahre", "kategorien", "kategorien_namen", "haendler",
          "muster", "monatsverlauf", "prognose", "vertraege", "vertraege_zusammenfassung", "termine", "kalender",
          "hinweise", "pruefungen", "steuer", "erstattungen", "auszuege", "quellen", "status", "ablage", "importe",
-         "anpassungen", "einstellungen", "bestellungen")
+         "anpassungen", "einstellungen", "bestellungen", "google")
 STANDARD_TEILE = tuple(t for t in TEILE if t != "kalender")
 
 SCHEMA_IMPORT = vol.Schema({vol.Optional("datei"): cv.string, vol.Optional("neu_lesen", default=True): cv.boolean})
@@ -70,7 +71,7 @@ SCHEMA_BUCHUNGEN = vol.Schema({
     vol.Optional("auswertung", default=False): cv.boolean,
     vol.Optional("ids"): vol.Any(None, vol.All(cv.ensure_list, [cv.string])),
     vol.Optional("beleg"): vol.Any(None, "", vol.In(("mit", "ohne"))),
-    vol.Optional("bestellung"): vol.Any(None, "", vol.In(("mit", "ohne"))),
+    vol.Optional("bestellung"): vol.Any(None, "", vol.In(("mit", "ohne", "google", "google_ohne"))),
     vol.Optional("sortierung"): vol.Any(None, vol.In(("datum_ab", "datum_auf", "betrag_ab", "betrag_auf"))),
     vol.Optional("seite", default=1): vol.Coerce(int), vol.Optional("pro_seite", default=100): vol.Coerce(int),
 })
@@ -110,6 +111,8 @@ SCHEMA_UMBENENNEN = vol.Schema({
 SCHEMA_EINSTELLUNGEN = vol.Schema({
     vol.Optional("pro_seite"): vol.Any(None, vol.All(vol.Coerce(int), vol.Range(min=PRO_SEITE_MIN, max=PRO_SEITE_MAX))),
 })
+SCHEMA_GOOGLE = vol.Schema({vol.Optional("neu", default=False): cv.boolean,
+                            vol.Optional("warten", default=False): cv.boolean})
 SCHEMA_ANTWORT = vol.Schema({vol.Required("hinweis_id"): cv.string, vol.Required("antwort"): vol.In(ANTWORTEN),
                              vol.Optional("notiz"): cv.string})
 
@@ -150,6 +153,9 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
                 return dict(ka.status)
             if t == "ablage":  # live – z. B. nach einem neuen Import-Ordner im peBs Assistenten
                 return ka.ablage()
+            if t == "google":  # Zuordnung aus der letzten Auswertung, Stand des Abrufs live
+                return {**(erg.get("google") or {}), "abruf": ka.google_abruf()} if (
+                    erg.get("google") is not None or ka.google_abruf()["verfuegbar"]) else None
             return erg.get(t)
 
         return {t: teil(t) for t in teile}
@@ -205,6 +211,9 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     async def _antwort(call: ServiceCall) -> ServiceResponse:
         return await _ka(hass).async_antwort(call.data["hinweis_id"], call.data["antwort"], call.data.get("notiz"))
 
+    async def _google(call: ServiceCall) -> ServiceResponse:
+        return await _ka(hass).async_google_holen("Dienst", neu=call.data["neu"], warten=call.data["warten"])
+
     async def _einstellungen(call: ServiceCall) -> ServiceResponse:
         return await _ka(hass).async_einstellungen(dict(call.data))
 
@@ -226,6 +235,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     anmelden(DIENST_UMBENENNEN, _umbenennen, SCHEMA_UMBENENNEN, optional)
     anmelden(DIENST_ANTWORT, _antwort, SCHEMA_ANTWORT, optional)
     anmelden(DIENST_EINSTELLUNGEN, _einstellungen, SCHEMA_EINSTELLUNGEN, optional)
+    anmelden(DIENST_GOOGLE, _google, SCHEMA_GOOGLE, optional)
     return True
 
 

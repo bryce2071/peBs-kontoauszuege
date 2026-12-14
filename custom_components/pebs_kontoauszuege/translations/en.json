@@ -149,7 +149,7 @@
         },
         "bestellung": {
           "name": "Order",
-          "description": "Amazon & co.: mit = matched to an order from peBs Bestellliste, ohne = purchase without a matching order."
+          "description": "Amazon & co. and Google: mit = matched to an order from peBs Bestellliste or a Google receipt from the mailbox, ohne = purchase without a matching order or Google booking without a receipt; google or google_ohne = only payments to Google with or without a receipt (without transfers)."
         }
       }
     },
@@ -340,6 +340,20 @@
         "pro_seite": {
           "name": "Entries per page",
           "description": "How many bookings a page shows (5 to 500). Leave empty to reset to 50."
+        }
+      }
+    },
+    "google_holen": {
+      "name": "Fetch Google receipts",
+      "description": "Fetch Google Play receipts and PayPal receipts for payments to Google from the mailbox (via peBs Assistent) and match them to the bookings.",
+      "fields": {
+        "neu": {
+          "name": "Re-read all",
+          "description": "Also read mails that were read before."
+        },
+        "warten": {
+          "name": "Wait",
+          "description": "Answer only when fetching is done (otherwise it continues in the background)."
         }
       }
     }

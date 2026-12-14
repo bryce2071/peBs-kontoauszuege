@@ -229,16 +229,24 @@ def _passt(b: dict[str, Any], f: dict[str, Any], woerter: list[str]) -> bool:
         return False
     if f.get("beleg") == "mit" and not b.get("_belege") or f.get("beleg") == "ohne" and b.get("_belege"):
         return False
-    # Amazon & Co.: mit = einer Bestellung aus peBs Bestellliste zugeordnet, ohne = Einkauf ohne passende Bestellung
+    # Amazon & Co.: mit = einer Bestellung aus peBs Bestellliste zugeordnet, ohne = Einkauf ohne passende Bestellung;
+    # Google: mit = Beleg aus dem Postfach zugeordnet, ohne = Google-Buchung ohne Beleg
     bestellung = f.get("bestellung")
-    if bestellung == "mit" and not b.get("_bestellung"):
+    if bestellung == "mit" and not b.get("_bestellung") and not b.get("_google"):
         return False
-    if bestellung == "ohne" and (not b.get("_shop") or b.get("_bestellung") or b.get("_umbuchung")):
+    if bestellung == "ohne" and (b.get("_umbuchung") or not (b.get("_shop") and not b.get("_bestellung")
+                                                              or b.get("_google_kandidat") and not b.get("_google"))):
+        return False
+    # nur Google (ohne Umbuchungen derselben Zahlung): google = mit Beleg, google_ohne = ohne Beleg
+    if bestellung in ("google", "google_ohne") and (b.get("_umbuchung") or not b.get("_google_kandidat")
+                                                     or bool(b.get("_google")) != (bestellung == "google")):
         return False
     if woerter:
         belege = " ".join(f"{x.get('art') or ''} {x.get('titel') or ''}" for x in b.get("_belege") or [])
         best = b.get("_bestellung") or {}
-        artikel = " ".join([*(best.get("artikel") or []), str(best.get("nr") or ""), str(best.get("warengruppe") or "")])
+        g = b.get("_google") or {}
+        artikel = " ".join([*(best.get("artikel") or []), str(best.get("nr") or ""), str(best.get("warengruppe") or ""),
+                            *(str(g.get(k) or "") for k in ("produkt", "artikel", "app", "entwickler", "nr", "code"))])
         text = text_norm(f"{b.get('gegenpartei')} {b.get('_name_eigen') or ''} {b.get('zweck')} {b.get('_haupt')} "
                          f"{b.get('_unter')} {b.get('notiz')} {b.get('_notiz')} {b.get('konto')} {b.get('tags')} "
                          f"{belege} {artikel} {b['betrag']:.2f}".replace(".", ","))
@@ -268,6 +276,9 @@ def kurz(b: dict[str, Any]) -> dict[str, Any]:
             "belege": [dict(x) for x in b.get("_belege") or []],
             # Amazon & Co.: zugeordnete Bestellung aus peBs Bestellliste (Artikel, Warengruppe, Kategorie daraus)
             "bestellung": dict(b["_bestellung"]) if b.get("_bestellung") else None,
+            # Google: was laut Beleg aus dem Postfach gekauft wurde (Play- bzw. PayPal-Beleg)
+            "google": dict(b["_google"]) if b.get("_google") else None,
+            "google_ohne_beleg": bool(b.get("_google_kandidat") and not b.get("_google")),
             "kategorie_hinweis": b.get("_kat_hinweis") or ""}
 
 

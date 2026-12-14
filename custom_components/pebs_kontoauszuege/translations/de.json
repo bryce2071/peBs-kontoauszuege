@@ -149,7 +149,7 @@
         },
         "bestellung": {
           "name": "Bestellung",
-          "description": "Amazon & Co.: mit = einer Bestellung aus peBs Bestellliste zugeordnet, ohne = Einkauf ohne passende Bestellung."
+          "description": "Amazon & Co. und Google: mit = einer Bestellung aus peBs Bestellliste oder einem Google-Beleg aus dem Postfach zugeordnet, ohne = Einkauf ohne passende Bestellung bzw. Google-Buchung ohne Beleg; google bzw. google_ohne = nur Zahlungen an Google mit bzw. ohne Beleg (ohne Umbuchungen)."
         }
       }
     },
@@ -340,6 +340,20 @@
         "pro_seite": {
           "name": "Einträge pro Seite",
           "description": "Wie viele Buchungen eine Seite zeigt (5 bis 500). Leer lassen setzt auf 50 zurück."
+        }
+      }
+    },
+    "google_holen": {
+      "name": "Google-Belege holen",
+      "description": "Belege von Google Play und PayPal-Belege über Zahlungen an Google aus dem Postfach holen (über den peBs Assistenten) und den Buchungen zuordnen.",
+      "fields": {
+        "neu": {
+          "name": "Alle neu lesen",
+          "description": "Auch schon gelesene Mails noch einmal lesen."
+        },
+        "warten": {
+          "name": "Warten",
+          "description": "Erst antworten, wenn der Abruf fertig ist (sonst läuft er im Hintergrund weiter)."
         }
       }
     }

@@ -92,6 +92,8 @@ buchungen:
           options:
             - "mit"
             - "ohne"
+            - "google"
+            - "google_ohne"
     sortierung:
       selector:
         select:
@@ -278,3 +280,14 @@ einstellungen:
           max: 500
           step: 1
           mode: box
+
+google_holen:
+  fields:
+    neu:
+      default: false
+      selector:
+        boolean:
+    warten:
+      default: false
+      selector:
+        boolean:

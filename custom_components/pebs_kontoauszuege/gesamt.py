@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from . import auswertung, bestellungen, pruefungen, vertraege, wissen
+from . import auswertung, bestellungen, google as google_belege, pruefungen, vertraege, wissen
 from .buchungen import aktiv, auszuege_liste, echt, fuer_analyse, salden
 from .hilfen import name_norm, plus_tage, r2, tage, text_norm
 from .kategorien import (
@@ -97,6 +97,25 @@ def bestellungen_anwenden(aus: list[dict[str, Any]], anpassungen: dict[str, Any]
     bestell["unzuverlaessig"] = unzuv
 
 
+def google_anwenden(aus: list[dict[str, Any]], google: dict[str, Any]) -> None:
+    """Google-Buchungen mit den Belegen aus dem Postfach abgleichen (google.py): was gekauft wurde – für Anzeige, Suche
+    und Verträge (je Produkt statt alles „Google Play Store“). Die Kategorie bleibt. ``google``: belege (schon
+    zusammengeführt); schreibt zuordnung (Anzahl) zurück."""
+    zuordnung = google_belege.zuordnen(aus, google.get("belege") or [])
+    for b in aus:
+        if google_belege.ist_google(b):
+            b["_google_kandidat"] = True
+        i = zuordnung.get(b["uid"])
+        if not i:
+            continue
+        b["_google"] = i
+        b["_google_kandidat"] = True
+        if not b.get("_umbuchung"):
+            play = i.get("quelle") == "play" or i.get("haendler") == "Google Play"
+            b["_google_vertrag"] = (i["schluessel"], f"{i['produkt']} ({'Google Play' if play else 'Google'})")
+    google["zuordnung"] = len(zuordnung)
+
+
 def bestell_uebersicht(buchungen: list[dict[str, Any]], bestell: dict[str, Any], anpassungen: dict[str, Any],
                        stand: str) -> dict[str, Any]:
     """Für die Karte (Tab „Kategorien“): wie viele Buchungen von Amazon & Co. zugeordnet sind und die Zuordnung
@@ -130,9 +149,10 @@ def bestell_uebersicht(buchungen: list[dict[str, Any]], bestell: dict[str, Any],
 
 
 def vorbereiten(liste: list[dict[str, Any]], anpassungen: dict[str, Any],
-                bestell: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+                bestell: dict[str, Any] | None = None, google: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     """Kopien der Buchungen mit den abgeleiteten Feldern (_…); der Speicher bleibt unverändert.
-    ``bestell``: Abgleich mit peBs Bestellliste (siehe bestellungen_anwenden), None = ohne."""
+    ``bestell``: Abgleich mit peBs Bestellliste (siehe bestellungen_anwenden), None = ohne.
+    ``google``: Belege aus dem Postfach (siehe google_anwenden), None = ohne."""
     regeln = anpassungen.get("regeln") or []
     eigene_buchungen = anpassungen.get("buchungen") or {}
     # Eigene Namen „für alle Buchungen von …“: Gegenpartei → Name (der Name einer einzelnen Buchung geht vor)
@@ -178,6 +198,8 @@ def vorbereiten(liste: list[dict[str, Any]], anpassungen: dict[str, Any],
         aus.append(b)
     if bestell is not None:
         bestellungen_anwenden(aus, anpassungen, bestell)
+    if google is not None:
+        google_anwenden(aus, google)
     return aus
 
 
@@ -190,7 +212,11 @@ def berechnen(bestand: dict[str, dict[str, Any]], kontext: dict[str, Any]) -> di
     if alle and alle[-1]["datum"] > stand:
         stand = alle[-1]["datum"]
     bestell = kontext.get("bestellungen")
-    buchungen = vorbereiten(alle, anpassungen, bestell)
+    # Google-Belege aus dem Postfach: Play- und PayPal-Beleg derselben Zahlung zusammenführen, dann zuordnen
+    google = None
+    if kontext.get("google") is not None:
+        google = {"belege": google_belege.zusammenfuehren(kontext["google"].get("belege") or [])}
+    buchungen = vorbereiten(alle, anpassungen, bestell, google)
     k = {"stand": stand, "heute": heute}
 
     # Verträge (Bank-Sicht)
@@ -309,6 +335,7 @@ def berechnen(bestand: dict[str, dict[str, Any]], kontext: dict[str, Any]) -> di
         "auszuege": auszuege_liste(buchungen),
         "quellen": wissen.QUELLEN,
         "bestellungen": bestell_uebersicht(buchungen, bestell, anpassungen, stand) if bestell is not None else None,
+        "google": google_belege.uebersicht(buchungen, google["belege"], stand) if google is not None else None,
         "_bekannte_vertraege": bekannt,
         "_bestell_zuordnung": bestell.get("neu") if bestell is not None else None,
         "_buchungen": buchungen,

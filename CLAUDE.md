@@ -54,4 +54,14 @@
   laufende Ratenpläne o. Ä. (weitere Nummer, parallel zu anderen Zahlungen) trennt `_teile_nach_unternummer` vor dem
   Clustern (1.16.1). Felder mit `_` gehen nicht in die
   Ausgabe (`gesamt.berechnen`). Tests: `tests/test_vertragsnummern.py` (erfundene Daten).
+- Google-Belege (ab 1.17): `google.py` liest Belege von Google Play und PayPal (Zahlungen an Google) aus Mails,
+  führt Play- und PayPal-Beleg derselben Zahlung zusammen (`zusammenfuehren`, mit Abo-Serien und Erstattungen) und
+  ordnet sie Buchungen zu (`zuordnen`: Betrag/Datum, `serie`, `paar` = Gegenbuchung derselben Zahlung). Die Mails holt
+  `koordinator._google_lauf` alle `GOOGLE_INTERVALL_H` Stunden über `pebs_assistent.postfach_lesen` (Felder `suche`,
+  `absender`, `ab`, `bekannte`, `max`, `text_len`, `textart`; Antwort `ok`, `mails` [uid, datum, von, betreff, text],
+  `ordner`) – ändert sich das im Assistenten, hier mitziehen. Gespeichert in `daten["google"]` (`belege` je id,
+  `gelesen` uid → id). Ändert sich das Lesen der Mails: `google.LESER_VERSION` erhöhen – dann werden alle neu gelesen.
+  `gesamt.google_anwenden` setzt `_google`, `_google_kandidat` und `_google_vertrag` (Verträge je Produkt); die Karte
+  bekommt `daten["google"]` (Übersicht und `abruf`) und je Buchung `google`/`google_ohne_beleg`. Test-Mails in
+  `tests/test_google.py` sind erfunden – keine echten Belege, Beträge, Daten oder Produktnamen übernehmen.
 - Ändert sich das Lesen so, dass alte Ergebnisse falsch wären: `LESER_VERSION` in `const.py` erhöhen – dann werden alle Exporte neu eingelesen.
