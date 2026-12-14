@@ -28,7 +28,7 @@ from typing import Any
 from .hilfen import kurz_id, plus_tage, tage, text_norm
 
 # Erhöhen, wenn sich das Lesen so ändert, dass gespeicherte Belege falsch wären – dann wird alles neu gelesen
-LESER_VERSION = 2
+LESER_VERSION = 3
 
 # Gmail-Suche je Quelle (für andere Postfächer: nur nach Absender) – nur Belege, keine Werbung oder Hinweise
 SUCHEN: dict[str, dict[str, Any]] = {
@@ -67,7 +67,10 @@ _PREIS = re.compile(rf"€\s*(?P<v>{_BETRAG})|(?P<n>{_BETRAG})\s*€")
 _ZYKLUS = re.compile(
     r"\s*/\s*(?:(?P<zahl>\d+)\s*)?(?P<einheit>Monate?|Jahre?|Wochen?|Tage?|Quartal|months?|years?|weeks?|days?)\b",
     re.I)
-_NR = re.compile(r"(?:Bestellnummer|Order number)\s*:?\s*([A-Z]{2,5}\.\d{4}-\d{4}-\d{4}-\d{4,6}(?:\.\.\d+)?)", re.I)
+# Bestellnummer: GPA./SOP./GPM. 4-4-4-5 (ab 2015, Verlängerungen mit „..N“), ältere Belege (bis 2015) GPM.<16 Ziffern>
+# oder die Nummer von Google Wallet (<20 Ziffern>.<16 Ziffern>, Stornierungen nur <16 Ziffern>)
+_NR = re.compile(r"(?:Bestellnummer|Order number)\s*:?\s*([A-Z]{2,5}\.\d{4}-\d{4}-\d{4}-\d{4,6}(?:\.\.\d+)?"
+                 r"|GPM\.\d{12,20}|\d{12,20}(?:\.[A-Za-z0-9]{2,20}){0,3}(?:\.\d{12,20})?)", re.I)
 _CODE = re.compile(r"\b([0-9A-Z]{17})\b")
 _EMAIL = re.compile(r"\S+@\S+")
 
@@ -202,10 +205,12 @@ def _zahlungsart(zeile: str) -> tuple[str, str]:
 # ---------------------------------------------------------------- Google-Play-Beleg
 
 _ENDE_ARTIKEL = re.compile(r"^(?:Abo mit automatischer|Auto-renewing|Gesamt\b|Total\b|\(enthält|\(includes|"
-                           r"Hier findest du eine Zusammenfassung|Zahlungsmethode|Payment method|Gesammelte|"
-                           r"Widerrufsrecht)", re.I)
+                           r"Hier findest du eine Zusammenfassung|Zahlungsmethode|Zahlungsart|Payment method|"
+                           r"Gesammelte|Widerrufsrecht)", re.I)
 _ENDE_ZAHLUNG = re.compile(r"^(?:Gesammelte|Collected|Gesamtausgaben|Total spent|Google Commerce|Werbeaktion|"
-                           r"Hier findest|Widerrufsrecht|Gesetzliche|Du brauchst|Need help|Ireland|Gordon House)", re.I)
+                           r"Hier findest|Widerrufsrecht|Gesetzliche|Du brauchst|Need help|Ireland|Gordon House|"
+                           r"Das von|Der von|Die von|Sie haben Fragen|Du hast Fragen|Da Ihr|Da dein|Bitte|Sehen Sie|"
+                           r"Schau dir)", re.I)
 
 
 def _block_nach(zeilen: list[str], kopf: re.Pattern[str], ende: re.Pattern[str], ab: int = 0, max_n: int = 8
@@ -241,10 +246,12 @@ def _artikel_lesen(block: str) -> dict[str, Any]:
             "zyklus": zyklus}
 
 
-def play_lesen(mail: dict[str, Any], probe: bool = False) -> dict[str, Any] | None:
+def play_lesen(mail: dict[str, Any], probe: bool = False, guthaben: bool = False) -> dict[str, Any] | None:
     """Beleg von Google Play → Beleg mit Betrag vom Konto (ohne Play-Guthaben); None, wenn nichts bezahlt wurde
     (Probeabo, Play Points, nur Guthaben) oder es kein Beleg ist. Mit ``probe`` kommt die Anmeldung zu einem Probeabo
-    als Beleg mit 0,00 € und Art „probe_start“ (Ende des Testzeitraums, Preis danach) – für die Abo-Übersicht."""
+    als Beleg mit 0,00 € und Art „probe_start“ (Ende des Testzeitraums, Preis danach) – für die Abo-Übersicht. Mit
+    ``guthaben`` kommt ein nur mit Play-Guthaben bezahlter Kauf als Beleg mit Betrag 0,00 € (keine Abbuchung) und
+    dem Preis in „gesamt“ – für die Übersicht aller Käufe."""
     zeilen = _zeilen(mail.get("text"))
     voll = "\n".join(zeilen)
     m = _NR.search(voll)
@@ -252,6 +259,8 @@ def play_lesen(mail: dict[str, Any], probe: bool = False) -> dict[str, Any] | No
         return None
     nr = m.group(1)
     if nr.upper().startswith("GPP."):  # Play Points gegen Guthaben eingelöst
+        return None
+    if re.match(r"Stornierungsbestätigung", str(mail.get("betreff") or "")):  # bis 2015: Erstattung, kein Kauf
         return None
     kopf = voll[:m.start()]
     d = re.search(r"(?:Bestelldatum|Order date)\s*:?\s*([^\n]+)", voll, re.I)
@@ -293,7 +302,7 @@ def play_lesen(mail: dict[str, Any], probe: bool = False) -> dict[str, Any] | No
         if produkt_zeile and (not teile["artikel"] or allgemein):
             teile["artikel"], teile["app"] = _klammer_ende(produkt_zeile)
     # Zahlungsmethode(n) – mit Beträgen, wenn geteilt (Guthaben + PayPal)
-    zahl_zeilen, _ = _block_nach(zeilen, re.compile(r"^(?:Zahlungsmethoden?|Payment methods?)\s*:?", re.I),
+    zahl_zeilen, _ = _block_nach(zeilen, re.compile(r"^(?:Zahlungsmethoden?|Zahlungsart|Payment methods?)\s*:?", re.I),
                                  _ENDE_ZAHLUNG, max_n=5)
     quellen: list[dict[str, Any]] = []
     for z in zahl_zeilen:
@@ -308,7 +317,10 @@ def play_lesen(mail: dict[str, Any], probe: bool = False) -> dict[str, Any] | No
         extern = 0.0
     if extern <= 0:
         # Probeabo (0,00 €) oder nur mit Guthaben bezahlt – keine Abbuchung
-        return _probe(mail, nr, datum, kopf, teile, quellen) if probe else None
+        p = _probe(mail, nr, datum, kopf, teile, quellen) if probe else None
+        if p or not guthaben or gesamt <= 0:
+            return p
+        extern = 0.0  # nur mit Play-Guthaben bezahlt: Kauf ohne Abbuchung
     # Art der Zahlung
     k = kopf.lower()
     kaeufer = ""
@@ -352,8 +364,9 @@ def play_lesen(mail: dict[str, Any], probe: bool = False) -> dict[str, Any] | No
         "quelle": "play", "uid": str(mail.get("uid") or ""), "zeit": _zeitpunkt(mail), "datum": datum,
         "betrag": extern, "gesamt": gesamt, "richtung": "aus", "nr": nr, "art": art,
         "artikel": teile["artikel"], "app": teile["app"], "entwickler": teile["entwickler"], "abo": abo,
-        "zahlung": ", ".join(q["name"] for q in quellen if q["art"] != "guthaben")[:80],
-        "zahlart": next((q["art"] for q in quellen if q["art"] != "guthaben"), ""),
+        "zahlung": (", ".join(q["name"] for q in quellen if q["art"] != "guthaben")
+                    or ("Google Play-Guthaben" if extern <= 0 else ""))[:80],
+        "zahlart": next((q["art"] for q in quellen if q["art"] != "guthaben"), "guthaben" if extern <= 0 else ""),
         "guthaben": round(gesamt - extern, 2) if gesamt > extern else 0.0,
         "kaeufer": kaeufer, "naechste": naechste, "hinweis": "; ".join(hinweise), "preis": preis_abo,
     }
@@ -506,7 +519,7 @@ def paypal_lesen(mail: dict[str, Any]) -> dict[str, Any] | None:
     if not beschreibung:
         b = re.search(r"Beschreibung:\s*([^\n]+)", voll)
         if b:
-            beschreibung = re.split(r"\s+Einzelpreis:", b.group(1))[0]
+            beschreibung = re.split(r"\s*Einzelpreis:", b.group(1))[0]  # leer, wenn nur „Einzelpreis: …“ folgt
     if not beschreibung:
         b = re.search(r"\n([^\n]*?\d,\d{2}\s*€)\s*\nMenge\s*:", voll)
         if b and not re.match(r"(?i)zahlungsdetails|zwischensumme|gesamt", b.group(1)):
