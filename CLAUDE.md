@@ -35,6 +35,12 @@
   „finanzguru“ oder einen Export findet; sonst der gesuchte (`finanzguru_suchen`); gibt es nirgends einen, wird der
   Konten-Ordner die Ablage (`daten["ordner"]["quelle"] = "ordnerstruktur"`, in `ablage()` als `quelle`).
 - Andere Integrationen nutzen `pebs_kontoauszuege.buchungen` (Suche, Zeitraum, Richtung, Betrag, `beleg`, `bestellung`, `ids`, `vertraege`, `gebuehren`, `auswertung`) mit `return_response`.
+- Suche und Summen (ab 1.19.1, `buchungen.suchen`): `suchwoerter` – kurze Wörter (bis `KURZ_WORT` Zeichen, ohne
+  Ziffern) nur am Wortanfang (davor kein Buchstabe; Ziffern trennen, weil Kartenzahlungen Wörter an Nummern kleben),
+  `*wort` überall, lange Wörter und Zahlen wie früher überall bzw. ohne Leerzeichen. `summe_aus`/`summe_ein`/`saldo`/
+  `kategorien` zählen jede Zahlung einmal: ohne Umbuchungen (Anzahl und Summe je Richtung in `umbuchungen`, die Karte
+  zeigt sie unter den Kacheln) und ohne das aufgeteilte Original, wenn Teile davon (`original_id`) unter den Treffern
+  sind. Tests: `tests/test_suche.py`.
 - peBs Bestellliste (ab 1.14): `koordinator._bestellungen_holen` ruft vor jeder Auswertung `bestellliste.bestellungen`
   (Zeilen wie in deren Karte, Korrekturen eingerechnet); `bestellungen.py` ordnet Buchungen von Sammelhändlern
   (`SAMMELHAENDLER`) zu, `gesamt.bestellungen_anwenden` setzt die Kategorie (Quelle `bestellung`, nach `eigen`, vor

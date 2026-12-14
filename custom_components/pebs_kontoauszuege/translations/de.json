@@ -81,7 +81,7 @@
       "fields": {
         "suche": {
           "name": "Suche",
-          "description": "Wörter in Gegenpartei, Verwendungszweck, Kategorie oder Betrag; mit Minus ausschließen."
+          "description": "Wörter in Gegenpartei, Verwendungszweck, Kategorie oder Betrag; mit Minus ausschließen. Kurze Wörter (bis 4 Zeichen) nur am Wortanfang, mit * davor überall."
         },
         "konto": {
           "name": "Konto",

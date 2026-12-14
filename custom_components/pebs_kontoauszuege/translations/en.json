@@ -81,7 +81,7 @@
       "fields": {
         "suche": {
           "name": "Search",
-          "description": "Words in counterparty, purpose, category or amount; exclude with a minus."
+          "description": "Words in counterparty, purpose, category or amount; exclude with a minus. Short words (up to 4 characters) match at the start of a word only, with a leading * anywhere."
         },
         "konto": {
           "name": "Account",

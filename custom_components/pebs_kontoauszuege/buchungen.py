@@ -196,7 +196,34 @@ def verlauf(tage: dict[str, float], von: str, bis: str, schritt: int = 1) -> lis
 
 # ---------------------------------------------------------------- Suche und Auszug
 
-def _passt(b: dict[str, Any], f: dict[str, Any], woerter: list[str]) -> bool:
+# Kurze Suchwörter (bis zu so vielen Zeichen, ohne Ziffern) finden nur Wortanfänge: „ruck“ findet die App „Ruck“ und
+# „Ruckwerk“, aber nicht den Ort „Bruckheim“ im Verwendungszweck einer Kartenzahlung. Längere Wörter finden auch Teile
+# zusammengesetzter Wörter („versicherung“ in „Hausratversicherung“), Wörter mit Ziffern (Beträge, Nummern) alles.
+# Ein * davor („*zins“) sucht auch ein kurzes Wort mitten im Wort.
+KURZ_WORT = 4
+_KEIN_BUCHSTABE_DAVOR = r"(?<![^\W\d_])"  # Ziffern und Zeichen trennen – Kartenzahlungen kleben Wörter an Nummern
+
+
+def suchwoerter(suche: Any) -> list[tuple[bool, str, re.Pattern[str] | None]]:
+    """Suchtext → je Wort (ausschließen?, Wort, Muster nur für Wortanfänge – None: überall im Text)."""
+    aus: list[tuple[bool, str, re.Pattern[str] | None]] = []
+    for w in text_norm(suche).replace(".", ",").split():
+        nicht = w.startswith("-") and len(w) > 1  # -wort schließt aus
+        if nicht:
+            w = w[1:]
+        ueberall = w.startswith("*")
+        w = w.lstrip("*")
+        if not w:
+            continue
+        muster = None
+        if not ueberall and len(w) <= KURZ_WORT and not any(z.isdigit() for z in w):
+            # am Wortanfang, Leerzeichen dazwischen erlaubt (wie die Suche ohne Leerzeichen bei langen Wörtern)
+            muster = re.compile(_KEIN_BUCHSTABE_DAVOR + r"\s*".join(map(re.escape, w)))
+        aus.append((nicht, w, muster))
+    return aus
+
+
+def _passt(b: dict[str, Any], f: dict[str, Any], woerter: list[tuple[bool, str, re.Pattern[str] | None]]) -> bool:
     if f.get("ids") is not None and b["uid"] not in f["ids"]:  # nur diese Buchungen (leere Liste: keine)
         return False
     # auswertung: nur was in die Auswertung zählt (wie auswertung.fluss) – ohne Umbuchungen, bei aufgeteilten
@@ -256,13 +283,17 @@ def _passt(b: dict[str, Any], f: dict[str, Any], woerter: list[str]) -> bool:
         text = text_norm(f"{b.get('gegenpartei')} {b.get('_name_eigen') or ''} {b.get('zweck')} {b.get('_haupt')} "
                          f"{b.get('_unter')} {b.get('notiz')} {b.get('_notiz')} {b.get('konto')} {b.get('tags')} "
                          f"{belege} {artikel} {b['betrag']:.2f}".replace(".", ","))
-        kompakt = text.replace(" ", "")
-
-        def drin(w: str) -> bool:
-            return w in text or w in kompakt
-
-        if not all(not drin(w[1:]) if w.startswith("-") and len(w) > 1 else drin(w) for w in woerter):
-            return False
+        kompakt = None  # ohne Leerzeichen: „imbissmuster“ findet „Imbiss Muster“
+        for nicht, w, muster in woerter:
+            if muster is not None:
+                drin = muster.search(text) is not None
+            elif w in text:
+                drin = True
+            else:
+                kompakt = text.replace(" ", "") if kompakt is None else kompakt
+                drin = w in kompakt
+            if drin == nicht:
+                return False
     return True
 
 
@@ -361,7 +392,7 @@ def suchen(buchungen: list[dict[str, Any]], f: dict[str, Any]) -> dict[str, Any]
     for liste in ("ids", "vertraege"):
         if f.get(liste) is not None:
             f = {**f, liste: set(f[liste])}
-    woerter = [w for w in text_norm(f.get("suche")).replace(".", ",").split() if w]
+    woerter = suchwoerter(f.get("suche"))
     treffer = [b for b in buchungen if _passt(b, f, woerter)]
     sortierung = f.get("sortierung") or "datum_ab"
     schluessel = {"datum_ab": (lambda b: (b["datum"], b["uid"]), True),
@@ -374,16 +405,28 @@ def suchen(buchungen: list[dict[str, Any]], f: dict[str, Any]) -> dict[str, Any]
     seiten = max(1, math.ceil(len(treffer) / pro_seite))
     seite = max(1, min(seiten, int(f.get("seite") or 1)))
     teil = treffer[(seite - 1) * pro_seite:seite * pro_seite]
-    ein = sum(b["betrag"] for b in treffer if b["betrag"] > 0)
-    aus = sum(-b["betrag"] for b in treffer if b["betrag"] < 0)
+    # Summen und Kategorien zählen jede Zahlung einmal: ohne Umbuchungen zwischen eigenen Konten (Aufladung von PayPal
+    # vom Bankkonto oder von der Karte – die Zahlung selbst steht im PayPal-Konto –, Übertrag aufs Tagesgeld); die
+    # stehen in der Liste, ihre Summe extra in „umbuchungen“. Ein aufgeteiltes Original zählt nicht, wenn Teile davon
+    # unter den Treffern sind – die Teile tragen den Betrag.
+    aufgeteilt = {f"fg:{b['original_id']}" for b in treffer
+                  if b.get("original_id") and b.get("split") in ("Teilbuchung", "Restbetrag")}
+    zaehlen = [b for b in treffer
+               if not b.get("_umbuchung") and not (b.get("split") == "Original" and b["uid"] in aufgeteilt)]
+    ein = sum(b["betrag"] for b in zaehlen if b["betrag"] > 0)
+    aus = sum(-b["betrag"] for b in zaehlen if b["betrag"] < 0)
     kategorien: dict[str, float] = {}
-    for b in treffer:
-        if b["betrag"] < 0 and not b.get("_umbuchung"):
+    for b in zaehlen:
+        if b["betrag"] < 0:
             kategorien[b.get("_haupt") or "Sonstiges"] = kategorien.get(b.get("_haupt") or "Sonstiges", 0) - b["betrag"]
+    umbuchungen = [b for b in treffer if b.get("_umbuchung")]
+    nicht_gezaehlt = {richtung: {"anzahl": len(liste), "summe": r2(sum(abs(b["betrag"]) for b in liste))}
+                      for richtung, liste in (("aus", [b for b in umbuchungen if b["betrag"] < 0]),
+                                              ("ein", [b for b in umbuchungen if b["betrag"] > 0]))}
     # mit „gebuehren“: Entgelte und Zinsen darin – bei Abhebungen nur das Entgelt (wie der Hinweis „Bankgebühren“)
     extra = {"summe_gebuehren": r2(sum(b.get("_gebuehr_betrag") or 0.0 for b in treffer))} if f.get("gebuehren") else {}
     return {"anzahl": len(treffer), "summe_ein": r2(ein), "summe_aus": r2(aus), "saldo": r2(ein - aus),
-            "seite": seite, "seiten": seiten, "pro_seite": pro_seite,
+            "umbuchungen": nicht_gezaehlt, "seite": seite, "seiten": seiten, "pro_seite": pro_seite,
             "kategorien": sorted(([k, r2(v)] for k, v in kategorien.items()), key=lambda x: -x[1])[:12],
             "von": min((b["datum"] for b in treffer), default=None), "bis": max((b["datum"] for b in treffer),
                                                                                 default=None),

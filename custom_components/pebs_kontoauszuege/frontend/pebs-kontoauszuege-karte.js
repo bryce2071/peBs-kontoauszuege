@@ -11,7 +11,7 @@
  */
 (() => {
   const TAG = "pebs-kontoauszuege-karte";
-  const VERSION = "1.19.0";
+  const VERSION = "1.19.1";
   if (customElements.get(TAG)) return;
   const DOMAIN = "pebs_kontoauszuege";
   const HERKUNFT = "peBs Kontoauszüge";
@@ -3085,6 +3085,8 @@
         ],
         buchungen: [
           "Die Suche findet Händler, eigene Namen, Verwendungszweck, Beträge und den Titel zugeordneter Rechnungen; mit -wort schließt du etwas aus. „In den Kontoauszügen ansehen“ im peBs Assistenten springt hierher und sucht die Zahlung gleich (alle Zeiträume). Filter nach Konto, Kategorie, Einnahmen oder Ausgaben und Zeitraum, dazu die Sortierung; „Filter zurücksetzen“ hebt sie auf.",
+          "<b>Kurze Suchwörter (ab 1.19.1):</b> Wörter bis 4 Buchstaben findet die Suche nur am Wortanfang – „ing“ findet die ING, aber nicht „Leasing“ oder einen Ort wie „…ingen“ im Verwendungszweck einer Kartenzahlung. Längere Wörter finden auch Teile zusammengesetzter Wörter („versicherung“ findet „Hausratversicherung“), Zahlen und Beträge alles. Mit <b>*</b> davor sucht auch ein kurzes Wort mitten im Wort („*zins“ findet „Sollzinsen“), mit „-*wort“ schließt du es überall aus.",
+          "<b>Summen in den Kacheln (ab 1.19.1):</b> Abbuchungen, Gutschriften, Saldo und die Balken je Kategorie zählen jede Zahlung einmal. Umbuchungen zwischen deinen eigenen Konten stehen mit der Marke „Umbuchung“ in der Liste, zählen aber nicht mit – etwa die Abbuchung von Bank oder Karte, mit der PayPal eine Zahlung bezahlt (die Zahlung selbst steht im PayPal-Konto), oder ein Übertrag aufs Tagesgeld. Wie viele es waren und wie viel, steht klein unter der Kachel („ohne 1 Umbuchung …“). Bei aufgeteilten Buchungen zählen die Teile statt des Originals. Unter 1.000 € stehen die Summen auf den Cent.",
           "<b>✕ im Suchfeld:</b> Ein Tipp aufs ✕ rechts im Suchfeld leert die Suche und zeigt wieder alle Buchungen – ohne dass die Tastatur aufgeht. Name, Kategorie, Notiz und der Regeltext einer aufgeklappten Buchung haben ein ✕, solange du darin schreibst.",
           "<b>Aus einem Hinweis:</b> „Buchungen“ unter einem Hinweis (Prüfungen, Übersicht) stellt die Filter passend ein – z. B. Kategorie und Monat, der dann als „November 2026“ in der Zeitraum-Auswahl steht. Was zusätzlich eingrenzt (nur diese Buchungen, nur diese Verträge, nur Gebühren und Zinsen, ohne Umbuchungen), steht oben bei „Hinweis: …“; ein Tipp darauf oder „Filter zurücksetzen“ hebt alles auf.",
           "Eine Buchung antippen: Name (Überschrift), Kategorie oder Notiz ändern. Mit „als Regel“ gilt die Kategorie künftig für alle Buchungen mit diesem Text.",
@@ -3399,12 +3401,16 @@
       if (r.fehler) return `<div class="fehler">${esc(r.fehler)}</div>`;
       const kat = (r.kategorien || []).slice(0, 8).map(([k, v]) => ({ label: k, wert: v, farbe: farbeFuer(k), klick: `filterkat|${k}` }));
       const zeilen = r.buchungen.map((b) => this._buchungZeile(b)).join("");
-      const nk = this._f.hinweis ? 2 : 0; // aus einem Hinweis: auf den Cent, zum Vergleich mit dessen Betrag
+      // aus einem Hinweis: auf den Cent, zum Vergleich mit dessen Betrag; sonst wie überall (unter 1.000 € mit Cent)
+      const nk = this._f.hinweis ? 2 : undefined;
+      // Umbuchungen zwischen eigenen Konten stehen in der Liste, zählen in den Summen aber nicht (ab 1.19.1) – sonst
+      // stünde z. B. eine Zahlung über PayPal doppelt da (PayPal-Konto und Aufladung von Bank oder Karte)
+      const ohneUmb = (x) => (x?.anzahl ? `ohne ${x.anzahl === 1 ? "1 Umbuchung" : `${zahlF(x.anzahl)} Umbuchungen`} (${eur(x.summe, nk)})` : "");
       return `
         <div class="kpis">
           ${this._kpi("mdi:counter", "Treffer", zahlF(r.anzahl), r.von ? `${datum(r.von)} – ${datum(r.bis)}` : "")}
-          ${this._kpi("mdi:arrow-down-bold", "Abbuchungen", eur(r.summe_aus, nk), "", "minus")}
-          ${ok(r.summe_gebuehren) ? this._kpi("mdi:bank-minus", "Entgelte und Zinsen", eur(r.summe_gebuehren, 2), "bei Abhebungen nur das Entgelt", "minus") : this._kpi("mdi:arrow-up-bold", "Gutschriften", eur(r.summe_ein, nk), "", "plus")}
+          ${this._kpi("mdi:arrow-down-bold", "Abbuchungen", eur(r.summe_aus, nk), ohneUmb(r.umbuchungen?.aus), "minus")}
+          ${ok(r.summe_gebuehren) ? this._kpi("mdi:bank-minus", "Entgelte und Zinsen", eur(r.summe_gebuehren, 2), "bei Abhebungen nur das Entgelt", "minus") : this._kpi("mdi:arrow-up-bold", "Gutschriften", eur(r.summe_ein, nk), ohneUmb(r.umbuchungen?.ein), "plus")}
           ${this._kpi("mdi:scale-balance", "Saldo", eurVz(r.saldo, nk), "", vz(r.saldo))}
         </div>
         ${kat.length > 1 ? `<div class="box">${hbalken(kat)}</div>` : ""}

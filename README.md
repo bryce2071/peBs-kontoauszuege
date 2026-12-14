@@ -37,7 +37,12 @@ vielen Auswertungen, Gegenprüfungen, Diagrammen und Vorschlägen.
   im Jahr.
 - **Buchungsliste:** Suche, Filter und Sortierung; **Einträge pro Seite** (10 bis 500) unten unter der Liste
   wählbar und mit „Als Standard speichern“ dauerhaft für alle Geräte festlegbar; Blättern auch zur ersten und
-  letzten Seite.
+  letzten Seite. Ab 1.19.1 findet die Suche kurze Wörter (bis 4 Buchstaben) nur am Wortanfang – „ing“ findet die
+  ING, aber nicht „Leasing“ oder einen Ort „…ingen“ im Verwendungszweck; längere Wörter auch in zusammengesetzten
+  Wörtern, Zahlen überall, „*wort“ auch kurze mitten im Wort. Die Kacheln (Abbuchungen, Gutschriften, Saldo) und
+  die Kategorien zählen jede Zahlung einmal: Umbuchungen zwischen eigenen Konten (z. B. die Aufladung, mit der PayPal
+  eine Zahlung bezahlt) stehen in der Liste, zählen aber nicht mit – ihre Summe steht klein unter der Kachel; bei
+  aufgeteilten Buchungen zählen die Teile statt des Originals.
 - **Umbenennen:** Jede Buchung kann eine eigene Überschrift bekommen – nur für sie oder für alle Buchungen
   derselben Gegenpartei, auch künftige. Der Name aus dem Export bleibt sichtbar und durchsuchbar; Verträge und
   Händler-Auswertung rechnen mit dem Original weiter.
@@ -122,7 +127,7 @@ den erwarteten Buchungen; Knöpfe „Jetzt prüfen“ und „Alle Exporte neu ei
 | `pebs_kontoauszuege.aktualisieren` | Ordner prüfen, neue Exporte übernehmen |
 | `pebs_kontoauszuege.importieren` | Exporte (neu) einlesen |
 | `pebs_kontoauszuege.daten` | Auswertung (für die Karte) |
-| `pebs_kontoauszuege.buchungen` | Buchungen suchen und filtern (auch `beleg`: `mit`/`ohne` zugeordnete Rechnung, `bestellung`: `mit`/`ohne` zugeordnete Bestellung bei Amazon & Co. bzw. Google-Beleg, `google`/`google_ohne` nur Zahlungen an Google mit/ohne Beleg, `ids`: nur diese Buchungen, `vertraege`: nur Zahlungen dieser Verträge, `gebuehren`: nur Buchungen mit Bankentgelt oder Zinsen – die Antwort hat dann `summe_gebuehren`, `auswertung`: nur was in die Auswertung zählt – ohne Umbuchungen, Teile statt aufgeteiltem Original) – auch für andere Integrationen; jede Buchung mit `bestellung` (Shop, Nummer, Datum, Artikel, Warengruppe, Kategorie), `google` (Produkt, Art, Artikel, App, Abo, Bestellnummer, PayPal-Code, Zahlungsart, Zuordnung), `google_ohne_beleg` und `kategorie_hinweis` |
+| `pebs_kontoauszuege.buchungen` | Buchungen suchen und filtern (auch `beleg`: `mit`/`ohne` zugeordnete Rechnung, `bestellung`: `mit`/`ohne` zugeordnete Bestellung bei Amazon & Co. bzw. Google-Beleg, `google`/`google_ohne` nur Zahlungen an Google mit/ohne Beleg, `ids`: nur diese Buchungen, `vertraege`: nur Zahlungen dieser Verträge, `gebuehren`: nur Buchungen mit Bankentgelt oder Zinsen – die Antwort hat dann `summe_gebuehren`, `auswertung`: nur was in die Auswertung zählt – ohne Umbuchungen, Teile statt aufgeteiltem Original) – auch für andere Integrationen; `summe_aus`, `summe_ein`, `saldo` und `kategorien` zählen jede Zahlung einmal (ab 1.19.1 ohne Umbuchungen, deren Anzahl und Summe je Richtung in `umbuchungen`; ein aufgeteiltes Original nicht, wenn Teile davon unter den Treffern sind); `suche`: kurze Wörter bis 4 Zeichen nur am Wortanfang, `*wort` überall; jede Buchung mit `bestellung` (Shop, Nummer, Datum, Artikel, Warengruppe, Kategorie), `google` (Produkt, Art, Artikel, App, Abo, Bestellnummer, PayPal-Code, Zahlungsart, Zuordnung), `google_ohne_beleg` und `kategorie_hinweis` |
 | `pebs_kontoauszuege.google_holen` | Google-Belege jetzt aus dem Postfach holen (`neu`: alle neu lesen; `warten`: bis zu 25 s auf das Ergebnis warten, sonst läuft der Abruf im Hintergrund weiter) – mit peBs Google Play: dort neue Mails holen lassen und die Belege übernehmen |
 | `pebs_kontoauszuege.auszug` | Monatsauszug eines Kontos |
 | `pebs_kontoauszuege.vertrag` | Vertrag umbenennen, einordnen, ignorieren, als gekündigt markieren |
