@@ -64,4 +64,7 @@
   `gesamt.google_anwenden` setzt `_google`, `_google_kandidat` und `_google_vertrag` (Verträge je Produkt); die Karte
   bekommt `daten["google"]` (Übersicht und `abruf`) und je Buchung `google`/`google_ohne_beleg`. Test-Mails in
   `tests/test_google.py` sind erfunden – keine echten Belege, Beträge, Daten oder Produktnamen übernehmen.
+  Laufzeit: `zuordnen` prüft Buchungen ohne „Google“ im Text nur über den Index nach Betrag (Cent) und Datum – nie
+  jede Buchung für jeden Beleg (10 000 Buchungen × 200 Belege kosteten auf dem Home Assistant Yellow eine Minute).
+  Produkte hängen am Kurznamen der App (`_app_kurz`), weil Entwickler den Titel im Store ändern.
 - Ändert sich das Lesen so, dass alte Ergebnisse falsch wären: `LESER_VERSION` in `const.py` erhöhen – dann werden alle Exporte neu eingelesen.

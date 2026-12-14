@@ -531,7 +531,8 @@ def produkt(x: dict[str, Any]) -> tuple[str, str]:
         name = kurz  # „1 month subscription (Muster VPN: …)“ → „Muster VPN“, lange Werbetexte → App
     else:
         name = f"{kurz} – {artikel}"  # „Muster Cloud – 2 TB“, „Musterwelt – Möbelpaket“
-    return name[:80], "google:" + re.sub(r"[^a-z0-9]+", " ", text_norm(app)).strip()[:60]
+    # Schlüssel nach dem Kurznamen: Entwickler ändern den Titel im Store gern („App“ → „App: Werbetext“)
+    return name[:80], "google:" + re.sub(r"[^a-z0-9]+", " ", text_norm(kurz)).strip()[:60]
 
 
 # ---------------------------------------------------------------- Belege zusammenführen und ergänzen
@@ -629,13 +630,10 @@ def _namen(x: dict[str, Any]) -> set[str]:
     return {w for w in re.findall(r"[a-z0-9]{4,}", text) if w not in _NAME_LEER and not _GENERISCH.match(w)}
 
 
-def _name_in_buchung(x: dict[str, Any], b: dict[str, Any]) -> bool:
-    """Buchung ohne „Google“ im Text, aber mit dem Namen der App (Finanzguru nennt manche Händler beim Namen)."""
-    namen = _namen(x)
-    if not namen:
-        return False
-    text = set(re.findall(r"[a-z0-9]{4,}", text_norm(f"{b.get('gegenpartei') or ''} {b.get('zweck') or ''}")))
-    return bool(namen & text)
+def _woerter(b: dict[str, Any]) -> set[str]:
+    """Wörter einer Buchung (Gegenpartei, Zweck) – für Buchungen ohne „Google“ im Text, aber mit dem Namen der App
+    (Finanzguru nennt manche Händler beim Namen)."""
+    return set(re.findall(r"[a-z0-9]{4,}", text_norm(f"{b.get('gegenpartei') or ''} {b.get('zweck') or ''}")))
 
 
 def _ist_paypal(b: dict[str, Any]) -> bool:
@@ -682,10 +680,32 @@ def zuordnen(buchungen: list[dict[str, Any]], belege: list[dict[str, Any]]) -> d
     beleg_von = {x["id"]: x for x in belege}
     aus: dict[str, dict[str, Any]] = {}
     belegt: set[int] = set()
+    # Buchungen ohne „Google“ im Text nach Betrag (Cent): den Namen der App nur bei passendem Betrag und Datum prüfen –
+    # nicht bei jeder Buchung für jeden Beleg (bei 10 000 Buchungen sonst eine Minute auf einem Raspberry Pi)
+    ist = {b["uid"] for b in google}
+    fremde: dict[int, list[dict[str, Any]]] = {}
+    for b in buchungen:
+        if b.get("betrag") and b["uid"] not in ist:
+            fremde.setdefault(round(abs(b["betrag"]) * 100), []).append(b)
+    woerter: dict[str, set[str]] = {}
 
-    def paare_fuer(liste: list[dict[str, Any]], mit_namen: bool) -> list[tuple[tuple[int, int, int], int, str]]:
+    def mit_namen(x: dict[str, Any], betraege: list[tuple[float, int]]) -> list[dict[str, Any]]:
+        namen = _namen(x)
+        if not namen:
+            return []
+        treffer = []
+        for v, _teil in betraege:
+            for b in fremde.get(round(v * 100), ()):
+                if not FENSTER[0] <= tage(x["datum"], b["datum"]) <= FENSTER[1]:
+                    continue
+                if b["uid"] not in woerter:
+                    woerter[b["uid"]] = _woerter(b)
+                if namen & woerter[b["uid"]]:
+                    treffer.append(b)
+        return treffer
+
+    def paare_fuer(liste: list[dict[str, Any]], namen: bool) -> list[tuple[tuple[int, int, int], int, str]]:
         paare = []
-        fremde = [b for b in buchungen if b.get("betrag") and not ist_google(b)] if mit_namen else []
         for i, x in enumerate(belege):
             if i in belegt or not x.get("betrag") or x["betrag"] <= 0:
                 continue
@@ -693,7 +713,7 @@ def zuordnen(buchungen: list[dict[str, Any]], belege: list[dict[str, Any]]) -> d
             betraege = [(x["betrag"], 0)]
             if x.get("bank_betrag") and 0 < x["bank_betrag"] < x["betrag"] - 0.004:
                 betraege.append((x["bank_betrag"], 1))  # Rest aus PayPal-Guthaben: von der Bank kam nur ein Teil
-            for b in [*liste, *(f for f in fremde if _name_in_buchung(x, f))]:
+            for b in [*liste, *(mit_namen(x, betraege) if namen else [])]:
                 if b["uid"] in aus or (b["betrag"] > 0) != ein:
                     continue
                 teil = next((s for v, s in betraege if abs(abs(b["betrag"]) - v) < 0.005), None)
@@ -721,7 +741,7 @@ def zuordnen(buchungen: list[dict[str, Any]], belege: list[dict[str, Any]]) -> d
             aus[uid] = info(belege[i], "betrag")
 
     # 1. echte Zahlungen
-    vergeben(paare_fuer([b for b in google if not b.get("_umbuchung")], mit_namen=True))
+    vergeben(paare_fuer([b for b in google if not b.get("_umbuchung")], namen=True))
 
     # 2. einzelne fehlende Belege in einer Abo-Serie: direkt neben einer belegten Zahlung desselben Kontos
     belegt_echt = [(nach_uid[u], i) for u, i in aus.items() if i["zuordnung"] == "betrag"]
@@ -763,7 +783,7 @@ def zuordnen(buchungen: list[dict[str, Any]], belege: list[dict[str, Any]]) -> d
             aus[b["uid"]] = {**passend[0][3], "zuordnung": "paar"}
 
     # 4. Umbuchungen, zu denen keine echte Zahlung da ist (z. B. PayPal-Konto nicht in Finanzguru)
-    vergeben(paare_fuer([b for b in google if b.get("_umbuchung") and b["uid"] not in aus], mit_namen=False))
+    vergeben(paare_fuer([b for b in google if b.get("_umbuchung") and b["uid"] not in aus], namen=False))
     return aus
 
 
@@ -778,15 +798,23 @@ def uebersicht(buchungen: list[dict[str, Any]], belege: list[dict[str, Any]], st
     ohne = [b for b in echt if not b.get("_google")]
     seit = plus_tage(stand, -365)
     produkte: dict[str, dict[str, Any]] = {}
+    namen: dict[str, set[str]] = {}
     for b in mit:
         g = b["_google"]
         p = produkte.setdefault(g["schluessel"], {"produkt": g["produkt"], "anzahl": 0, "summe": 0.0, "letzte": "",
-                                                  "abo": "", "quelle": g.get("quelle"), "betrag": 0.0})
+                                                  "abo": "", "quelle": g.get("quelle"), "betrag": 0.0, "artikel": 1})
+        namen.setdefault(g["schluessel"], set()).add(g["produkt"])
         p["anzahl"] += 1
         p["summe"] = round(p["summe"] - b["betrag"], 2)
         if b["datum"] >= p["letzte"]:
             p.update({"letzte": b["datum"], "abo": g.get("abo") or "", "produkt": g["produkt"],
-                      "betrag": -b["betrag"]})
+                      "betrag": -b["betrag"], "_app": g.get("app") or ""})
+    for s, p in produkte.items():
+        # verschiedene Artikel derselben App (z. B. Käufe in einem Spiel): die App statt des letzten Artikels
+        p["artikel"] = len(namen[s])
+        app = p.pop("_app", "")
+        if p["artikel"] > 1 and app:
+            p["produkt"] = _app_kurz(app)
     zugeordnet = {b["_google"]["beleg"] for b in google if b.get("_google")}
     erste = min((b["datum"] for b in buchungen), default=stand)
     frei = [x for x in belege if x["id"] not in zugeordnet and x.get("betrag") and x["datum"] >= erste]

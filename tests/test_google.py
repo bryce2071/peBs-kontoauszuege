@@ -406,3 +406,35 @@ def test_ohne_belege_bleibt_alles_wie_bisher():
     erg = gesamt.berechnen(bestand, copy.deepcopy(KONTEXT))
     assert erg["google"] is None
     assert not any(b.get("_google") for b in erg["_buchungen"])
+
+
+def test_neuer_titel_im_store_bleibt_dasselbe_produkt():
+    alt = g.produkt({"artikel": "Musterapp Plus", "app": "Musterapp"})
+    neu = g.produkt({"artikel": "Musterapp Plus", "app": "Musterapp: Notizen & Listen"})
+    assert alt == neu == ("Musterapp Plus", "google:musterapp")
+
+
+def test_uebersicht_mehrere_artikel_einer_app():
+    x1 = {"id": "pl1", "quelle": "play", "datum": "2026-05-01", "betrag": 1.99, "artikel": "Möbelpaket",
+          "app": "Musterwelt: Spiele & Spaß", "art": "kauf"}
+    x2 = {**x1, "id": "pl2", "datum": "2026-05-09", "artikel": "Gartenpaket", "betrag": 2.99}
+    buchungen = [{"uid": "a", "datum": "2026-05-01", "betrag": -1.99, "_google_kandidat": True,
+                  "_google": g.info(x1, "betrag")},
+                 {"uid": "b", "datum": "2026-05-10", "betrag": -2.99, "_google_kandidat": True,
+                  "_google": g.info(x2, "betrag")}]
+    p = g.uebersicht(buchungen, [x1, x2], STAND)["produkte"]
+    assert [(x["produkt"], x["anzahl"], x["summe"], x["artikel"]) for x in p] == [("Musterwelt", 2, 4.98, 2)]
+
+
+def test_name_nur_bei_passendem_betrag_pruefen(monkeypatch):
+    """Buchungen ohne „Google“ im Text: der Name der App wird nur bei passendem Betrag und Datum geprüft – nicht bei
+    jeder Buchung (bei 10 000 Buchungen dauerte die Auswertung sonst eine Minute)."""
+    aufrufe = []
+    echt = g._woerter
+    monkeypatch.setattr(g, "_woerter", lambda b: aufrufe.append(b["uid"]) or echt(b))
+    andere = [{"uid": f"x{i}", "datum": f"2026-0{1 + i % 9}-{10 + i % 18}", "betrag": -round(1 + i * 0.37, 2),
+               "konto": GIRO, "gegenpartei": "Musterladen", "zweck": f"Einkauf {i}"} for i in range(3000)]
+    andere.append({"uid": "M", "datum": "2026-08-10", "betrag": -3.49, "konto": PAYPAL, "gegenpartei": "Musterapp",
+                   "zweck": ""})
+    z = g.zuordnen(andere, g.zusammenfuehren(belege(MAILS_PLAY[:1], [])))
+    assert z["M"]["produkt"] == "Musterapp Plus" and len(aufrufe) <= 3

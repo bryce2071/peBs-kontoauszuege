@@ -11,7 +11,7 @@
  */
 (() => {
   const TAG = "pebs-kontoauszuege-karte";
-  const VERSION = "1.17.0";
+  const VERSION = "1.17.1";
   if (customElements.get(TAG)) return;
   const DOMAIN = "pebs_kontoauszuege";
   const HERKUNFT = "peBs Kontoauszüge";
@@ -3873,7 +3873,7 @@
       const stand = a.laeuft ? "Abruf läuft …" : a.zeit ? `geholt ${zeit(a.zeit)}` : a.verfuegbar ? "noch nicht geholt" : "";
       const kopf = `<div class="zeile klickbar" id="google-abschnitt" data-aktion="umschalten|imp:google"><div><div class="n"><ha-icon icon="mdi:google-play"></ha-icon> Google-Belege aus dem Postfach${a.fehler ? ` <span class="marke rot">Fehler</span>` : ""}</div><div class="u">${zahlF(g.zugeordnet || 0)} von ${zahlF(g.buchungen || 0)} Zahlungen an Google mit Beleg${g.ohne ? ` · ${zahlF(g.ohne)} ohne` : ""}${stand ? ` · ${esc(stand)}` : ""}</div></div><div><ha-icon icon="mdi:chevron-${auf ? "up" : "down"}"></ha-icon></div>`;
       if (!auf) return `<div class="box bestellbox">${kopf}</div></div>`;
-      const produkte = (g.produkte || []).map((p) => `<tr class="klickbar" data-aktion="filtersuche|${esc(p.produkt)}"><td><ha-icon icon="${googleSymbol(p)}"></ha-icon> ${esc(p.produkt)}${p.abo ? ` <span class="klein">${esc(RHYTHMUS[p.abo] || p.abo)}</span>` : ""}</td><td class="z">${zahlF(p.anzahl)}</td><td class="z">${eur(p.summe, 2)}</td><td class="z">${datum(p.letzte)}</td></tr>`).join("");
+      const produkte = (g.produkte || []).map((p) => `<tr class="klickbar" data-aktion="filtersuche|${esc(p.produkt)}"><td><ha-icon icon="${googleSymbol(p)}"></ha-icon> ${esc(p.produkt)}${p.abo ? ` <span class="klein">${esc(RHYTHMUS[p.abo] || p.abo)}</span>` : ""}${p.artikel > 1 ? ` <span class="klein">· ${zahlF(p.artikel)} verschiedene Artikel</span>` : ""}</td><td class="z">${zahlF(p.anzahl)}</td><td class="z">${eur(p.summe, 2)}</td><td class="z">${datum(p.letzte)}</td></tr>`).join("");
       const frei = (g.ohne_buchung_liste || []).map((x) => `<tr><td>${datum(x.datum)}</td><td>${esc(x.produkt)}<div class="klein">${esc([x.zahlung, x.nr || x.code].filter(Boolean).join(" · "))}</div></td><td class="z">${eur(x.betrag, 2)}</td></tr>`).join("");
       const aus = a.verfuegbar ? "" : "disabled";
       return `<div class="box bestellbox">${kopf}
