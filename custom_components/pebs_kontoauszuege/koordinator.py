@@ -11,6 +11,7 @@ import re
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
+from homeassistant.const import EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.dispatcher import async_dispatcher_send
@@ -153,6 +154,8 @@ class Kontoauszuege:
                                                         dt.timedelta(hours=GOOGLE_INTERVALL_H)))
         # peBs Google Play meldet neue Belege – dann gleich übernehmen
         self._abmelden.append(self.hass.bus.async_listen(PLAY_EREIGNIS, self._play_neu))
+        # Beim Beenden von Home Assistant den Abruf der Google-Belege abbrechen (das Gelesene ist gespeichert)
+        self._abmelden.append(self.hass.bus.async_listen(EVENT_HOMEASSISTANT_STOP, self._google_beenden))
 
     async def async_stop(self) -> None:
         for ab in self._abmelden:
@@ -393,8 +396,14 @@ class Kontoauszuege:
                 "play_stand": g.get("play_stand") if self._play_da() else None}
 
     async def _google_zeitplan(self, _jetzt: Any = None) -> None:
-        if self._google_verfuegbar():
-            await self.async_google_holen("Zeitplan", warten=True, zeitlimit=None)
+        # nicht auf das Ende warten: ein langer erster Abruf soll nichts aufhalten (auch nicht das Beenden)
+        if self._google_verfuegbar() and not self.hass.is_stopping:
+            await self.async_google_holen("Zeitplan")
+
+    async def _google_beenden(self, _ereignis: Event | None = None) -> None:
+        if self._google_task and not self._google_task.done():
+            self._google_task.cancel()
+        self._speichern_spaeter()
 
     async def async_google_holen(self, grund: str, neu: bool = False, warten: bool = False,
                                  zeitlimit: float | None = GOOGLE_WARTEN_S) -> dict[str, Any]:
@@ -403,6 +412,8 @@ class Kontoauszuege:
         if not self._google_verfuegbar():
             return {"ok": False, "fehler": "Der peBs Assistent mit E-Mail-Postfach ist nicht eingerichtet – über ihn "
                                            "kommen die Belege.", **self.google_abruf()}
+        if self.hass.is_stopping:
+            return {"ok": False, "fehler": "Home Assistant wird gerade beendet.", **self.google_abruf()}
         if not self._google_task or self._google_task.done():
             self._google_task = self.entry.async_create_background_task(
                 self.hass, self._google_lauf(grund, neu), f"{DOMAIN}_google")
@@ -429,6 +440,8 @@ class Kontoauszuege:
         try:
             for quelle, such in google.SUCHEN.items():
                 for _runde in range(GOOGLE_RUNDEN):
+                    if self.hass.is_stopping:
+                        break
                     antwort = await self.hass.services.async_call(
                         ASSISTENT_DOMAIN, ASSISTENT_POSTFACH,
                         {"suche": such["suche"], "absender": such["absender"], "ab": ab.isoformat(),
@@ -448,11 +461,13 @@ class Kontoauszuege:
                             g["belege"][beleg["id"]] = beleg
                             neue += 1
                     gelesen += len(mails)
+                    self._speichern_spaeter()  # Fortschritt sichern – ein Neustart fängt nicht von vorn an
                     if len(mails) < GOOGLE_PAKET:
                         break
-                if fehler:
+                if fehler or self.hass.is_stopping:
                     break
         except asyncio.CancelledError:
+            self._speichern_spaeter()
             raise
         except Exception as err:  # noqa: BLE001 – ohne Postfach geht es mit den gespeicherten Belegen weiter
             _LOGGER.warning("Google-Belege nicht abrufbar: %s", err)
