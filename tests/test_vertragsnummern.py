@@ -169,8 +169,10 @@ def test_kundennummer_mit_ratenplan():
     # Tarifwechsel 27 → 32 € gehört zum Tarif; der Ratenplan ist ein eigener Vertrag, kein „+37 %“, und keine
     # Tarifrechnung mit ähnlichem Betrag (40,00 €, 33,33 €) rutscht in den Ratenplan
     assert tarif["erste"] == "2025-01-25" and tarif["status"] == "aktiv"
-    assert tarif["preisaenderungen"][-1]["neu"] == 32.0
-    assert all(p["alt"] < 37 for p in tarif["preisaenderungen"])
+    # die anteilige Rechnung im Wechselmonat (33,33 €) ist nicht der neue Preis: 27 → 32 € (+18,5 %)
+    letzte = tarif["preisaenderungen"][-1]
+    assert (letzte["datum"], letzte["alt"], letzte["neu"], letzte["prozent"]) == ("2026-05-25", 27.0, 32.0, 18.5)
+    assert all(p["alt"] < 37 and p["neu"] != 33.33 for p in tarif["preisaenderungen"])
     assert rate["erste"] == "2026-04-15" and rate["anzahl"] == 9 and not rate["preisaenderungen"]
     assert {b for _d, b in rate["verlauf"]} == {37.0}
 

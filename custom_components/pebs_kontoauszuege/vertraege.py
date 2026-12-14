@@ -475,6 +475,16 @@ def _derselbe_vertrag_moeglich(a: dict[str, Any], v: dict[str, Any]) -> bool:
     return a["_familie"] == v["_familie"] and _gleiche_art(a, v)
 
 
+def _neuer_preis(v: dict[str, Any]) -> tuple[str, float]:
+    """(Datum, Betrag), ab dem der Nachfolger seinen Preis hat: die erste Zahlung, die sich mit der nächsten bestätigt
+    – eine anteilige erste Rechnung (z. B. beim Tarifwechsel) ist noch nicht der neue Preis."""
+    reihe = [(b["datum"], r2(abs(b["betrag"]))) for b in v.get("_reihe") or []] or [tuple(x) for x in v["verlauf"]]
+    for (datum, a), (_d, b) in zip(reihe, reihe[1:], strict=False):
+        if abs(a - b) <= max(0.01, a * 0.003):
+            return datum, a
+    return reihe[0][0], reihe[0][1]
+
+
 def _nachfolger_zusammen(kandidaten: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Gleicher Vertrag, gleicher Zyklus: endet A, wo B beginnt, ist B die Fortsetzung von A (neuer Preis)."""
     kandidaten.sort(key=lambda v: v["erste"])
@@ -485,11 +495,12 @@ def _nachfolger_zusammen(kandidaten: list[dict[str, Any]]) -> list[dict[str, Any
                            and tage(a["letzte"], v["erste"]) <= a["zyklus_tage"] * 1.6 + 5
                            and _derselbe_vertrag_moeglich(a, v)), None)
         if vorgaenger and not vorgaenger.get("variabel") and not v.get("variabel"):
-            aenderung = {"datum": v["erste"], "alt": vorgaenger["betrag"], "neu": v["verlauf"][0][1],
-                         "prozent": round((v["verlauf"][0][1] / vorgaenger["betrag"] - 1) * 100, 1)
-                         if vorgaenger["betrag"] else None,
-                         "jahr_mehr": r2((v["verlauf"][0][1] - vorgaenger["betrag"]) * v["je_jahr"])}
-            v["preisaenderungen"] = [*vorgaenger["preisaenderungen"], aenderung, *v["preisaenderungen"]]
+            ab, neu = _neuer_preis(v)
+            aenderung = {"datum": ab, "alt": vorgaenger["betrag"], "neu": neu,
+                         "prozent": round((neu / vorgaenger["betrag"] - 1) * 100, 1) if vorgaenger["betrag"] else None,
+                         "jahr_mehr": r2((neu - vorgaenger["betrag"]) * v["je_jahr"])}
+            v["preisaenderungen"] = [*vorgaenger["preisaenderungen"], aenderung,
+                                     *(p for p in v["preisaenderungen"] if p["datum"] > ab)]
             v["erste"] = vorgaenger["erste"]
             v["anzahl"] += vorgaenger["anzahl"]
             v["summe"] = r2(v["summe"] + vorgaenger["summe"])
