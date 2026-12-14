@@ -123,6 +123,14 @@
           "name": "Transfers",
           "description": "Include transfers between own accounts."
         },
+        "auswertung": {
+          "name": "As in the analysis",
+          "description": "Only bookings counted in the analysis: without transfers, for split bookings the parts instead of the original – totals as in categories and hints."
+        },
+        "ids": {
+          "name": "Booking IDs",
+          "description": "Only these bookings (IDs as returned under buchungen, field id)."
+        },
         "beleg": {
           "name": "Receipt",
           "description": "mit = only bookings with an assigned invoice, ohne = only bookings without one."

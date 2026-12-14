@@ -22,13 +22,17 @@
 - Reine Logik ohne Home Assistant (testbar mit `python -m pytest tests`): `finanzguru.py` (Excel lesen – gleiche Datei wie in Strom & Wasser und Versicherungen, dort beim nächsten Release mitziehen), `buchungen.py` (zusammenführen ohne Doppelte, Suche, Monatsauszug, Kontostand-Kette), `kategorien.py` (Kategorie, Händler, Umbuchung, Steuer-Art), `bestellungen.py` (Abgleich mit peBs Bestellliste: Amazon & Co. → Bestellung → Kategorie aus der Warengruppe), `vertraege.py` (wiederkehrende Buchungen → Verträge), `auswertung.py` (Monate, Jahre, Kategorien, Konten, Prognose, Steuer, Erstattungen), `pruefungen.py` (Hinweise mit fester ID), `gesamt.py` (alles zusammen), `wissen.py` (Steuerwerte und Richtwerte mit Quelle und Stand), `hilfen.py`.
 - Home-Assistant-Teil: `koordinator.py` (Ordner prüfen, Import, Speicher, Auswertung, Eingaben), `quellen.py` (WebDAV), `config_flow.py`, `sensor.py`, `button.py`, `calendar.py`, `diagnostics.py`, Karte in `frontend/`.
 - Die Karte bekommt das Ergebnis von `gesamt.berechnen` über den Dienst `daten`; Buchungen holt sie seitenweise über `buchungen`. Neue Felder in der Karte mit `?.`/`ok()` absichern.
+- Hinweise (`pruefungen.py`) mit `filter` (Felder wie im Dienst `buchungen`, z. B. `kategorie`, `von`, `bis`,
+  `auswertung`, `ids`, `suche`) zeigen in der Karte „Buchungen“ (`_a_hinweisbuchungen`, Zeitraum „eigen“ aus
+  `von`/`bis`, Marke „Hinweis: …“); Vertragshinweise nutzen `vertrag`. Eine neue Hinweisart mit Buchungen bekommt
+  einen `filter`, der genau sie findet – bei Beträgen mit Test „Summe der Treffer = Betrag des Hinweises“.
 - Eingang des peBs Assistenten: `ablage()` liest dessen Optionen (`import_ordner`, `ordner_beobachten`; `hilfen.assistent_eingang`) und zeigt den Ordner als Ablage – der Assistent legt erkannte Exporte in den Ordner aus `ablage.ordner` und ruft `importieren` auf. Ändern sich diese Optionen im Assistenten, hier mitziehen. Der Dienst `daten` liefert `status` und `ablage` live (nicht aus dem Ergebnis der letzten Auswertung).
 - Finanzguru-Ordner ab 1.13.0 (`koordinator._ordner`): eingetragen; sonst aus peBs Ordnerstruktur (`ablageorte.py`,
   gleiche Datei in Versicherungen, Krankenkassenleistungen und Strom & Wasser – dort mitziehen; Thema
   `const.ORDNER_THEMEN`, gemeinsame Bereiche zuerst), aber nur dort, wo `quellen.finanzguru_in` einen Unterordner mit
   „finanzguru“ oder einen Export findet; sonst der gesuchte (`finanzguru_suchen`); gibt es nirgends einen, wird der
   Konten-Ordner die Ablage (`daten["ordner"]["quelle"] = "ordnerstruktur"`, in `ablage()` als `quelle`).
-- Andere Integrationen nutzen `pebs_kontoauszuege.buchungen` (Suche, Zeitraum, Richtung, Betrag, `beleg`, `bestellung`) mit `return_response`.
+- Andere Integrationen nutzen `pebs_kontoauszuege.buchungen` (Suche, Zeitraum, Richtung, Betrag, `beleg`, `bestellung`, `ids`, `auswertung`) mit `return_response`.
 - peBs Bestellliste (ab 1.14): `koordinator._bestellungen_holen` ruft vor jeder Auswertung `bestellliste.bestellungen`
   (Zeilen wie in deren Karte, Korrekturen eingerechnet); `bestellungen.py` ordnet Buchungen von Sammelhändlern
   (`SAMMELHAENDLER`) zu, `gesamt.bestellungen_anwenden` setzt die Kategorie (Quelle `bestellung`, nach `eigen`, vor

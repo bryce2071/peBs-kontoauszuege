@@ -197,6 +197,12 @@ def verlauf(tage: dict[str, float], von: str, bis: str, schritt: int = 1) -> lis
 # ---------------------------------------------------------------- Suche und Auszug
 
 def _passt(b: dict[str, Any], f: dict[str, Any], woerter: list[str]) -> bool:
+    if f.get("ids") is not None and b["uid"] not in f["ids"]:  # nur diese Buchungen (leere Liste: keine)
+        return False
+    # auswertung: nur was in die Auswertung zählt (wie auswertung.fluss) – ohne Umbuchungen, bei aufgeteilten
+    # Buchungen die Teile statt des Originals; so ergibt die Liste dieselbe Summe wie Kategorien und Hinweise
+    if f.get("auswertung") and (b.get("_umbuchung") or not b.get("_analyse", True)):
+        return False
     if f.get("konto") and b["konto"] != f["konto"]:
         return False
     if f.get("von") and b["datum"] < f["von"]:
@@ -335,6 +341,8 @@ def belege_setzen(anpassungen: dict[str, dict[str, Any]], eintraege: list[dict[s
 
 
 def suchen(buchungen: list[dict[str, Any]], f: dict[str, Any]) -> dict[str, Any]:
+    if f.get("ids") is not None:
+        f = {**f, "ids": set(f["ids"])}
     woerter = [w for w in text_norm(f.get("suche")).replace(".", ",").split() if w]
     treffer = [b for b in buchungen if _passt(b, f, woerter)]
     sortierung = f.get("sortierung") or "datum_ab"

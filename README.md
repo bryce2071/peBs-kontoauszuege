@@ -20,7 +20,11 @@ vielen Auswertungen, Gegenprüfungen, Diagrammen und Vorschlägen.
 - **Gegenprüfungen und Vorschläge:** Lücken im Export (Kontostand passt nicht), doppelte Abbuchungen,
   Rücklastschriften, ausgebliebene Gehälter oder Beiträge, Preiserhöhungen, neue Abos, doppelte Verträge gleicher
   Art, kleine Abos, Bankgebühren und Dispo, knapper Kontostand, Notgroschen, Ausreißer und große Ausgaben,
-  Erstattungen mit dem passenden Kauf, Abgleich mit den Verträgen von Finanzguru.
+  Erstattungen mit dem passenden Kauf, Abgleich mit den Verträgen von Finanzguru. **„Buchungen“ unter einem
+  Hinweis** öffnet genau die Buchungen dazu: die Zahlungen des Vertrags, bei „Mehr als sonst“ die Kategorie im
+  genannten Monat so gezählt wie im Hinweis (ohne Umbuchungen – Abbuchungen minus Gutschriften ergeben seinen
+  Betrag), bei doppelten Abbuchungen und großen Ausgaben genau diese Buchungen, bei Rücklastschriften alle
+  Zahlungen der Gegenpartei.
 - **Buchungsliste:** Suche, Filter und Sortierung; **Einträge pro Seite** (10 bis 500) unten unter der Liste
   wählbar und mit „Als Standard speichern“ dauerhaft für alle Geräte festlegbar; Blättern auch zur ersten und
   letzten Seite.
@@ -91,7 +95,7 @@ den erwarteten Buchungen; Knöpfe „Jetzt prüfen“ und „Alle Exporte neu ei
 | `pebs_kontoauszuege.aktualisieren` | Ordner prüfen, neue Exporte übernehmen |
 | `pebs_kontoauszuege.importieren` | Exporte (neu) einlesen |
 | `pebs_kontoauszuege.daten` | Auswertung (für die Karte) |
-| `pebs_kontoauszuege.buchungen` | Buchungen suchen und filtern (auch `beleg`: `mit`/`ohne` zugeordnete Rechnung, `bestellung`: `mit`/`ohne` zugeordnete Bestellung bei Amazon & Co.) – auch für andere Integrationen; jede Buchung mit `bestellung` (Shop, Nummer, Datum, Artikel, Warengruppe, Kategorie) und `kategorie_hinweis` |
+| `pebs_kontoauszuege.buchungen` | Buchungen suchen und filtern (auch `beleg`: `mit`/`ohne` zugeordnete Rechnung, `bestellung`: `mit`/`ohne` zugeordnete Bestellung bei Amazon & Co., `ids`: nur diese Buchungen, `auswertung`: nur was in die Auswertung zählt – ohne Umbuchungen, Teile statt aufgeteiltem Original) – auch für andere Integrationen; jede Buchung mit `bestellung` (Shop, Nummer, Datum, Artikel, Warengruppe, Kategorie) und `kategorie_hinweis` |
 | `pebs_kontoauszuege.auszug` | Monatsauszug eines Kontos |
 | `pebs_kontoauszuege.vertrag` | Vertrag umbenennen, einordnen, ignorieren, als gekündigt markieren |
 | `pebs_kontoauszuege.buchung` | Name (Überschrift), Kategorie oder Notiz einer Buchung; `name_alle` für die ganze Gegenpartei |

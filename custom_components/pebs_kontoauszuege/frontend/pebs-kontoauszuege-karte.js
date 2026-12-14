@@ -11,7 +11,7 @@
  */
 (() => {
   const TAG = "pebs-kontoauszuege-karte";
-  const VERSION = "1.14.0";
+  const VERSION = "1.15.0";
   if (customElements.get(TAG)) return;
   const DOMAIN = "pebs_kontoauszuege";
   const HERKUNFT = "peBs Kontoauszüge";
@@ -76,6 +76,12 @@
     const d = new Date(`${iso}T12:00:00`);
     d.setDate(d.getDate() + n);
     return d.toISOString().slice(0, 10);
+  };
+  // Zeitraum „eigen“ (aus einem Hinweis) als Text: ganzer Monat → „November 2026“, sonst „01.11.2026 – 15.11.2026“
+  const zeitraumText = (von, bis) => {
+    if (von && bis && von.slice(8) === "01" && von.slice(0, 7) === bis.slice(0, 7) && plusTage(bis, 1).slice(8) === "01") return monatL(von.slice(0, 7));
+    if (von && bis) return von === bis ? datum(von) : `${datum(von)} – ${datum(bis)}`;
+    return von ? `ab ${datum(von)}` : `bis ${datum(bis)}`;
   };
   const vz = (v) => (ok(v) ? (v > 0 ? "plus" : v < 0 ? "minus" : "") : "");
 
@@ -2291,7 +2297,8 @@
       PebsLeeren.anbinden(this.shadowRoot); // ✕ zum Leeren in allen Eingabe- und Suchfeldern
       PebsAktualisieren.anbinden(this.shadowRoot); // animierte Aktualisieren-Knöpfe
       this._tab = "uebersicht";
-      this._f = { suche: "", konto: "", kategorie: "", richtung: "", zeitraum: "12m", seite: 1, sortierung: "datum_ab", vertrag: "", steuer: "", beleg: "", bestellung: "" };
+      // ids, auswertung, von/bis (Zeitraum „eigen“) und hinweis kommen nur über „Buchungen“ unter einem Hinweis
+      this._f = { suche: "", konto: "", kategorie: "", richtung: "", zeitraum: "12m", seite: 1, sortierung: "datum_ab", vertrag: "", steuer: "", beleg: "", bestellung: "", ids: null, auswertung: false, von: "", bis: "", hinweis: "" };
       this._proSeiteJetzt = null; // in dieser Ansicht gewählt; sonst gilt der gespeicherte Standard
       this._zeitraum = "12m";
       this._offen = new Set();
@@ -2383,7 +2390,7 @@
       const schluessel = suche ? location.pathname + location.search : "";
       if (!suche || schluessel === this._sprungZuletzt) return;
       this._sprungZuletzt = schluessel;
-      Object.assign(this._f, { suche, konto: "", kategorie: "", richtung: "", vertrag: "", steuer: "", beleg: "", bestellung: "", seite: 1, zeitraum: "alle" });
+      this._filterSetzen({ suche, zeitraum: "alle" });
       this._tab = "buchungen";
       if (zeichnen && this._d) this._neuZeichnen();
     }
@@ -2551,39 +2558,50 @@
       this._suchen();
     }
 
-    _a_filterkat(kat) {
-      Object.assign(this._f, { suche: "", konto: "", richtung: "", kategorie: kat, vertrag: "", steuer: "", beleg: "", bestellung: "", seite: 1, zeitraum: this._zeitraum === "vorjahr" ? "vorjahr" : "12m" });
+    // Filter der Buchungsliste neu setzen: alles leer bzw. Vorgabe, außer werte (die Sortierung bleibt)
+    _filterSetzen(werte) {
+      Object.assign(this._f, { suche: "", konto: "", kategorie: "", richtung: "", vertrag: "", steuer: "", beleg: "", bestellung: "", ids: null, auswertung: false, von: "", bis: "", hinweis: "", seite: 1, zeitraum: "12m" }, werte);
+    }
+
+    _zuBuchungen(werte) {
+      this._filterSetzen(werte);
       this._tab = "buchungen";
       this._darstellen();
       this._suchen();
+    }
+
+    _a_filterkat(kat) {
+      this._zuBuchungen({ kategorie: kat, zeitraum: this._zeitraum === "vorjahr" ? "vorjahr" : "12m" });
     }
 
     _a_filtervertrag(vid) {
-      Object.assign(this._f, { suche: "", konto: "", richtung: "", kategorie: "", vertrag: vid, steuer: "", beleg: "", bestellung: "", seite: 1, zeitraum: "alle" });
-      this._tab = "buchungen";
-      this._darstellen();
-      this._suchen();
+      this._zuBuchungen({ vertrag: vid, zeitraum: "alle" });
     }
 
     _a_filtersuche(text) {
-      Object.assign(this._f, { suche: text, konto: "", richtung: "", kategorie: "", vertrag: "", steuer: "", beleg: "", bestellung: "", seite: 1, zeitraum: "alle" });
-      this._tab = "buchungen";
-      this._darstellen();
-      this._suchen();
+      this._zuBuchungen({ suche: text, zeitraum: "alle" });
     }
 
     _a_filtersteuer(art, jahr) {
-      Object.assign(this._f, { suche: "", konto: "", richtung: "aus", kategorie: "", vertrag: "", steuer: art, beleg: "", bestellung: "", seite: 1, zeitraum: `j${jahr}` });
-      this._tab = "buchungen";
-      this._darstellen();
-      this._suchen();
+      this._zuBuchungen({ richtung: "aus", steuer: art, zeitraum: `j${jahr}` });
     }
 
     _a_filterbestellung(art) {
-      Object.assign(this._f, { suche: "", konto: "", richtung: art === "ohne" ? "aus" : "", kategorie: "", vertrag: "", steuer: "", beleg: "", bestellung: art, seite: 1, zeitraum: "12m" });
-      this._tab = "buchungen";
-      this._darstellen();
-      this._suchen();
+      this._zuBuchungen({ richtung: art === "ohne" ? "aus" : "", bestellung: art, zeitraum: "12m" });
+    }
+
+    // „Buchungen“ unter einem Hinweis: genau die Buchungen dazu. Welche das sind, sagt filter aus pruefungen.py
+    // (Felder wie im Dienst „buchungen“), z. B. „Mehr als sonst“: Kategorie im Monat, gezählt wie in der Auswertung
+    _a_hinweisbuchungen(hid) {
+      const h = (this._d?.hinweise || []).find((x) => x.id === hid);
+      if (!h) return;
+      const fi = h.filter || { ids: h.buchungen || [] };
+      const tage = fi.von || fi.bis;
+      this._zuBuchungen({
+        suche: fi.suche || "", konto: fi.konto || "", kategorie: fi.kategorie || "", richtung: fi.richtung || "", vertrag: fi.vertrag || "",
+        ids: Array.isArray(fi.ids) ? fi.ids : null, auswertung: !!fi.auswertung, von: fi.von || "", bis: fi.bis || "",
+        hinweis: h.titel || "Hinweis", zeitraum: tage ? "eigen" : "alle",
+      });
     }
 
     _a_zubestell() {
@@ -2646,7 +2664,7 @@
     }
 
     _a_filterleeren() {
-      Object.assign(this._f, { suche: "", konto: "", kategorie: "", richtung: "", zeitraum: "12m", seite: 1, vertrag: "", steuer: "", beleg: "", bestellung: "" });
+      this._filterSetzen({ zeitraum: "12m" });
       this._darstellen();
       this._suchen();
     }
@@ -2843,9 +2861,12 @@
     _filterDaten() {
       const f = this._f;
       const stand = this._d?.kennzahlen?.stand || new Date().toISOString().slice(0, 10);
-      const d = { suche: f.suche || null, konto: f.konto || null, kategorie: f.kategorie || null, richtung: f.richtung || null, vertrag: f.vertrag || null, steuer: f.steuer || null, beleg: f.beleg || null, bestellung: f.bestellung || null, sortierung: f.sortierung };
+      const d = { suche: f.suche || null, konto: f.konto || null, kategorie: f.kategorie || null, richtung: f.richtung || null, vertrag: f.vertrag || null, steuer: f.steuer || null, beleg: f.beleg || null, bestellung: f.bestellung || null, sortierung: f.sortierung, ids: Array.isArray(f.ids) ? f.ids : null, auswertung: f.auswertung ? true : null };
       const z = f.zeitraum;
-      if (z === "30") d.von = plusTage(stand, -30);
+      if (z === "eigen") {
+        d.von = f.von || null;
+        d.bis = f.bis || null;
+      } else if (z === "30") d.von = plusTage(stand, -30);
       else if (z === "90") d.von = plusTage(stand, -90);
       else if (z === "12m") d.von = plusTage(stand, -365);
       else if (z === "jahr") d.von = `${stand.slice(0, 4)}-01-01`;
@@ -3011,6 +3032,7 @@
         buchungen: [
           "Die Suche findet Händler, eigene Namen, Verwendungszweck, Beträge und den Titel zugeordneter Rechnungen; mit -wort schließt du etwas aus. „In den Kontoauszügen ansehen“ im peBs Assistenten springt hierher und sucht die Zahlung gleich (alle Zeiträume). Filter nach Konto, Kategorie, Einnahmen oder Ausgaben und Zeitraum, dazu die Sortierung; „Filter zurücksetzen“ hebt sie auf.",
           "<b>✕ im Suchfeld:</b> Ein Tipp aufs ✕ rechts im Suchfeld leert die Suche und zeigt wieder alle Buchungen – ohne dass die Tastatur aufgeht. Name, Kategorie, Notiz und der Regeltext einer aufgeklappten Buchung haben ein ✕, solange du darin schreibst.",
+          "<b>Aus einem Hinweis:</b> „Buchungen“ unter einem Hinweis (Prüfungen, Übersicht) stellt die Filter passend ein – z. B. Kategorie und Monat, der dann als „November 2026“ in der Zeitraum-Auswahl steht. Was zusätzlich eingrenzt (nur diese Buchungen, ohne Umbuchungen), steht oben bei „Hinweis: …“; ein Tipp darauf oder „Filter zurücksetzen“ hebt alles auf.",
           "Eine Buchung antippen: Name (Überschrift), Kategorie oder Notiz ändern. Mit „als Regel“ gilt die Kategorie künftig für alle Buchungen mit diesem Text.",
           "<b>Bestellung an der Buchung (Amazon &amp; Co.):</b> Unter dem Namen steht mit 🛒 der erste Artikel der zugeordneten Bestellung, aufgeklappt alle Artikel, Bestellnummer und Datum, wie die Zuordnung zustande kam und aus welcher Warengruppe die Kategorie kommt („laut Bestellung“). „Warengruppen einordnen“ springt in den Tab „Kategorien“. Die Suche findet auch die Artikel (z. B. „zahnpasta“). Die Auswahl „mit/ohne Bestellung“ in der Filterleiste zeigt die zugeordneten bzw. die Amazon-Käufe, zu denen die Bestellliste nichts hat (Marke „allgemein“: die Finanzguru-Kategorie passte beim Händler meist nicht).",
           "<b>Rechnung an der Buchung:</b> Der peBs Assistent gleicht jede hochgeladene Rechnung mit den Buchungen ab. Findet er die Zahlung, steht hinter dem Namen grün „Rechnung“; aufgeklappt Titel, Datum und Betrag der Rechnung – bei abweichendem Betrag auch, um wie viel (z. B. 5,00 € mehr durch eine Mahngebühr). Ein Tipp auf den Titel öffnet das Dokument im Assistenten (mit „Zurück zu den Kontoauszügen“). „Zuordnung lösen“ nimmt eine falsche Zuordnung weg – der Assistent ordnet diese Buchung der Rechnung dann nicht noch einmal zu. Die Auswahl „nur mit/ohne Rechnung“ in der Filterleiste (erscheint, sobald es Zuordnungen gibt) und die Suche nach dem Titel der Rechnung finden sie; „Kopieren“ und die CSV-Datei nehmen die Rechnung mit.",
@@ -3044,6 +3066,7 @@
           "Unter jedem Hinweis (auch auf der Übersicht): <b>Kopieren</b>, <b>Teilen</b>, <b>Als Aufgabe</b> und <b>Claude fragen</b> – mit Text, Quelle und deiner Antwort; als Aufgabe mit Titel = Hinweis und Tag #Finanzen. Danach steht dort „Als Aufgabe angelegt: …“ mit Link – auf jedem Gerät (die Aufgabe merkt sich in peBs Familienaufgaben ab 1.13.0, aus welchem Eintrag sie kommt; erledigt mit „erledigt“ dahinter, gelöscht ohne Hinweis; vorher angelegte nur auf dem Gerät, mit dem sie angelegt wurden).",
           "Hinweise und Vorschläge: Lücken im Export (Kontostand passt nicht), doppelte Abbuchungen, Rücklastschriften, ausgebliebene Gehälter oder Beiträge, Preiserhöhungen, neue oder kleine Abos, doppelte Verträge, Gebühren und Dispo, knapper Kontostand, große Ausgaben.",
           "Je Hinweis: „Erledigt“, „Später“ oder „Ignorieren“; „Wieder zeigen“ holt ihn zurück.",
+          "<b>Buchungen zum Hinweis (neu in 1.15):</b> „Buchungen“ unter einem Hinweis öffnet den Tab „Buchungen“ mit genau den Buchungen dazu – bei Verträgen alle Zahlungen des Vertrags; bei „Mehr als sonst“ die Kategorie im genannten Monat, gezählt wie im Hinweis (ohne Umbuchungen, z. B. PayPal-Aufladungen): Abbuchungen minus Gutschriften ergeben genau seinen Betrag; bei „Doppelt abgebucht?“ und „Große Ausgabe“ genau diese Buchungen; bei Rücklastschriften alle Zahlungen der Gegenpartei. Oben steht dann „Hinweis: …“ – ein Tipp darauf zeigt wieder alle Buchungen.",
           "Dazu der Abgleich mit den Verträgen von Finanzguru, Erstattungen mit dem passenden Kauf und woher die Kategorien kommen (Finanzguru, Bestellliste, Stichwörter, eigene, Regeln) – samt deinen eigenen Regeln und Namen (zum Löschen).",
         ],
         steuer: [
@@ -3229,7 +3252,7 @@
         ${q ? `<div class="klein">Quelle: ${q.url ? `<a href="${esc(q.url)}" target="_blank" rel="noreferrer">${esc(q.titel)}</a>` : esc(q.titel)} (${esc(q.stand)})</div>` : ""}
         ${this._hinweisWg(h, q)}
         <div class="knoepfe">${h.offen ? `<button data-aktion="antwort|${esc(h.id)}|erledigt">Erledigt</button><button data-aktion="antwort|${esc(h.id)}|spaeter">Später</button><button data-aktion="antwort|${esc(h.id)}|ignorieren">Ignorieren</button>` : `<button data-aktion="antwort|${esc(h.id)}|zuruecksetzen">Wieder zeigen</button>`}
-        ${h.vertrag ? `<button data-aktion="filtervertrag|${esc(h.vertrag)}">Buchungen</button>` : ""}${h.buchungen && h.buchungen.length ? `<button data-aktion="filtersuche|${esc(h.titel.split(": ").slice(-1)[0].split(" +")[0])}">Buchungen</button>` : ""}</div></div>`;
+        ${h.vertrag ? `<button data-aktion="filtervertrag|${esc(h.vertrag)}">Buchungen</button>` : h.filter || h.buchungen?.length ? `<button data-aktion="hinweisbuchungen|${esc(h.id)}">Buchungen</button>` : ""}</div></div>`;
     }
 
     _tab_uebersicht() {
@@ -3275,7 +3298,12 @@
       const kats = haupt.map((h) => `<option value="${esc(h)}" ${f.kategorie === h ? "selected" : ""}>${esc(h)}</option>`).join("") + (f.kategorie && f.kategorie.includes("/") ? `<option value="${esc(f.kategorie)}" selected>${esc(f.kategorie)}</option>` : "");
       const zeitraeume = [["30", "30 Tage"], ["90", "90 Tage"], ["12m", "12 Monate"], ["jahr", "Dieses Jahr"], ["vorjahr", "Vorjahr"], ["alle", "Alles"]];
       if (f.zeitraum && f.zeitraum.startsWith("j") && f.zeitraum !== "jahr") zeitraeume.push([f.zeitraum, `Jahr ${f.zeitraum.slice(1)}`]);
+      if (f.von || f.bis) zeitraeume.push(["eigen", zeitraumText(f.von, f.bis)]);
       const vertrag = f.vertrag && (d.vertraege || []).find((v) => v.id === f.vertrag);
+      // aus „Buchungen“ unter einem Hinweis: woher die Auswahl kommt und was sie zusätzlich eingrenzt
+      const ausHinweis = f.hinweis
+        ? `<button class="an" data-aktion="filterleeren" title="Filter zurücksetzen">Hinweis: ${esc(f.hinweis)}${Array.isArray(f.ids) ? ` · ${f.ids.length === 1 ? "diese Buchung" : `diese ${f.ids.length} Buchungen`}` : ""}${f.auswertung ? " · ohne Umbuchungen" : ""} ✕</button>`
+        : "";
       return `
         <div class="filter">
           <input class="suche" data-filter="suche" type="search" placeholder="Suchen: Händler, Zweck, Betrag … (mit -wort ausschließen)" value="${esc(f.suche)}">
@@ -3287,7 +3315,7 @@
           <select data-filter="zeitraum">${zeitraeume.map(([k, n]) => `<option value="${k}" ${f.zeitraum === k ? "selected" : ""}>${n}</option>`).join("")}</select>
           <select data-filter="sortierung"><option value="datum_ab">Neueste zuerst</option><option value="datum_auf" ${f.sortierung === "datum_auf" ? "selected" : ""}>Älteste zuerst</option><option value="betrag_ab" ${f.sortierung === "betrag_ab" ? "selected" : ""}>Größte Beträge</option><option value="betrag_auf" ${f.sortierung === "betrag_auf" ? "selected" : ""}>Kleinste Beträge</option></select>
         </div>
-        ${vertrag || f.steuer ? `<div class="chips">${vertrag ? `<button class="an" data-aktion="filterleeren">Vertrag: ${esc(vertrag.name)} ✕</button>` : ""}${f.steuer ? `<button class="an" data-aktion="filterleeren">${esc(STEUER_NAMEN[f.steuer] || f.steuer)} ✕</button>` : ""}</div>` : ""}
+        ${vertrag || f.steuer || ausHinweis ? `<div class="chips">${ausHinweis}${vertrag ? `<button class="an" data-aktion="filterleeren">Vertrag: ${esc(vertrag.name)} ✕</button>` : ""}${f.steuer ? `<button class="an" data-aktion="filterleeren">${esc(STEUER_NAMEN[f.steuer] || f.steuer)} ✕</button>` : ""}</div>` : ""}
         <div class="knoepfe"><button data-aktion="filterleeren">Filter zurücksetzen</button><button data-aktion="csv|buchungen">Als CSV herunterladen</button></div>
         <div class="ergebnis">${this._trefferHtml()}</div>`;
     }
@@ -3298,12 +3326,13 @@
       if (r.fehler) return `<div class="fehler">${esc(r.fehler)}</div>`;
       const kat = (r.kategorien || []).slice(0, 8).map(([k, v]) => ({ label: k, wert: v, farbe: farbeFuer(k), klick: `filterkat|${k}` }));
       const zeilen = r.buchungen.map((b) => this._buchungZeile(b)).join("");
+      const nk = this._f.hinweis ? 2 : 0; // aus einem Hinweis: auf den Cent, zum Vergleich mit dessen Betrag
       return `
         <div class="kpis">
           ${this._kpi("mdi:counter", "Treffer", zahlF(r.anzahl), r.von ? `${datum(r.von)} – ${datum(r.bis)}` : "")}
-          ${this._kpi("mdi:arrow-down-bold", "Abbuchungen", eur(r.summe_aus, 0), "", "minus")}
-          ${this._kpi("mdi:arrow-up-bold", "Gutschriften", eur(r.summe_ein, 0), "", "plus")}
-          ${this._kpi("mdi:scale-balance", "Saldo", eurVz(r.saldo, 0), "", vz(r.saldo))}
+          ${this._kpi("mdi:arrow-down-bold", "Abbuchungen", eur(r.summe_aus, nk), "", "minus")}
+          ${this._kpi("mdi:arrow-up-bold", "Gutschriften", eur(r.summe_ein, nk), "", "plus")}
+          ${this._kpi("mdi:scale-balance", "Saldo", eurVz(r.saldo, nk), "", vz(r.saldo))}
         </div>
         ${kat.length > 1 ? `<div class="box">${hbalken(kat)}</div>` : ""}
         ${zeilen || `<div class="leer">Keine Buchungen gefunden</div>`}

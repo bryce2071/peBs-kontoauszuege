@@ -2,7 +2,9 @@
 Preiserhöhungen, neue und doppelte Verträge, kleine Abos, Gebühren, Dispo, Prognose, Ausreißer, Notgroschen.
 
 Jeder Hinweis hat eine feste ID (für „erledigt“/„ignorieren“), eine Schwere (hoch, mittel, info), einen Bereich und
-bei Bedarf eine Quelle aus wissen.py.
+bei Bedarf eine Quelle aus wissen.py. Gehören bestimmte Buchungen dazu, steht in „filter“, wie der Dienst „buchungen“
+sie findet (gleiche Felder: kategorie, von, bis, auswertung, ids, suche …) – damit zeigt die Karte unter dem Hinweis
+„Buchungen“. Hinweise zu einem Vertrag haben stattdessen „vertrag“.
 """
 
 from __future__ import annotations
@@ -39,6 +41,11 @@ ABO_KATEGORIEN = re.compile(r"streaming|medien|software|cloud|freizeit|abo|zeitu
 def _h(art: str, schluessel: Any, schwere: str, bereich: str, titel: str, text: str, **extra: Any) -> dict[str, Any]:
     return {"id": f"{art}:{kurz_id(schluessel, laenge=8)}", "art": art, "schwere": schwere, "bereich": bereich,
             "titel": titel, "text": text, **{k: v for k, v in extra.items() if v is not None}}
+
+
+def _suchtext(name: Any) -> str:
+    """Name als Suchtext für „filter“ – ohne Wörter mit führendem „-“, die in der Suche ausschließen würden."""
+    return " ".join(w for w in str(name or "").split() if not w.startswith("-"))
 
 
 def luecken(salden: dict[str, dict[str, Any]], stand: str) -> list[dict[str, Any]]:
@@ -106,7 +113,8 @@ def doppelte(buchungen: list[dict[str, Any]], stand: str) -> list[dict[str, Any]
                           f"{eur(-betrag)} wurde am {d(a['datum'])} und am {d(b['datum'])} vom Konto „{konto}“ "
                           f"abgebucht – {grund}, keine Erstattung gefunden. Beim Empfänger nachfragen oder "
                           f"zurückgeben lassen: {rueckgabe}",
-                          datum=b["datum"], betrag=-betrag, buchungen=[a["uid"], b["uid"]], frist=frist))
+                          datum=b["datum"], betrag=-betrag, buchungen=[a["uid"], b["uid"]], frist=frist,
+                          filter={"ids": [a["uid"], b["uid"]]}))
     return aus[-15:]
 
 
@@ -126,8 +134,11 @@ def ruecklastschriften(buchungen: list[dict[str, Any]], stand: str) -> list[dict
             titel = f"Gebühr für Rücklastschrift: {b.get('_name')}"
             text = f"Am {d(b['datum'])} wurden {eur(-b['betrag'])} für eine Rücklastschrift berechnet."
             schwere = "mittel"
+        # „Buchungen“: alle Zahlungen dieser Gegenpartei – die Rücklastschrift mit der ursprünglichen Abbuchung
+        suche = _suchtext(b.get("_name"))
         aus.append(_h("ruecklastschrift", b["uid"], schwere, "Prüfung", titel, text, datum=b["datum"],
-                      betrag=abs(b["betrag"]), buchungen=[b["uid"]], q="ruecklastschrift"))
+                      betrag=abs(b["betrag"]), buchungen=[b["uid"]], q="ruecklastschrift",
+                      filter={"suche": suche} if suche else {"ids": [b["uid"]]}))
     return aus[-10:]
 
 
@@ -303,12 +314,16 @@ def konto_hinweise(konten: list[dict[str, Any]], monate: list[dict[str, Any]], p
 def ausreisser(kat: dict[str, Any], buchungen: list[dict[str, Any]], stand: str) -> list[dict[str, Any]]:
     aus = []
     vm = monat_plus(monat(stand), -1)
+    vm_ende = plus_tage(f"{monat_plus(vm, 1)}-01", -1)
     for t in kat.get("trend") or []:
         if t["abweichung"] is not None and t["abweichung"] >= 0.5 and t["letzter_monat"] - t["schnitt"] >= 100:
+            # Buchungen dazu: die Kategorie im Monat, so gezählt wie im Trend (ohne Umbuchungen, Teile statt
+            # aufgeteiltem Original) – Abbuchungen minus Gutschriften ergeben genau den Betrag des Hinweises
             aus.append(_h("ausreisser", (t["name"], vm), "info", "Ausgaben",
                           f"Mehr als sonst: {t['name']} im {monatsname(vm)}",
                           f"{eur(t['letzter_monat'])} statt üblich {eur(t['schnitt'])} im Monat "
-                          f"(+{prozent(t['abweichung'])}).", datum=f"{vm}-28", betrag=t["letzter_monat"]))
+                          f"(+{prozent(t['abweichung'])}).", datum=f"{vm}-28", betrag=t["letzter_monat"],
+                          filter={"kategorie": t["name"], "von": f"{vm}-01", "bis": vm_ende, "auswertung": True}))
     # einzelne große Ausgaben der letzten 45 Tage
     von = plus_tage(stand, -45)
     werte = sorted(-b["betrag"] for b in buchungen if b["betrag"] < 0 and not b.get("_umbuchung")
@@ -321,7 +336,7 @@ def ausreisser(kat: dict[str, Any], buchungen: list[dict[str, Any]], stand: str)
                 continue
             aus.append(_h("gross", b["uid"], "info", "Ausgaben", f"Große Ausgabe: {eur(-b['betrag'])}",
                           f"{b.get('_name')} am {d(b['datum'])} ({b.get('_haupt')}).", datum=b["datum"],
-                          betrag=-b["betrag"], buchungen=[b["uid"]]))
+                          betrag=-b["betrag"], buchungen=[b["uid"]], filter={"ids": [b["uid"]]}))
     return aus[-8:]
 
 

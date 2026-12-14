@@ -123,6 +123,14 @@
           "name": "Umbuchungen",
           "description": "Umbuchungen zwischen eigenen Konten mitzählen."
         },
+        "auswertung": {
+          "name": "Wie in der Auswertung",
+          "description": "Nur Buchungen, die in die Auswertung zählen: ohne Umbuchungen, bei aufgeteilten Buchungen die Teile statt des Originals – Summen wie bei Kategorien und Hinweisen."
+        },
+        "ids": {
+          "name": "Buchungs-IDs",
+          "description": "Nur diese Buchungen (IDs wie in der Antwort unter buchungen, Feld id)."
+        },
         "beleg": {
           "name": "Beleg",
           "description": "mit = nur Buchungen mit zugeordneter Rechnung, ohne = nur Buchungen ohne."

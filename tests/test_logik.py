@@ -402,3 +402,81 @@ def test_ablage_texte():
     assert hilfen.assistent_eingang({"import_ordner": "/home/Drive/00 Eingang", "ordner_beobachten": False}) is None
     assert hilfen.assistent_eingang(None) is None
 
+
+
+# ---------------------------------------------------------------- „Buchungen“ unter einem Hinweis
+
+KARTE = "Muster Kreditkarte"
+
+
+def _mehr_als_sonst() -> dict:
+    """Mode im November viel teurer als sonst – mit PayPal-Aufladung (Umbuchung in derselben Kategorie), Erstattung,
+    aufgeteilter Buchung und einer großen Ausgabe."""
+    import random
+
+    r = random.Random(11)
+    extra = [beispiel._b(f"2025-{m:02d}-08" if m == 12 else f"2026-{m:02d}-08", -round(r.uniform(30, 55), 2),
+                         "Modehaus Muster", "Kartenzahlung", "Lifestyle", "Bekleidung", konto=KARTE,
+                         umsatzart="Kartenzahlung", bid=f"M{m}") for m in (12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10)]
+    extra += [
+        beispiel._b("2026-11-06", -250.0, "Schuhhaus Muster", "Einkauf", "Lifestyle", "Bekleidung",
+                    konto=beispiel.PAYPAL, umsatzart="Zahlung", bid="N1"),
+        # PayPal lädt von der Karte auf: zwei Umbuchungen, die Finanzguru auch „Lifestyle“ nennt
+        beispiel._b("2026-11-06", -250.0, "PayPal Europe", "PayPal Aufladung", "Lifestyle", "Bekleidung", konto=KARTE,
+                    umbuchung=True, bid="N2"),
+        beispiel._b("2026-11-06", 250.0, KARTE, "Automatische Aufladung", "Lifestyle", "Bekleidung",
+                    konto=beispiel.PAYPAL, umbuchung=True, umsatzart="", bid="N3"),
+        beispiel._b("2026-11-09", -95.5, "Modehaus Muster", "Kartenzahlung", "Lifestyle", "Bekleidung", konto=KARTE,
+                    umsatzart="Kartenzahlung", bid="N4"),
+        # aufgeteilt: das Original zählt nicht, die Teile mit eigener Kategorie
+        beispiel._b("2026-11-14", -120.0, "Kaufhaus Muster", "Einkauf", "Lifestyle", "Bekleidung", konto=KARTE,
+                    umsatzart="Kartenzahlung", split="Original", bid="N5"),
+        beispiel._b("2026-11-14", -80.0, "Kaufhaus Muster", "Einkauf", "Lifestyle", "Bekleidung", konto=KARTE,
+                    umsatzart="Kartenzahlung", split="Teilbuchung", bid="N6"),
+        beispiel._b("2026-11-14", -40.0, "Kaufhaus Muster", "Einkauf", "Lebensmittel", "Supermarkt", konto=KARTE,
+                    umsatzart="Kartenzahlung", split="Restbetrag", bid="N7"),
+        beispiel._b("2026-11-20", 30.0, "Schuhhaus Muster", "Erstattung", "Lifestyle", "Bekleidung",
+                    konto=beispiel.PAYPAL, umsatzart="Gutschrift", bid="N8"),
+        beispiel._b("2026-11-25", -1800.0, "Möbelhaus Muster", "Einkauf Sofa", "Wohnen", "Möbel", konto=KARTE,
+                    umsatzart="Kartenzahlung", bid="N9"),
+    ]
+    bestand: dict = {}
+    bu.zusammenfuehren(bestand, beispiel.haushalt() + extra, beispiel.STAND)
+    return gesamt.berechnen(bestand, KONTEXT)
+
+
+def test_mehr_als_sonst_zeigt_die_buchungen_des_monats():
+    erg = _mehr_als_sonst()
+    liste = erg["_buchungen"]
+    h = next(h for h in erg["hinweise"] if h["art"] == "ausreisser" and "Lifestyle" in h["titel"])
+    assert h["titel"] == "Mehr als sonst: Lifestyle im November 2026"
+    assert h["betrag"] == 395.5  # 250 + 95,50 + 80 (Teil) − 30 Erstattung
+    assert h["filter"] == {"kategorie": "Lifestyle", "von": "2026-11-01", "bis": "2026-11-30", "auswertung": True}
+    r = bu.suchen(liste, h["filter"])
+    # genau die Buchungen des Hinweises: Abbuchungen minus Gutschriften = Betrag des Hinweises
+    assert round(r["summe_aus"] - r["summe_ein"], 2) == h["betrag"]
+    assert sorted(b["id"] for b in r["buchungen"]) == ["fg:N1", "fg:N4", "fg:N6", "fg:N8"]
+    # ohne „auswertung“ kämen Umbuchungen und das aufgeteilte Original dazu – die Summe passte nicht
+    alle = bu.suchen(liste, {k: v for k, v in h["filter"].items() if k != "auswertung"})
+    assert alle["anzahl"] == 7 and round(alle["summe_aus"] - alle["summe_ein"], 2) != h["betrag"]
+
+
+def test_hinweise_mit_genau_ihren_buchungen():
+    erg = _mehr_als_sonst()
+    liste = erg["_buchungen"]
+    gross = next(h for h in erg["hinweise"] if h["art"] == "gross")
+    assert gross["filter"] == {"ids": ["fg:N9"]}
+    assert [b["id"] for b in bu.suchen(liste, gross["filter"])["buchungen"]] == ["fg:N9"]
+    doppelt = next(h for h in erg["hinweise"] if h["art"] == "doppelt")
+    treffer = bu.suchen(liste, doppelt["filter"])
+    assert treffer["anzahl"] == 2 and {b["id"] for b in treffer["buchungen"]} == set(doppelt["buchungen"])
+    assert all(b["betrag"] == -49.9 for b in treffer["buchungen"])
+    # Rücklastschrift: alle Zahlungen der Gegenpartei, die Rücklastschrift selbst dabei
+    rueck = next(h for h in erg["hinweise"] if h["art"] == "ruecklastschrift")
+    assert rueck["filter"] == {"suche": "Gemeindewerke Musterdorf"}
+    ids = {b["id"] for b in bu.suchen(liste, {**rueck["filter"], "pro_seite": 100})["buchungen"]}
+    assert set(rueck["buchungen"]) < ids
+    # Hinweise zu Verträgen behalten „vertrag“ und brauchen keinen filter
+    assert all("filter" not in h for h in erg["hinweise"] if h.get("vertrag"))
+    # leere Liste: keine Buchung (nicht alle)
+    assert bu.suchen(liste, {"ids": []})["anzahl"] == 0

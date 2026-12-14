@@ -71,6 +71,15 @@ buchungen:
       default: true
       selector:
         boolean:
+    auswertung:
+      default: false
+      selector:
+        boolean:
+    ids:
+      example: "fg:0123abcd"
+      selector:
+        text:
+          multiple: true
     beleg:
       selector:
         select:
