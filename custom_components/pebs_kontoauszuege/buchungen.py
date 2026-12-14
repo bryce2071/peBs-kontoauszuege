@@ -316,7 +316,10 @@ def kurz(b: dict[str, Any]) -> dict[str, Any]:
             # Google: was laut Beleg aus dem Postfach gekauft wurde (Play- bzw. PayPal-Beleg)
             "google": dict(b["_google"]) if b.get("_google") else None,
             "google_ohne_beleg": bool(b.get("_google_kandidat") and not b.get("_google")),
-            "kategorie_hinweis": b.get("_kat_hinweis") or ""}
+            "kategorie_hinweis": b.get("_kat_hinweis") or "",
+            # PayPal: dieselbe Zahlung im PayPal-Konto bzw. ihre Abbuchung bei Karte oder Bank (paare.py)
+            "paar": dict(b["_paar"]) if b.get("_paar") else None,
+            "umbuchung_eigen": bool(b.get("_umbuchung_eigen"))}
 
 
 # ---------------------------------------------------------------- Belege anderer Integrationen

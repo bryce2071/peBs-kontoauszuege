@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from . import auswertung, bestellungen, google as google_belege, pruefungen, vertraege, wissen
+from . import auswertung, bestellungen, google as google_belege, paare, pruefungen, vertraege, wissen
 from .buchungen import aktiv, auszuege_liste, echt, fuer_analyse, salden
 from .hilfen import name_norm, plus_tage, r2, tage, text_norm
 from .kategorien import (
@@ -172,6 +172,7 @@ def vorbereiten(liste: list[dict[str, Any]], anpassungen: dict[str, Any],
         b["_bargeld"] = ist_bargeld(b)
         if "umbuchung" in anp:
             b["_umbuchung"] = bool(anp.get("umbuchung"))
+            b["_umbuchung_eigen"] = True  # eigene Angabe: paare.py ändert daran nichts
         else:
             b["_umbuchung"] = ist_umbuchung(b, eigene_konten, eigene_namen) or bool(bargeld_konten) and (
                 (b["_bargeld"] and b["konto"] not in bargeld_konten)
@@ -196,10 +197,14 @@ def vorbereiten(liste: list[dict[str, Any]], anpassungen: dict[str, Any],
         elif namen and (n := namen.get(gegenpartei_schluessel(b.get("gegenpartei")))):
             b["_name_eigen"], b["_name_quelle"] = n, "alle"
         aus.append(b)
+    # PayPal: Abbuchung bei Karte bzw. Bank zur Zahlung im PayPal-Konto, die Finanzguru nicht als Umbuchung markiert
+    # hat – vor Bestellungen und Google-Belegen, damit sie die Abbuchung als Umbuchung derselben Zahlung sehen
+    paare.erkennen(aus)
     if bestell is not None:
         bestellungen_anwenden(aus, anpassungen, bestell)
     if google is not None:
         google_anwenden(aus, google)
+        paare.google_paare(aus)  # Abbuchungen, die laut Google-Beleg zu einer Zahlung im PayPal-Konto gehören
     return aus
 
 
@@ -329,6 +334,7 @@ def berechnen(bestand: dict[str, dict[str, Any]], kontext: dict[str, Any]) -> di
             "entfernt": sum(1 for b in bestand.values() if b.get("entfernt")),
             "ohne_kontostand": [k["name"] for k in konten if k.get("kontostand") is None],
             "kategorie_quellen": _zaehlen(b["_kat_quelle"] for b in buchungen),
+            "paypal_paare": paare.uebersicht(buchungen),
         },
         "steuer": auswertung.steuer(buchungen, stand),
         "erstattungen": auswertung.erstattungen(buchungen, stand),

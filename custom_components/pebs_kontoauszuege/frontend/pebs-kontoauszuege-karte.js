@@ -11,7 +11,7 @@
  */
 (() => {
   const TAG = "pebs-kontoauszuege-karte";
-  const VERSION = "1.19.2";
+  const VERSION = "1.20.0";
   if (customElements.get(TAG)) return;
   const DOMAIN = "pebs_kontoauszuege";
   const HERKUNFT = "peBs Kontoauszüge";
@@ -467,6 +467,7 @@
     .bestellbox { padding:0 10px; } .bestellbox h4 { margin:12px 0 4px; font-size:.86rem; }
     .u.best.grau { font-style:italic; opacity:.85; }
     .googlebox { border-left-color:#34a853; background:rgba(52,168,83,.07); }
+    .paarbox { border-left-color:#8e24aa; background:rgba(142,36,170,.06); } .paarbox .knoepfe button { font-size:.75rem; padding:2px 9px; }
     .googlebox ul { margin:4px 0 4px 18px; padding:0; } .googlebox a, .googlelinks a { color:var(--primary-color); }
     .googlebox button.kopie { margin:-4px 0 -4px 2px; vertical-align:middle; }
     .googletab tr.klickbar { cursor:pointer; } .googletab ha-icon { --mdc-icon-size:14px; vertical-align:-2px; }
@@ -3070,6 +3071,7 @@
         "<b>Amazon &amp; Co. – Kategorie aus der Bestellung (neu in 1.14):</b> Finanzguru kennt bei Amazon nur den Händler und gibt allen Käufen dieselbe Kategorie – lernt es aus einer einzigen Änderung „Amazon → Aquarium“, landen sogar alle dort. Ist peBs Bestellliste installiert, ordnet diese Integration jede Amazon-Abbuchung und -Erstattung der passenden Bestellung zu: über die Bestellnummer im Verwendungszweck (Lastschrift), sonst über Betrag und Datum (Kreditkarte, PayPal), und die PayPal-Umbuchungen derselben Zahlung gleich mit. Die Buchung bekommt dann die Kategorie aus der Warengruppe der Artikel (Marke „laut Bestellung“, aufgeklappt mit den Artikeln). Welche Warengruppe welche Kategorie ergibt, stellst du im Tab „Kategorien“ unter „Kategorien aus der Bestellliste“ ein. Eine eigene Kategorie der Buchung geht immer vor.",
         "<b>Ohne passende Bestellung:</b> Passt die Finanzguru-Kategorie eines Händlers bei den zugeordneten Buchungen meist nicht (z. B. fast alles „Aquarium“ bei Amazon), gilt sie bei seinen übrigen Buchungen auch nicht – dort steht die allgemeine Kategorie „Shopping / Online &amp; Handel“ mit der Marke „allgemein“. Das betrifft vor allem Bestellungen aus einem Amazon-Konto, dessen Mails nicht in deinem Postfach landen; kommen sie in die Bestellliste (z. B. als Shop „Amazon (2. Konto)“), ordnen sich die Buchungen von selbst richtig ein. Ändert sich die Bestellliste, rechnet diese Integration nach etwa zwei Minuten neu.",
         "<b>Google Play, YouTube &amp; Co. – was hinter einer Abbuchung steckt (neu in 1.17):</b> Bei Zahlungen an Google steht im Kontoauszug nur „Google Play Store“ oder „Google Payment“ – welches Abo oder welcher Kauf es war, steht nur im Beleg, den Google bzw. PayPal per Mail schickt. Mit dem peBs Assistenten (E-Mail-Postfach) holt diese Integration alle 3 Stunden die Belege von Google Play und die PayPal-Belege zu Zahlungen an Google aus dem Postfach – nur lesend und nur diese Absender – und ordnet sie den Buchungen zu: über Betrag und Datum (bei PayPal auch nur den Teil, der vom Bankkonto kam), bei Abos auch eine einzelne Zahlung, deren Beleg fehlt, und die Abbuchung bei Bank oder Karte zur selben PayPal-Zahlung gleich mit. Unter dem Namen steht dann, was gekauft wurde; aufgeklappt Bestellnummer, PayPal-Transaktionscode, Zahlungsart, Abo und Links, um selbst nachzusehen. Abos über Google werden je Produkt ein eigener Vertrag statt alle zusammen „Google Play Store“. Stand, „Jetzt holen“ und die Liste, wofür Google Geld bekam, stehen im Tab „Import &amp; Hilfe“ unter „Google-Belege aus dem Postfach“. <b>Ab 1.19 mit peBs Google Play:</b> Ist die Integration „peBs Google Play“ eingerichtet, liest nur noch sie das Postfach (alle Mails von Google Play, auch Kündigungen, Probeabos und Erinnerungen) – diese Integration übernimmt die Belege von dort, sobald es neue gibt, und ordnet sie wie gewohnt zu.",
+        "<b>PayPal zählt einmal (neu in 1.20):</b> Ein Einkauf über PayPal steht im Export als Zahlung im PayPal-Konto und als Abbuchung bei Karte oder Bank. Hat Finanzguru die Abbuchung nicht als Umbuchung markiert, erkennt die Integration sie selbst (gleicher Betrag, wenige Tage, derselbe Google-Beleg, „PayPal“ im Text oder bei der Karte derselbe Händler) und zählt nur die Zahlung im PayPal-Konto – in Summen, Monaten, Kategorien und Verträgen. Beide Buchungen bleiben in der Liste und zeigen mit ⇄, wozu sie gehören; Einzelheiten im Tab „Buchungen“ unter „So funktioniert's“.",
         "<b>Rechnungen:</b> Der peBs Assistent gleicht jede hochgeladene Rechnung mit den Buchungen hier ab – auch Lastschriften und Zahlungen mit abweichendem Betrag (Mahngebühr, Skonto, Teilzahlungen), wenn die Rechnungsnummer im Verwendungszweck steht. Gefundene Zahlungen tragen hinter dem Namen „Rechnung“ und zeigen aufgeklappt das Dokument mit Link (Dienst <code>belege</code>).",
         "<b>Weitergeben und fragen:</b> Unter jeder aufgeklappten Buchung (auch im Auszug), jedem Vertrag, jedem Hinweis und jeder Steuer-Art stehen <b>Kopieren</b>, <b>Teilen</b> (an eine App, z. B. WhatsApp oder E-Mail – in der Android-App von Home Assistant erscheint „Teilen mit …“, dort „Nur einmal“ wählen), <b>Als Aufgabe</b> (Formular „Neue Aufgabe“ von peBs Familienaufgaben, vorausgefüllt über dieser Seite) und <b>Claude fragen</b> (die Frage geht samt Eintrag an den peBs Assistenten; die Antwort steht darunter – mit Token sofort, sonst beim nächsten Lauf).",
       ]);
@@ -3087,6 +3089,7 @@
           "Die Suche findet Händler, eigene Namen, Verwendungszweck, Beträge und den Titel zugeordneter Rechnungen; mit -wort schließt du etwas aus. „In den Kontoauszügen ansehen“ im peBs Assistenten springt hierher und sucht die Zahlung gleich (alle Zeiträume). Filter nach Konto, Kategorie, Einnahmen oder Ausgaben und Zeitraum, dazu die Sortierung; „Filter zurücksetzen“ hebt sie auf.",
           "<b>Kurze Suchwörter (ab 1.19.1):</b> Wörter bis 4 Buchstaben findet die Suche nur am Wortanfang – „ing“ findet die ING, aber nicht „Leasing“ oder einen Ort wie „…ingen“ im Verwendungszweck einer Kartenzahlung. Längere Wörter finden auch Teile zusammengesetzter Wörter („versicherung“ findet „Hausratversicherung“), Zahlen und Beträge alles. Mit <b>*</b> davor sucht auch ein kurzes Wort mitten im Wort („*zins“ findet „Sollzinsen“), mit „-*wort“ schließt du es überall aus.",
           "<b>Summen in den Kacheln (ab 1.19.1):</b> Abbuchungen, Gutschriften, Saldo und die Balken je Kategorie zählen jede Zahlung einmal. Umbuchungen zwischen deinen eigenen Konten stehen mit der Marke „Umbuchung“ in der Liste, zählen aber nicht mit – etwa die Abbuchung von Bank oder Karte, mit der PayPal eine Zahlung bezahlt (die Zahlung selbst steht im PayPal-Konto), oder ein Übertrag aufs Tagesgeld. Wie viele es waren und wie viel, steht klein unter der Kachel („ohne 1 Umbuchung …“). Bei aufgeteilten Buchungen zählen die Teile statt des Originals. Unter 1.000 € stehen die Summen auf den Cent.",
+          "<b>PayPal – dieselbe Zahlung zweimal im Export (neu in 1.20):</b> Bezahlt PayPal mit der Kreditkarte oder per Lastschrift vom Girokonto, steht ein Einkauf zweimal da: als Zahlung im PayPal-Konto (z. B. „Google Play Store“) und als Abbuchung bei Karte oder Bank (z. B. mit dem Namen der App). Finanzguru markiert die Abbuchung meist als Umbuchung, aber nicht immer. Die Integration verbindet beide, wenn der Betrag gleich ist, sie höchstens ein paar Tage auseinanderliegen und es dafür einen Beleg gibt: derselbe Google-Beleg an beiden, „PayPal“ im Text der Abbuchung oder – bei der Kreditkarte – derselbe Händler („Google“ allein genügt nicht, weil Käufe mit Karte und mit PayPal gleich aussehen). Die Abbuchung bekommt dann die Marke „Umbuchung“ und zählt in Summen und Auswertungen nicht mit; gezählt wird die Zahlung im PayPal-Konto. Unter dem Namen steht ⇄ mit der jeweils anderen Buchung („Abbuchung für PayPal: …“ bzw. „bezahlt über …“), aufgeklappt woran es erkannt wurde, „Beide zeigen“ und „Abbuchung doch mitzählen“ – falls es doch zwei Einkäufe waren. „Wieder automatisch“ hebt das auf. Hat eine Zahlung im PayPal-Konto schon ihre Abbuchung, bekommt sie keine zweite.",
           "<b>✕ im Suchfeld:</b> Ein Tipp aufs ✕ rechts im Suchfeld leert die Suche und zeigt wieder alle Buchungen – ohne dass die Tastatur aufgeht. Name, Kategorie, Notiz und der Regeltext einer aufgeklappten Buchung haben ein ✕, solange du darin schreibst.",
           "<b>Aus einem Hinweis:</b> „Buchungen“ unter einem Hinweis (Prüfungen, Übersicht) stellt die Filter passend ein – z. B. Kategorie und Monat, der dann als „November 2026“ in der Zeitraum-Auswahl steht. Was zusätzlich eingrenzt (nur diese Buchungen, nur diese Verträge, nur Gebühren und Zinsen, ohne Umbuchungen), steht oben bei „Hinweis: …“; ein Tipp darauf oder „Filter zurücksetzen“ hebt alles auf.",
           "Eine Buchung antippen: Name (Überschrift), Kategorie oder Notiz ändern. Mit „als Regel“ gilt die Kategorie künftig für alle Buchungen mit diesem Text.",
@@ -3126,6 +3129,7 @@
           "Hinweise und Vorschläge: Lücken im Export (Kontostand passt nicht), doppelte Abbuchungen, Rücklastschriften, ausgebliebene Gehälter oder Beiträge, Preiserhöhungen, neue oder kleine Abos, doppelte Verträge, Gebühren und Dispo, knapper Kontostand, große Ausgaben.",
           "Je Hinweis: „Erledigt“, „Später“ oder „Ignorieren“; „Wieder zeigen“ holt ihn zurück.",
           "<b>Buchungen zum Hinweis:</b> „Buchungen“ unter einem Hinweis öffnet den Tab „Buchungen“ mit genau den Buchungen dazu; oben steht dann „Hinweis: …“ – ein Tipp darauf zeigt wieder alle Buchungen.<ul><li>Verträge: alle Zahlungen des Vertrags.</li><li>„Mehr als sonst“: die Kategorie im genannten Monat, gezählt wie im Hinweis (ohne Umbuchungen, z. B. PayPal-Aufladungen) – Abbuchungen minus Gutschriften ergeben genau seinen Betrag.</li><li>„Doppelt abgebucht?“ und „Große Ausgabe“: genau diese Buchungen.</li><li>Rücklastschrift: alle Zahlungen der Gegenpartei.</li><li>„Lücke im Export“ (neu in 1.18): die vorhandenen Buchungen des Kontos vom letzten passenden Tag bis zur Lücke.</li><li>„Im Minus“ (neu in 1.18): die Buchungen des Kontos in den 30 Tagen bis zum tiefsten Stand – was es so weit ins Minus zog. „12 Monate“ in der Zeitraum-Auswahl zeigt das ganze Jahr des Kontos.</li><li>„Bankgebühren“ (neu in 1.18): alle Buchungen mit Entgelt oder Zinsen der 12 Monate. Bei einer Abhebung am Automaten mit Entgelt steht die ganze Abhebung da; die Kachel „Entgelte und Zinsen“ zählt davon nur das Entgelt und ergibt genau den Betrag des Hinweises.</li><li>„kleine Abos“ und „Mehrfach“ (neu in 1.18): die Zahlungen dieser Verträge der letzten 12 Monate. Der Hinweis rechnet mit dem heutigen Preis aufs Jahr – hat sich ein Preis geändert, weicht die Summe etwas ab.</li></ul>Keinen Knopf haben nur Hinweise ohne eigene Buchungen (Prognose, Rücklage, viel Geld auf dem Girokonto, Export).",
+          "<b>PayPal: Zahlung und Abbuchung (neu in 1.20):</b> Wie viele Abbuchungen bei Karte oder Bank zu einer Zahlung im PayPal-Konto gehören – von Finanzguru als Umbuchung markiert oder von der Integration selbst erkannt (diese zählten vorher doppelt; „Diese zeigen“ listet sie). Woran sie erkannt wurden, steht an der aufgeklappten Buchung; dort lässt sich eine auch wieder mitzählen.",
           "Dazu der Abgleich mit den Verträgen von Finanzguru, Erstattungen mit dem passenden Kauf und woher die Kategorien kommen (Finanzguru, Bestellliste, Stichwörter, eigene, Regeln) – samt deinen eigenen Regeln und Namen (zum Löschen).",
         ],
         steuer: [
@@ -3468,8 +3472,8 @@
       const fuerAlle = b.name_quelle === "alle";
       const katText = `${b.kategorie}${b.unterkategorie && b.unterkategorie !== b.kategorie ? `/${b.unterkategorie}` : ""}`;
       return `<div class="zeile klickbar" data-aktion="umschalten|${esc(id)}">
-        <div><div class="n">${esc(name)}${b.name_eigen ? `<ha-icon class="eigen" icon="mdi:pencil-outline" title="${esc(`Eigener Name – im Export: ${original}`)}"></ha-icon>` : ""}${marken}</div><div class="u">${datum(b.datum)} · ${esc(b.kategorie)}${b.unterkategorie && b.unterkategorie !== b.kategorie ? ` / ${esc(b.unterkategorie)}` : ""} · ${esc(b.konto)}</div>${b.bestellung && (b.bestellung.artikel || []).length ? `<div class="u best"><ha-icon icon="mdi:cart-outline"></ha-icon>${esc(b.bestellung.artikel[0])}${b.bestellung.artikel.length + (b.bestellung.mehr || 0) > 1 ? ` <span class="klein">+${b.bestellung.artikel.length + (b.bestellung.mehr || 0) - 1}</span>` : ""}</div>` : ""}${b.google ? `<div class="u best"><ha-icon icon="${googleSymbol(b.google)}"></ha-icon>${esc(b.google.produkt || "Google")}${googleKurz(b.google) ? ` <span class="klein">· ${esc(googleKurz(b.google))}</span>` : ""}</div>` : b.google_ohne_beleg && !b.umbuchung ? `<div class="u best grau"><ha-icon icon="mdi:google"></ha-icon>kein Beleg im Postfach</div>` : ""}</div>
-        <div><div class="b ${b.betrag > 0 ? "plus" : ""}">${eurVz(b.betrag)}</div><div class="bu">${mitStand && ok(b.stand) ? `Stand ${eur(b.stand)}` : esc(b.umsatzart || "")}</div></div>
+        <div><div class="n">${esc(name)}${b.name_eigen ? `<ha-icon class="eigen" icon="mdi:pencil-outline" title="${esc(`Eigener Name – im Export: ${original}`)}"></ha-icon>` : ""}${marken}</div><div class="u">${datum(b.datum)} · ${esc(b.kategorie)}${b.unterkategorie && b.unterkategorie !== b.kategorie ? ` / ${esc(b.unterkategorie)}` : ""} · ${esc(b.konto)}</div>${b.bestellung && (b.bestellung.artikel || []).length ? `<div class="u best"><ha-icon icon="mdi:cart-outline"></ha-icon>${esc(b.bestellung.artikel[0])}${b.bestellung.artikel.length + (b.bestellung.mehr || 0) > 1 ? ` <span class="klein">+${b.bestellung.artikel.length + (b.bestellung.mehr || 0) - 1}</span>` : ""}</div>` : ""}${b.google ? `<div class="u best"><ha-icon icon="${googleSymbol(b.google)}"></ha-icon>${esc(b.google.produkt || "Google")}${googleKurz(b.google) ? ` <span class="klein">· ${esc(googleKurz(b.google))}</span>` : ""}</div>` : b.google_ohne_beleg && !b.umbuchung ? `<div class="u best grau"><ha-icon icon="mdi:google"></ha-icon>kein Beleg im Postfach</div>` : ""}${this._paarZeile(b)}</div>
+        <div><div class="b${b.betrag > 0 ? "plus" : ""}">${eurVz(b.betrag)}</div><div class="bu">${mitStand && ok(b.stand) ? `Stand ${eur(b.stand)}` : esc(b.umsatzart || "")}</div></div>
         ${auf ? `<div class="det" data-aktion="nichts">
           <div class="zweck"><span>${esc(b.zweck || "–")}</span>${b.zweck ? `<button class="kopie" data-aktion="kopieren|zweck|${esc(b.id)}" title="Verwendungszweck kopieren"><ha-icon icon="mdi:content-copy"></ha-icon></button>` : ""}</div>
           ${b.name_eigen ? `<div class="klein">Im Export: ${esc(original)}${fuerAlle ? " · eigener Name gilt für alle Buchungen davon" : ""}</div>` : ""}
@@ -3477,6 +3481,7 @@
           ${this._belegeHtml(b)}
           ${this._bestellungHtml(b)}
           ${this._googleHtml(b)}
+          ${this._paarHtml(b)}
           ${b.kategorie_hinweis ? `<div class="klein hinweis-kat"><ha-icon icon="mdi:information-outline"></ha-icon> ${esc(b.kategorie_hinweis)}</div>` : ""}
           ${ok(b.kontostand) ? `<div class="klein">Kontostand danach: ${eur(b.kontostand)}</div>` : ""}
           <div class="feld"><div><label>Name (Überschrift)</label><input name="name" value="${esc(b.name_eigen || "")}" placeholder="${esc(original)}"></div>
@@ -3525,6 +3530,64 @@
         ? `Kategorie aus der Warengruppe „${esc(x.warengruppe || "–")}“: ${esc(kat)}${x.kategorien > 1 && ok(x.anteil) ? ` (${pct(x.anteil)} des Betrags; die Bestellung hat Artikel aus ${x.kategorien} Kategorien)` : ""}${b.kategorie_quelle === "eigen" ? " – deine eigene Kategorie dieser Buchung geht vor" : ""}.`
         : `Die Warengruppe „${esc(x.warengruppe || "–")}“ gibt keine Kategorie vor – es bleibt die bisherige.`;
       return `<div class="bestellung"><div class="klein"><ha-icon icon="mdi:cart-outline"></ha-icon> <b>Bestellung</b> ${esc(x.shop || "")}${x.nr ? ` · Nr. ${esc(x.nr)}` : ""} vom ${datum(x.datum)}${art ? ` – zugeordnet ${art}` : ""}</div><ul>${artikel}</ul><div class="klein">${herkunft} <a href="#" data-aktion="zubestell">Warengruppen einordnen</a></div></div>`;
+    }
+
+    // PayPal (ab 1.20): Zahlung im PayPal-Konto und Abbuchung bei Karte oder Bank sind dieselbe Zahlung (paare.py) –
+    // unter dem Namen kurz, mit wem die Buchung zusammengehört
+    _paarZeile(b) {
+      const p = b.paar;
+      if (!p) return "";
+      const text = p.rolle === "abbuchung"
+        ? `Abbuchung für PayPal: ${p.name || "Zahlung"} (${datumK(p.datum)})${p.beide_zaehlen ? " · zählt trotzdem" : ""}`
+        : `bezahlt über ${p.konto} (${datumK(p.datum)})${p.beide_zaehlen ? " · Abbuchung zählt auch" : ""}`;
+      return `<div class="u best grau paar"><ha-icon icon="mdi:swap-horizontal"></ha-icon>${esc(text)}</div>`;
+    }
+
+    // Aufgeklappt: was zusammengehört, woran es erkannt wurde, ob es zählt – mit „Beide zeigen“ und „Doch mitzählen“
+    _paarHtml(b) {
+      const p = b.paar;
+      if (!p) return "";
+      const grund = { google: "derselbe Google-Beleg", paypal: "„PayPal“ im Text der Abbuchung", haendler: "derselbe Händler" }[p.grund] || "";
+      const t = Number(p.tage) || 0;
+      const abstand = t === 0 ? "am selben Tag wie die Zahlung im PayPal-Konto" : `${Math.abs(t) === 1 ? "einen Tag" : `${Math.abs(t)} Tage`} ${t < 0 ? "vor" : "nach"} der Zahlung im PayPal-Konto`;
+      const pp = `PayPal-Zahlung „${esc(p.name || "–")}“ vom ${datum(p.datum)} (${esc(p.konto)})`;
+      const zahlungAkk = p.rolle === "abbuchung" ? `die ${pp}` : "diese Zahlung";
+      const zahlungDat = p.rolle === "abbuchung" ? `der ${pp}` : "dieser Zahlung";
+      const abbuchung = p.rolle === "abbuchung" ? "Diese Abbuchung" : `Die Abbuchung bei ${esc(p.konto)} vom ${datum(p.datum)}${p.name ? ` („${esc(p.name)}“)` : ""}`;
+      let text;
+      if (p.herkunft === "eigen" && p.beide_zaehlen) {
+        text = `${abbuchung} gehört zu ${zahlungDat}. Du hast festgelegt, dass sie trotzdem mitzählt – der Einkauf zählt dann doppelt.`;
+      } else if (p.herkunft === "eigen") {
+        text = `${abbuchung} gehört zu ${zahlungDat}. Du hast sie als Umbuchung festgelegt – gezählt wird nur die Zahlung im PayPal-Konto.`;
+      } else if (p.herkunft === "erkannt") {
+        text = `${abbuchung} bezahlt ${zahlungAkk}: gleicher Betrag, ${grund}, gebucht ${abstand}. Finanzguru hat sie nicht als Umbuchung markiert – damit der Einkauf nicht doppelt zählt, gilt sie hier als Umbuchung. Gezählt wird die Zahlung im PayPal-Konto.`;
+      } else {
+        text = `${abbuchung} bezahlt ${zahlungAkk} (gebucht ${abstand}). Finanzguru führt sie als Umbuchung – gezählt wird die Zahlung im PayPal-Konto.`;
+      }
+      // „Doch mitzählen“ bzw. „Wieder automatisch“ gilt für die Abbuchung – an der Zahlung im PayPal-Konto ist es die andere Buchung
+      const abId = p.rolle === "abbuchung" ? b.id : p.id;
+      const knopf = p.herkunft === "eigen"
+        ? `<button data-aktion="paarzaehlen|${esc(abId)}|auto" title="Die Abbuchung wieder automatisch einordnen">Wieder automatisch</button>`
+        : `<button data-aktion="paarzaehlen|${esc(abId)}|ja" title="Die Abbuchung zählt dann zusätzlich zur Zahlung im PayPal-Konto">Abbuchung doch mitzählen</button>`;
+      return `<div class="bestellung paarbox"><div class="klein"><ha-icon icon="mdi:swap-horizontal"></ha-icon> <b>Dieselbe Zahlung im PayPal-Konto und bei ${esc(p.rolle === "abbuchung" ? b.konto : p.konto)}</b></div><div class="klein">${text}</div><div class="knoepfe"><button data-aktion="paarzeigen|${esc(b.id)}|${esc(p.id)}">Beide zeigen</button>${knopf}</div></div>`;
+    }
+
+    _a_paarzeigen(a, b) {
+      this._zuBuchungen({ ids: [a, b], hinweis: "Dieselbe Zahlung", zeitraum: "alle" });
+    }
+
+    async _a_paarzaehlen(uid, wert, knopf) {
+      await this._sp.speichern(knopf, async () => {
+        try {
+          // umbuchung false: zählt mit; null: wieder automatisch (dann wieder als Umbuchung erkannt)
+          await this._dienst("buchung", { id: uid, umbuchung: wert === "ja" ? false : null });
+          this._meldung(wert === "ja" ? "Die Abbuchung zählt jetzt mit." : "Die Abbuchung wird wieder automatisch eingeordnet.");
+          await this._laden();
+        } catch (e) {
+          this._meldung(`Speichern fehlgeschlagen: ${e.message || e}`);
+          throw e;
+        }
+      });
     }
 
     // Google-Beleg aus dem Postfach (Google Play bzw. PayPal): was gekauft wurde, wie zugeordnet und wo du selbst nachsiehst
@@ -3833,12 +3896,28 @@
         <div class="box klein">${ab.beide || 0} Verträge erkennen beide. ${(ab.nur_pebs || []).length} nur peBs, ${(ab.nur_finanzguru || []).length} nur Finanzguru.</div>
         ${(ab.nur_pebs || []).length ? `<div class="klein"><b>Nur von peBs erkannt:</b> ${ab.nur_pebs.map((v) => `${esc(v.name)} (${eur(v.betrag)} ${esc(v.zyklus)})`).join(", ")}</div>` : ""}
         ${(ab.nur_finanzguru || []).length ? `<div class="klein"><b>Nur Finanzguru:</b> ${ab.nur_finanzguru.map((v) => `${esc(v.name)} (${eur(v.betrag)} ${esc(v.zyklus)})`).join(", ")}</div>` : ""}
+        ${this._paypalPaare(p.paypal_paare)}
         <h3><ha-icon icon="mdi:cash-refund"></ha-icon>Erstattungen und Gutschriften (12 Monate)</h3>${erst || `<div class="leer">Keine</div>`}
         <h3><ha-icon icon="mdi:tag-multiple-outline"></ha-icon>Kategorien</h3>
         <div class="klein">Herkunft der Kategorien: ${quellen || "–"}${p.entfernt ? ` · ${p.entfernt} Buchungen von Finanzguru ersetzt` : ""}</div>
         ${regeln ? `<div style="margin-top:6px"><b class="klein">Eigene Regeln</b>${regeln}</div>` : `<div class="klein">Eigene Regeln entstehen beim Ändern einer Kategorie in der Buchungsliste („als Regel“).</div>`}
         <h3><ha-icon icon="mdi:rename-box"></ha-icon>Eigene Namen<span class="r">${(d.anpassungen?.namen || []).length || ""}</span></h3>
         ${namen || `<div class="klein">Namen für alle Buchungen einer Gegenpartei entstehen in der Buchungsliste: Buchung antippen, „Name (Überschrift)“ ändern und „Name für alle Buchungen von …“ anhaken. Namen einzelner Buchungen stehen nur dort.</div>`}`;
+    }
+
+    // Tab „Prüfungen“ (ab 1.20): Abbuchungen bei Karte oder Bank, die zu einer Zahlung im PayPal-Konto gehören
+    _paypalPaare(x) {
+      if (!x || !(x.finanzguru || x.erkannt || x.eigen)) return "";
+      const erkannt = x.erkannt
+        ? `${zahlF(x.erkannt)} weitere hat die Integration selbst erkannt (zusammen ${eur(x.summe_erkannt, 2)}) – sie zählten vorher doppelt und gelten jetzt als Umbuchung. <a href="#" data-aktion="paarezeigen">Diese zeigen</a>`
+        : "Weitere, die doppelt zählen würden, gibt es nicht.";
+      return `<h3><ha-icon icon="mdi:swap-horizontal"></ha-icon>PayPal: Zahlung und Abbuchung</h3>
+        <div class="box klein">${zahlF(x.finanzguru || 0)} Abbuchungen bei Karte oder Bank gehören zu einer Zahlung im PayPal-Konto und sind schon von Finanzguru als Umbuchung markiert. ${erkannt}${x.eigen ? `<br>${zahlF(x.eigen)} hast du selbst eingeordnet.` : ""}</div>`;
+    }
+
+    _a_paarezeigen() {
+      const ids = this._d?.pruefungen?.paypal_paare?.erkannt_ids || [];
+      this._zuBuchungen({ ids, hinweis: "PayPal: als Umbuchung erkannt", zeitraum: "alle" });
     }
 
     // Weitergeben: steuerlich interessante Zahlungen einer Art und eines Jahres (z. B. für die Steuererklärung)

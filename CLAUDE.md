@@ -41,6 +41,17 @@
   `kategorien` zählen jede Zahlung einmal: ohne Umbuchungen (Anzahl und Summe je Richtung in `umbuchungen`, die Karte
   zeigt sie unter den Kacheln) und ohne das aufgeteilte Original, wenn Teile davon (`original_id`) unter den Treffern
   sind. Tests: `tests/test_suche.py`.
+- PayPal-Paare (ab 1.20, `paare.py`): Zahlung im PayPal-Konto ↔ Abbuchung bei Kreditkarte/Girokonto derselben Zahlung.
+  `gesamt.vorbereiten` ruft `paare.erkennen` vor Bestellungen und Google (Belege: „PayPal“ im Text der Abbuchung,
+  nicht Zettle; bei Kreditkarten derselbe Händler, Google-Wörter zählen nicht) und `paare.google_paare` danach
+  (`_google.zuordnung == "paar"` mit derselben `beleg`-Kennung; trägt die Abbuchung selbst einen Beleg „PayPal“, geht
+  er an die Zahlung im PayPal-Konto). Gleicher Betrag, `FENSTER` Tage von der Zahlung bis zur Abbuchung, eins zu eins;
+  vorhandene Umbuchungen (Finanzguru) zuerst – eine Zahlung bekommt nur eine Abbuchung. Die Abbuchung wird `_umbuchung`
+  (ohne `_google_vertrag`), beide bekommen `_paar` (rolle, id, konto, datum, name, grund, herkunft
+  `finanzguru`/`erkannt`/`eigen`, tage, beide_zaehlen); eigene Angabe `anpassungen.buchungen[uid].umbuchung`
+  (`_umbuchung_eigen`) geht vor. Karte: `_paarZeile`/`_paarHtml`, Tab „Prüfungen“ `pruefungen.paypal_paare`
+  (`paare.uebersicht`). Tests: `tests/test_paare.py` (erfundene Daten). `google.py` bleibt unverändert (gleiche Datei
+  wie in peBs Google Play).
 - peBs Bestellliste (ab 1.14): `koordinator._bestellungen_holen` ruft vor jeder Auswertung `bestellliste.bestellungen`
   (Zeilen wie in deren Karte, Korrekturen eingerechnet); `bestellungen.py` ordnet Buchungen von Sammelhändlern
   (`SAMMELHAENDLER`) zu, `gesamt.bestellungen_anwenden` setzt die Kategorie (Quelle `bestellung`, nach `eigen`, vor

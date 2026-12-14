@@ -43,6 +43,16 @@ vielen Auswertungen, Gegenprüfungen, Diagrammen und Vorschlägen.
   die Kategorien zählen jede Zahlung einmal: Umbuchungen zwischen eigenen Konten (z. B. die Aufladung, mit der PayPal
   eine Zahlung bezahlt) stehen in der Liste, zählen aber nicht mit – ihre Summe steht klein unter der Kachel; bei
   aufgeteilten Buchungen zählen die Teile statt des Originals.
+- **PayPal zählt einmal** (ab 1.20): Bezahlt PayPal mit der Kreditkarte oder per Lastschrift vom Girokonto, steht ein
+  Einkauf zweimal im Export – als Zahlung im PayPal-Konto und als Abbuchung bei Karte oder Bank. Finanzguru markiert
+  die Abbuchung meist als Umbuchung, aber nicht immer. Die Integration verbindet beide bei gleichem Betrag, höchstens
+  drei Tage vor bis fünf Tage nach der Zahlung, wenn es dafür einen Beleg gibt: derselbe Google-Beleg an beiden,
+  „PayPal“ im Text der Abbuchung (nicht „Zettle by PayPal“, ein Kartenleser im Laden) oder bei der Kreditkarte
+  derselbe Händler („Google“ allein genügt nicht). Die Abbuchung gilt dann als Umbuchung; gezählt wird die Zahlung im
+  PayPal-Konto (Summen, Monate, Kategorien, Verträge). Eine Zahlung, die schon ihre Abbuchung hat, bekommt keine
+  zweite. Trägt die Abbuchung den Google-Beleg einer PayPal-Zahlung, geht er an die Zahlung im PayPal-Konto. Beide
+  Buchungen zeigen mit ⇄, wozu sie gehören; aufgeklappt „Beide zeigen“ und „Abbuchung doch mitzählen“ (Dienst
+  `buchung` mit `umbuchung: false`, „Wieder automatisch“ setzt es zurück). Der Tab „Prüfungen“ zählt die Paare.
 - **Umbenennen:** Jede Buchung kann eine eigene Überschrift bekommen – nur für sie oder für alle Buchungen
   derselben Gegenpartei, auch künftige. Der Name aus dem Export bleibt sichtbar und durchsuchbar; Verträge und
   Händler-Auswertung rechnen mit dem Original weiter.
@@ -127,11 +137,11 @@ den erwarteten Buchungen; Knöpfe „Jetzt prüfen“ und „Alle Exporte neu ei
 | `pebs_kontoauszuege.aktualisieren` | Ordner prüfen, neue Exporte übernehmen |
 | `pebs_kontoauszuege.importieren` | Exporte (neu) einlesen |
 | `pebs_kontoauszuege.daten` | Auswertung (für die Karte) |
-| `pebs_kontoauszuege.buchungen` | Buchungen suchen und filtern (auch `beleg`: `mit`/`ohne` zugeordnete Rechnung, `bestellung`: `mit`/`ohne` zugeordnete Bestellung bei Amazon & Co. bzw. Google-Beleg, `google`/`google_ohne` nur Zahlungen an Google mit/ohne Beleg, `ids`: nur diese Buchungen, `vertraege`: nur Zahlungen dieser Verträge, `gebuehren`: nur Buchungen mit Bankentgelt oder Zinsen – die Antwort hat dann `summe_gebuehren`, `auswertung`: nur was in die Auswertung zählt – ohne Umbuchungen, Teile statt aufgeteiltem Original) – auch für andere Integrationen; `summe_aus`, `summe_ein`, `saldo` und `kategorien` zählen jede Zahlung einmal (ab 1.19.1 ohne Umbuchungen, deren Anzahl und Summe je Richtung in `umbuchungen`; ein aufgeteiltes Original nicht, wenn Teile davon unter den Treffern sind); `suche`: kurze Wörter bis 4 Zeichen nur am Wortanfang, `*wort` überall; jede Buchung mit `bestellung` (Shop, Nummer, Datum, Artikel, Warengruppe, Kategorie), `google` (Produkt, Art, Artikel, App, Abo, Bestellnummer, PayPal-Code, Zahlungsart, Zuordnung), `google_ohne_beleg` und `kategorie_hinweis` |
+| `pebs_kontoauszuege.buchungen` | Buchungen suchen und filtern (auch `beleg`: `mit`/`ohne` zugeordnete Rechnung, `bestellung`: `mit`/`ohne` zugeordnete Bestellung bei Amazon & Co. bzw. Google-Beleg, `google`/`google_ohne` nur Zahlungen an Google mit/ohne Beleg, `ids`: nur diese Buchungen, `vertraege`: nur Zahlungen dieser Verträge, `gebuehren`: nur Buchungen mit Bankentgelt oder Zinsen – die Antwort hat dann `summe_gebuehren`, `auswertung`: nur was in die Auswertung zählt – ohne Umbuchungen, Teile statt aufgeteiltem Original) – auch für andere Integrationen; `summe_aus`, `summe_ein`, `saldo` und `kategorien` zählen jede Zahlung einmal (ab 1.19.1 ohne Umbuchungen, deren Anzahl und Summe je Richtung in `umbuchungen`; ein aufgeteiltes Original nicht, wenn Teile davon unter den Treffern sind); `suche`: kurze Wörter bis 4 Zeichen nur am Wortanfang, `*wort` überall; jede Buchung mit `bestellung` (Shop, Nummer, Datum, Artikel, Warengruppe, Kategorie), `google` (Produkt, Art, Artikel, App, Abo, Bestellnummer, PayPal-Code, Zahlungsart, Zuordnung), `google_ohne_beleg`, `kategorie_hinweis` und – ab 1.20 – `paar` (die andere Buchung derselben PayPal-Zahlung: `rolle` `abbuchung`/`zahlung`, `id`, `konto`, `datum`, `name`, `grund` `google`/`paypal`/`haendler`, `herkunft` `finanzguru`/`erkannt`/`eigen`, `tage`, `beide_zaehlen`) sowie `umbuchung_eigen` (Umbuchung selbst festgelegt) |
 | `pebs_kontoauszuege.google_holen` | Google-Belege jetzt aus dem Postfach holen (`neu`: alle neu lesen; `warten`: bis zu 25 s auf das Ergebnis warten, sonst läuft der Abruf im Hintergrund weiter) – mit peBs Google Play: dort neue Mails holen lassen und die Belege übernehmen |
 | `pebs_kontoauszuege.auszug` | Monatsauszug eines Kontos |
 | `pebs_kontoauszuege.vertrag` | Vertrag umbenennen, einordnen, ignorieren, als gekündigt markieren |
-| `pebs_kontoauszuege.buchung` | Name (Überschrift), Kategorie oder Notiz einer Buchung; `name_alle` für die ganze Gegenpartei |
+| `pebs_kontoauszuege.buchung` | Name (Überschrift), Kategorie oder Notiz einer Buchung; `name_alle` für die ganze Gegenpartei; `umbuchung`: `true`/`false` legt selbst fest, ob sie als Umbuchung zählt (z. B. eine als PayPal-Abbuchung erkannte Buchung doch mitzählen), leer = wieder automatisch |
 | `pebs_kontoauszuege.belege` | Für andere peBs-Integrationen: Rechnung bzw. Beleg an Buchungen hängen oder lösen (`eintraege`: `buchung`, `quelle`, `id`, `titel`, `art`, `datum`, `betrag`, `hinweis`, `entfernen`) – nur Anzeige und Suche |
 | `pebs_kontoauszuege.regel` | Kategorie-Regel für einen Text |
 | `pebs_kontoauszuege.warengruppe` | Amazon & Co.: Warengruppe der Bestellliste → Kategorie (`warengruppe`, `kategorie` Haupt/Unter oder leer = keine; mit `stichwoerter` nur für Artikel mit einem dieser Wörter; `loeschen` = wieder die Vorgabe) |
