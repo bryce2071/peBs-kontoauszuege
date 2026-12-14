@@ -380,12 +380,14 @@ def suchen(buchungen: list[dict[str, Any]], f: dict[str, Any]) -> dict[str, Any]
     for b in treffer:
         if b["betrag"] < 0 and not b.get("_umbuchung"):
             kategorien[b.get("_haupt") or "Sonstiges"] = kategorien.get(b.get("_haupt") or "Sonstiges", 0) - b["betrag"]
+    # mit „gebuehren“: Entgelte und Zinsen darin – bei Abhebungen nur das Entgelt (wie der Hinweis „Bankgebühren“)
+    extra = {"summe_gebuehren": r2(sum(b.get("_gebuehr_betrag") or 0.0 for b in treffer))} if f.get("gebuehren") else {}
     return {"anzahl": len(treffer), "summe_ein": r2(ein), "summe_aus": r2(aus), "saldo": r2(ein - aus),
             "seite": seite, "seiten": seiten, "pro_seite": pro_seite,
             "kategorien": sorted(([k, r2(v)] for k, v in kategorien.items()), key=lambda x: -x[1])[:12],
             "von": min((b["datum"] for b in treffer), default=None), "bis": max((b["datum"] for b in treffer),
                                                                                 default=None),
-            "buchungen": [kurz(b) for b in teil]}
+            **extra, "buchungen": [kurz(b) for b in teil]}
 
 
 def auszug(buchungen: list[dict[str, Any]], konto: str, m: str) -> dict[str, Any]:

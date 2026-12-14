@@ -292,7 +292,9 @@ def konto_hinweise(konten: list[dict[str, Any]], monate: list[dict[str, Any]], p
                           f"am {d(k.get('min_datum'))} mit {eur(k.get('min_12m'))}. Dispozinsen sind teuer – "
                           "ein Puffer "
                           "oder ein früherer Übertrag vom Tagesgeld hilft.", konto=k["name"], betrag=k.get("min_12m"),
-                          filter={"konto": k["name"], "von": plus_tage(stand, -365), "bis": stand}))
+                          # die 30 Tage bis zum tiefsten Stand: was das Konto so weit ins Minus zog
+                          filter={"konto": k["name"], "von": plus_tage(k["min_datum"], -30), "bis": k["min_datum"]}
+                          if k.get("min_datum") else {"konto": k["name"], "von": plus_tage(stand, -365), "bis": stand}))
     if prognose and prognose["tiefpunkt"]["saldo"] < puffer:
         tief = prognose["tiefpunkt"]
         schwere = "hoch" if tief["saldo"] < 0 else "mittel"

@@ -440,6 +440,9 @@ def _mehr_als_sonst() -> dict:
         beispiel._b("2026-11-25", -1800.0, "Möbelhaus Muster", "Einkauf Sofa", "Wohnen", "Möbel", konto=KARTE,
                     umsatzart="Kartenzahlung", bid="N9"),
     ]
+    # Abhebung am Automaten mit Entgelt im Text: zählt bei „Bankgebühren“ nur mit dem Entgelt
+    extra.append(beispiel._b("2026-10-15", -201.0, "Geldautomat Musterstadt", "Auszahlung 200,00 EUR Entgelt 1,00 EUR",
+                             konto=KARTE, umsatzart="Barentnahme", bid="B1"))
     # ein drittes kleines Abo (mit Netflix und Spotify: Hinweis „kleine Abos“)
     extra += [beispiel._b(f"{j}-{m:02d}-20", -2.99, "Musterwolke GmbH", "Speicher-Abo", "Software", "Cloud",
                           konto=KARTE, umsatzart="SEPA-Lastschrift", mandat="MD-WOLKE", gl="DE00ZZZ00000000099",
@@ -498,11 +501,14 @@ def test_weitere_hinweise_mit_buchungen():
     assert luecke["filter"] == {"konto": beispiel.GIRO, "von": lu["nach"], "bis": lu["bis"]}
     treffer = bu.suchen(liste, {**luecke["filter"], "pro_seite": 100})["buchungen"]
     assert treffer and all(b["konto"] == beispiel.GIRO and lu["nach"] <= b["datum"] <= lu["bis"] for b in treffer)
-    # Bankgebühren: Entgelte und Zinsen der 12 Monate – zusammen genau der Betrag des Hinweises
+    # Bankgebühren: Buchungen mit Entgelt oder Zinsen der 12 Monate – die Abhebung ganz, „summe_gebuehren“ zählt
+    # davon nur das Entgelt und ist genau der Betrag des Hinweises
     geb = next(h for h in erg["hinweise"] if h["art"] == "gebuehren")
     assert geb["filter"] == {"gebuehren": True, "von": vor_jahr, "bis": stand}
     r = bu.suchen(liste, geb["filter"])
-    assert r["anzahl"] == 12 and round(r["summe_aus"] - r["summe_ein"], 2) == geb["betrag"] == 59.4
+    assert r["anzahl"] == 13 and r["summe_gebuehren"] == geb["betrag"] == 60.4 and r["summe_aus"] == 260.4
+    assert "fg:B1" in {b["id"] for b in bu.suchen(liste, {**geb["filter"], "pro_seite": 100})["buchungen"]}
+    assert "summe_gebuehren" not in bu.suchen(liste, {"suche": "geldautomat"})
     # Mehrfach: die Zahlungen beider Verträge im Jahr – zusammen der Betrag des Hinweises
     mehr = next(h for h in erg["hinweise"] if h["art"] == "doppelt_vertrag")
     assert mehr["filter"] == {"vertraege": mehr["vertraege"], "von": vor_jahr, "bis": stand}
@@ -526,4 +532,5 @@ def test_im_minus_zeigt_das_konto_im_jahr():
     konten = [{"name": beispiel.GIRO, "typ": "Girokonto", "negativ_tage": 12, "min_12m": -480.5,
                "min_datum": "2026-06-30", "kontostand": 900.0}]
     h = next(h for h in pruefungen.konto_hinweise(konten, [], 300, "2026-12-01", None) if h["art"] == "minus")
-    assert h["filter"] == {"konto": beispiel.GIRO, "von": "2025-12-01", "bis": "2026-12-01"}
+    # die 30 Tage bis zum tiefsten Stand
+    assert h["filter"] == {"konto": beispiel.GIRO, "von": "2026-05-31", "bis": "2026-06-30"}
