@@ -28,7 +28,7 @@ from typing import Any
 from .hilfen import kurz_id, plus_tage, tage, text_norm
 
 # Erhöhen, wenn sich das Lesen so ändert, dass gespeicherte Belege falsch wären – dann wird alles neu gelesen
-LESER_VERSION = 1
+LESER_VERSION = 2
 
 # Gmail-Suche je Quelle (für andere Postfächer: nur nach Absender) – nur Belege, keine Werbung oder Hinweise
 SUCHEN: dict[str, dict[str, Any]] = {
@@ -241,9 +241,10 @@ def _artikel_lesen(block: str) -> dict[str, Any]:
             "zyklus": zyklus}
 
 
-def play_lesen(mail: dict[str, Any]) -> dict[str, Any] | None:
+def play_lesen(mail: dict[str, Any], probe: bool = False) -> dict[str, Any] | None:
     """Beleg von Google Play → Beleg mit Betrag vom Konto (ohne Play-Guthaben); None, wenn nichts bezahlt wurde
-    (Probeabo, Play Points, nur Guthaben) oder es kein Beleg ist."""
+    (Probeabo, Play Points, nur Guthaben) oder es kein Beleg ist. Mit ``probe`` kommt die Anmeldung zu einem Probeabo
+    als Beleg mit 0,00 € und Art „probe_start“ (Ende des Testzeitraums, Preis danach) – für die Abo-Übersicht."""
     zeilen = _zeilen(mail.get("text"))
     voll = "\n".join(zeilen)
     m = _NR.search(voll)
@@ -280,12 +281,14 @@ def play_lesen(mail: dict[str, Any]) -> dict[str, Any] | None:
     # Abo-Änderung: das neue Abo nennt Artikel und Zeitraum (der Artikel ist sonst „Ausstehender Betrag …“)
     neu, _ = _block_nach(zeilen, re.compile(r"^(?:Neues Abo|New subscription)\s*:?", re.I),
                          re.compile(r"^(?:Zahlungsmethode|Payment method|Jahresabo|Monatsabo|Annual|Monthly)", re.I))
+    preis_abo = None  # regulärer Preis des Abos, wenn der Betrag nur anteilig ist (Abo-Änderung)
     if neu:
         preis_zeile = next((z for z in neu if _preise(z)), "")
         produkt_zeile = next((z for z in neu if not _preise(z) and "(" in z), "")
-        if preis_zeile and not zyklus:
+        if preis_zeile:
             p = _preise(preis_zeile)[0]
-            zyklus = _zyklus_nach(preis_zeile[p[2]:])
+            preis_abo = p[0]
+            zyklus = zyklus or _zyklus_nach(preis_zeile[p[2]:])
         allgemein = re.match(r"(?i)ausstehender|outstanding|betrag", teile["artikel"])
         if produkt_zeile and (not teile["artikel"] or allgemein):
             teile["artikel"], teile["app"] = _klammer_ende(produkt_zeile)
@@ -304,7 +307,8 @@ def play_lesen(mail: dict[str, Any]) -> dict[str, Any] | None:
     elif quellen and all(q["art"] == "guthaben" for q in quellen):
         extern = 0.0
     if extern <= 0:
-        return None  # Probeabo (0,00 €) oder nur mit Guthaben bezahlt – keine Abbuchung
+        # Probeabo (0,00 €) oder nur mit Guthaben bezahlt – keine Abbuchung
+        return _probe(mail, nr, datum, kopf, teile, quellen) if probe else None
     # Art der Zahlung
     k = kopf.lower()
     kaeufer = ""
@@ -330,6 +334,14 @@ def play_lesen(mail: dict[str, Any]) -> dict[str, Any] | None:
     hinweise = []
     n = re.search(r"(?:wird am|verlängert sich am)\s+(\d{1,2}\.\d{1,2}\.\d{4})", kopf)
     naechste = datum_lesen(n.group(1)) if n else None
+    # Abo geändert („Heute: 12,50 € – Ab dem 21.12.2026: 45,00 €/Monat“): nächste Zahlung und Zeitraum
+    ab = re.search(r"Ab dem (\d{1,2}\.\d{1,2}\.\d{4})\s*:\s*([^\n]+)", kopf)
+    if ab:
+        naechste = naechste or datum_lesen(ab.group(1))
+        p = _preise(ab.group(2))
+        if p:
+            preis_abo = preis_abo or p[0][0]
+            abo = abo or _zyklus_nach(ab.group(2)[p[0][2]:])
     r = re.search(r"Ab dem (\d{1,2}\.\d{1,2}\.\d{4}) zahlst du den regulären Preis in Höhe von\s*([^\n.]*?€[^\n.]*?)"
                   r"(?:\s*\.|\n|$)", kopf)
     if r:
@@ -343,9 +355,41 @@ def play_lesen(mail: dict[str, Any]) -> dict[str, Any] | None:
         "zahlung": ", ".join(q["name"] for q in quellen if q["art"] != "guthaben")[:80],
         "zahlart": next((q["art"] for q in quellen if q["art"] != "guthaben"), ""),
         "guthaben": round(gesamt - extern, 2) if gesamt > extern else 0.0,
-        "kaeufer": kaeufer, "naechste": naechste, "hinweis": "; ".join(hinweise),
+        "kaeufer": kaeufer, "naechste": naechste, "hinweis": "; ".join(hinweise), "preis": preis_abo,
     }
 
+
+
+def _probe(mail: dict[str, Any], nr: str, datum: str, kopf: str, teile: dict[str, Any],
+           quellen: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """Anmeldung zu einem Probeabo (0,00 €): App, Artikel, Ende des Testzeitraums und Preis danach."""
+    flach = " ".join(kopf.split())
+    if not re.search(r"Probeabo|Testzeitraum|Probezeitraum|free trial", flach, re.I):
+        return None
+    e = (re.search(r"(?:Testzeitraum|Probezeitraum)\s+endet\s+am\s+(\d{1,2}\.\d{1,2}\.\d{4})", flach)
+         or re.search(r"trial (?:period )?ends on ([A-Za-z]{3,9}\.? \d{1,2}, \d{4})", flach, re.I))
+    ende = datum_lesen(e.group(1)) if e else None
+    preis, zyklus = None, ""
+    p = (re.search(r"(?:Abogebühren|Abopreis|Abokosten)\D{0,60}?\(\s*(?:derzeit\s*)?([^)]*?€[^)]*?)\)", flach)
+         or re.search(r"(?:then|danach)\s+([^.]*?€[^.]*)", flach, re.I))
+    if p:
+        pr = _preise(p.group(1))
+        if pr:
+            rest = p.group(1)[pr[0][2]:]
+            preis, zyklus = pr[0][0], _zyklus_nach(rest)
+            f = re.match(r"\s*für (\d+) (Monat|Jahr)", rest)
+            if f and not zyklus:  # „29,99 € für 12 Monate“
+                monate = int(f.group(1)) * (12 if f.group(2) == "Jahr" else 1)
+                zyklus = "Monat" if monate == 1 else "Jahr" if monate == 12 else f"{monate} Monate"
+    return {
+        "quelle": "play", "uid": str(mail.get("uid") or ""), "zeit": _zeitpunkt(mail), "datum": datum,
+        "betrag": 0.0, "gesamt": 0.0, "richtung": "aus", "nr": nr, "art": "probe_start",
+        "artikel": teile["artikel"], "app": teile["app"], "entwickler": teile["entwickler"],
+        "abo": zyklus or teile["zyklus"], "preis": preis, "probe_ende": ende, "naechste": ende,
+        "zahlung": ", ".join(q["name"] for q in quellen if q["art"] != "guthaben")[:80],
+        "zahlart": next((q["art"] for q in quellen if q["art"] != "guthaben"), ""),
+        "guthaben": 0.0, "kaeufer": "", "hinweis": "",
+    }
 
 # ---------------------------------------------------------------- PayPal-Beleg (Zahlung an Google)
 

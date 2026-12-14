@@ -48,6 +48,10 @@ from .const import (
     GOOGLE_VORLAUF_TAGE,
     GOOGLE_WARTEN_S,
     LESER_VERSION,
+    PLAY_AKTUALISIEREN,
+    PLAY_DOMAIN,
+    PLAY_EREIGNIS,
+    PLAY_KAEUFE,
     NAME,
     PRO_SEITE_STANDARD,
     REPO,
@@ -77,7 +81,8 @@ LEER: dict[str, Any] = {
     # die Bestellliste nicht erreichbar ist (z. B. kurz nach dem Start von Home Assistant)
     "bestellungen": {},
     # Google-Belege aus dem Postfach (google.py): belege {id: Beleg}, gelesen {uid: id oder ""} (gelesene Mails, auch
-    # solche ohne Zahlung), leser (Version des Lesens), zeit, fehler, grund, neu_zuletzt, ordner
+    # solche ohne Zahlung), leser (Version des Lesens), zeit, fehler, grund, neu_zuletzt, ordner; quelle „postfach“
+    # oder „google_play“ (ab 1.19: Belege von peBs Google Play, play_stand = deren letzter Abruf)
     "google": {},
 }
 IMPORTE_MAX = 60
@@ -146,6 +151,8 @@ class Kontoauszuege:
         self._abmelden.append(async_call_later(self.hass, GOOGLE_START_S, self._google_zeitplan))
         self._abmelden.append(async_track_time_interval(self.hass, self._google_zeitplan,
                                                         dt.timedelta(hours=GOOGLE_INTERVALL_H)))
+        # peBs Google Play meldet neue Belege – dann gleich übernehmen
+        self._abmelden.append(self.hass.bus.async_listen(PLAY_EREIGNIS, self._play_neu))
 
     async def async_stop(self) -> None:
         for ab in self._abmelden:
@@ -357,8 +364,22 @@ class Kontoauszuege:
 
     # ------------------------------------------------------------------ Google-Belege aus dem Postfach
 
+    def _play_da(self) -> bool:
+        """peBs Google Play eingerichtet? Dann kommen die Belege von dort (sie liest alle Mails von Google Play)."""
+        return self.hass.services.has_service(PLAY_DOMAIN, PLAY_KAEUFE)
+
     def _google_verfuegbar(self) -> bool:
-        return self.hass.services.has_service(ASSISTENT_DOMAIN, ASSISTENT_POSTFACH)
+        return self._play_da() or self.hass.services.has_service(ASSISTENT_DOMAIN, ASSISTENT_POSTFACH)
+
+    def _google_ab(self) -> dt.date:
+        """Belege ab etwas vor der ersten Buchung (ohne Buchungen: gut ein Jahr zurück)."""
+        erste = min((b["datum"] for b in self.daten["buchungen"].values() if b.get("datum")), default=None)
+        return (dt.date.fromisoformat(erste) if erste else dt_util.now().date() - dt.timedelta(days=400)) - \
+            dt.timedelta(days=GOOGLE_VORLAUF_TAGE)
+
+    async def _play_neu(self, _ereignis: Any = None) -> None:
+        if self._play_da():
+            await self.async_google_holen("peBs Google Play")
 
     def google_abruf(self) -> dict[str, Any]:
         """Stand des Abrufs für Karte und Diagnose (ohne Inhalte)."""
@@ -367,7 +388,9 @@ class Kontoauszuege:
                                                                           self._google_task.done()),
                 "zeit": g.get("zeit"), "fehler": g.get("fehler"), "grund": g.get("grund"),
                 "gelesen": len(g.get("gelesen") or {}), "belege": len(g.get("belege") or {}),
-                "neu_zuletzt": g.get("neu_zuletzt") or 0, "intervall_h": GOOGLE_INTERVALL_H}
+                "neu_zuletzt": g.get("neu_zuletzt") or 0, "intervall_h": GOOGLE_INTERVALL_H,
+                "quelle": "google_play" if self._play_da() else "postfach" if self._google_verfuegbar() else None,
+                "play_stand": g.get("play_stand") if self._play_da() else None}
 
     async def _google_zeitplan(self, _jetzt: Any = None) -> None:
         if self._google_verfuegbar():
@@ -393,14 +416,15 @@ class Kontoauszuege:
         return {**erg, **self.google_abruf()}
 
     async def _google_lauf(self, grund: str, neu: bool) -> dict[str, Any]:
+        if self._play_da():
+            return await self._google_von_play(grund, neu)
         g = self.daten.setdefault("google", {})
         if neu or g.get("leser") != google.LESER_VERSION:
             g.update({"belege": {}, "gelesen": {}, "leser": google.LESER_VERSION})
         g.setdefault("belege", {})
         g.setdefault("gelesen", {})
-        erste = min((b["datum"] for b in self.daten["buchungen"].values() if b.get("datum")), default=None)
-        ab = (dt.date.fromisoformat(erste) if erste else dt_util.now().date() - dt.timedelta(days=400)) - \
-            dt.timedelta(days=GOOGLE_VORLAUF_TAGE)
+        g["quelle"] = "postfach"
+        ab = self._google_ab()
         neue, gelesen, fehler = 0, 0, None
         try:
             for quelle, such in google.SUCHEN.items():
@@ -441,6 +465,44 @@ class Kontoauszuege:
         else:
             async_dispatcher_send(self.hass, SIGNAL_NEU)
         return {"ok": not fehler, "fehler": fehler, "gelesen_jetzt": gelesen, "neu": neue}
+
+    async def _google_von_play(self, grund: str, neu: bool) -> dict[str, Any]:
+        """Belege von peBs Google Play übernehmen – kein eigenes Lesen des Postfachs. „Jetzt holen“ (Dienst) lässt
+        peBs Google Play erst neue Mails holen; sonst holt sie alle paar Stunden selbst und meldet neue Belege."""
+        g = self.daten.setdefault("google", {})
+        belege: dict[str, Any] | None = None
+        fehler = None
+        try:
+            if grund == "Dienst":
+                await self.hass.services.async_call(PLAY_DOMAIN, PLAY_AKTUALISIEREN, {"warten": True}, blocking=True,
+                                                    return_response=True)
+            antwort = await self.hass.services.async_call(
+                PLAY_DOMAIN, PLAY_KAEUFE, {"ab": self._google_ab().isoformat()}, blocking=True, return_response=True)
+            if isinstance(antwort, dict) and antwort.get("ok"):
+                belege = {str(b["id"]): b for b in antwort.get("belege") or [] if isinstance(b, dict) and b.get("id")}
+                g["play_stand"] = antwort.get("stand")
+            else:
+                fehler = str((antwort or {}).get("fehler") or "peBs Google Play gibt keine Belege")[:200]
+        except asyncio.CancelledError:
+            raise
+        except Exception as err:  # noqa: BLE001 – dann gelten die zuletzt übernommenen Belege
+            _LOGGER.warning("Belege von peBs Google Play nicht abrufbar: %s", err)
+            fehler = f"peBs Google Play nicht erreichbar ({str(err)[:150]})"
+        neue, geaendert = 0, False
+        if belege is not None:
+            alt = g.get("belege") or {}
+            neue = sum(1 for k in belege if k not in alt)
+            geaendert = belege != alt
+            # eigenes Lesen fängt ohne peBs Google Play wieder von vorn an (gleiche Kennungen – nichts doppelt)
+            g.update({"belege": belege, "gelesen": {}, "leser": google.LESER_VERSION, "quelle": "google_play"})
+        g.update({"zeit": self._jetzt(), "fehler": fehler, "grund": grund, "neu_zuletzt": neue})
+        self._speichern_spaeter()
+        if geaendert or neu:
+            await self.async_berechnen("Google-Belege")
+        else:
+            async_dispatcher_send(self.hass, SIGNAL_NEU)
+        return {"ok": not fehler, "fehler": fehler, "gelesen_jetzt": len(belege or {}), "neu": neue,
+                "quelle": "google_play"}
 
     # ------------------------------------------------------------------ Auswertung
 

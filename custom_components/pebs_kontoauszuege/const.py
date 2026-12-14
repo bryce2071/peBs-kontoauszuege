@@ -6,7 +6,7 @@ from typing import Any
 
 DOMAIN = "pebs_kontoauszuege"
 NAME = "peBs Kontoauszüge"
-VERSION = "1.18.1"
+VERSION = "1.19.0"
 REPO = "https://github.com/bryce2071/peBs-kontoauszuege"
 
 # Ändert sich das Lesen des Exports so, dass alte Ergebnisse falsch wären: erhöhen → alle Exporte neu lesen
@@ -55,6 +55,12 @@ GOOGLE_RUNDEN = 15  # Abrufe je Quelle und Lauf (beim ersten Mal kommen so bis z
 GOOGLE_TEXT = 5000  # Zeichen je Mail (Artikel, Preis und Zahlungsart stehen weit vorne)
 GOOGLE_VORLAUF_TAGE = 30  # Mails ab so vielen Tagen vor der ersten Buchung
 GOOGLE_WARTEN_S = 25  # so lange wartet der Dienst mit „warten“ nicht – danach läuft es im Hintergrund weiter
+# peBs Google Play (ab 1.19): liest selbst alle Mails von Google Play – ist sie eingerichtet, kommen die Belege von dort
+# (Dienst „kaeufe“, nach neuen Belegen das Ereignis) und diese Integration liest das Postfach nicht mehr selbst
+PLAY_DOMAIN = "pebs_google_play"
+PLAY_KAEUFE = "kaeufe"
+PLAY_AKTUALISIEREN = "aktualisieren"
+PLAY_EREIGNIS = "pebs_google_play_neue_belege"
 
 ZEITLIMIT_S = 30
 MAX_GROESSE = 40 * 1024 * 1024

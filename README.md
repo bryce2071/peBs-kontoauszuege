@@ -73,6 +73,10 @@ vielen Auswertungen, Gegenprüfungen, Diagrammen und Vorschlägen.
   zum selbst Nachsehen (Google Play, YouTube, Google-Zahlungscenter, PayPal, die Mail in Gmail); Abos werden je
   Produkt ein eigener Vertrag. Filter „Google mit/ohne Beleg“, Suche nach Produkt, Bestellnummer und Code; Stand,
   „Jetzt holen“ und „Wofür Google Geld bekam“ im Tab „Import & Hilfe“ (Dienst `google_holen`). Die Kategorie bleibt.
+  **Ab 1.19 mit [peBs Google Play](https://github.com/bryce2071/peBs-google-play-import):** Ist diese Integration
+  eingerichtet, liest nur noch sie das Postfach (alle Mails von Google Play – dazu Abos mit Status, Probeabos,
+  Kündigungen und Hinweise in ihrer eigenen Karte). peBs Kontoauszüge übernimmt die Belege von dort (Dienst
+  `pebs_google_play.kaeufe`), sobald es neue gibt, und ordnet sie wie gewohnt den Buchungen zu.
 - **Markieren und kopieren:** Texte der Karte lassen sich markieren und kopieren (Home Assistant sperrt das sonst im
   Dashboard); „Kopieren“ übernimmt eine ganze Buchung, das Symbol neben dem Verwendungszweck nur diesen.
 - **✕ zum Leeren:** Such- und Eingabefelder zeigen rechts ein ✕, sobald etwas drinsteht (Suchfelder immer, andere
@@ -119,7 +123,7 @@ den erwarteten Buchungen; Knöpfe „Jetzt prüfen“ und „Alle Exporte neu ei
 | `pebs_kontoauszuege.importieren` | Exporte (neu) einlesen |
 | `pebs_kontoauszuege.daten` | Auswertung (für die Karte) |
 | `pebs_kontoauszuege.buchungen` | Buchungen suchen und filtern (auch `beleg`: `mit`/`ohne` zugeordnete Rechnung, `bestellung`: `mit`/`ohne` zugeordnete Bestellung bei Amazon & Co. bzw. Google-Beleg, `google`/`google_ohne` nur Zahlungen an Google mit/ohne Beleg, `ids`: nur diese Buchungen, `vertraege`: nur Zahlungen dieser Verträge, `gebuehren`: nur Buchungen mit Bankentgelt oder Zinsen – die Antwort hat dann `summe_gebuehren`, `auswertung`: nur was in die Auswertung zählt – ohne Umbuchungen, Teile statt aufgeteiltem Original) – auch für andere Integrationen; jede Buchung mit `bestellung` (Shop, Nummer, Datum, Artikel, Warengruppe, Kategorie), `google` (Produkt, Art, Artikel, App, Abo, Bestellnummer, PayPal-Code, Zahlungsart, Zuordnung), `google_ohne_beleg` und `kategorie_hinweis` |
-| `pebs_kontoauszuege.google_holen` | Google-Belege jetzt aus dem Postfach holen (`neu`: alle neu lesen; `warten`: bis zu 25 s auf das Ergebnis warten, sonst läuft der Abruf im Hintergrund weiter) |
+| `pebs_kontoauszuege.google_holen` | Google-Belege jetzt aus dem Postfach holen (`neu`: alle neu lesen; `warten`: bis zu 25 s auf das Ergebnis warten, sonst läuft der Abruf im Hintergrund weiter) – mit peBs Google Play: dort neue Mails holen lassen und die Belege übernehmen |
 | `pebs_kontoauszuege.auszug` | Monatsauszug eines Kontos |
 | `pebs_kontoauszuege.vertrag` | Vertrag umbenennen, einordnen, ignorieren, als gekündigt markieren |
 | `pebs_kontoauszuege.buchung` | Name (Überschrift), Kategorie oder Notiz einer Buchung; `name_alle` für die ganze Gegenpartei |

@@ -69,4 +69,11 @@
   Laufzeit: `zuordnen` prüft Buchungen ohne „Google“ im Text nur über den Index nach Betrag (Cent) und Datum – nie
   jede Buchung für jeden Beleg (10 000 Buchungen × 200 Belege kosteten auf dem Home Assistant Yellow eine Minute).
   Produkte hängen am Kurznamen der App (`_app_kurz`), weil Entwickler den Titel im Store ändern.
+- peBs Google Play (ab 1.19, Repo peBs-google-play-import): `google.py` ist dort dieselbe Datei – Änderungen in beiden
+  Repos gleich halten. Ist sie eingerichtet (`koordinator._play_da`: Dienst `pebs_google_play.kaeufe`), liest diese
+  Integration das Postfach nicht mehr selbst: `_google_von_play` übernimmt alle Belege von dort (`kaeufe` mit `ab`,
+  Antwort `ok`, `leser`, `stand`, `anzahl`, `belege`), beim Dienst `google_holen` erst `pebs_google_play.aktualisieren`
+  (`warten`). Das Ereignis `pebs_google_play_neue_belege` löst die Übernahme aus. `daten["google"]["quelle"]` ist
+  `google_play` bzw. `postfach`; ohne peBs Google Play läuft das eigene Lesen wie bisher (fängt von vorn an, gleiche
+  Kennungen). Ändern sich Dienst oder Felder dort, hier mitziehen.
 - Ändert sich das Lesen so, dass alte Ergebnisse falsch wären: `LESER_VERSION` in `const.py` erhöhen – dann werden alle Exporte neu eingelesen.
