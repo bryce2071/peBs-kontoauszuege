@@ -11,7 +11,7 @@
  */
 (() => {
   const TAG = "pebs-kontoauszuege-karte";
-  const VERSION = "1.17.1";
+  const VERSION = "1.18.0";
   if (customElements.get(TAG)) return;
   const DOMAIN = "pebs_kontoauszuege";
   const HERKUNFT = "peBs Kontoauszüge";
@@ -517,6 +517,7 @@
     details.pebs-hilfe[open] .pebs-hilfe-pfeil { transform:rotate(180deg); }
     .pebs-hilfe-text { font-size:.84rem; line-height:1.45; padding-top:6px; color:var(--primary-text-color); }
     .pebs-hilfe-text ul { margin:0; padding-left:18px; display:flex; flex-direction:column; gap:5px; }
+    .pebs-hilfe-text li > ul { margin-top:4px; gap:3px; }
     .pebs-hilfe-text p { margin:6px 0 0; } .pebs-hilfe-text b { font-weight:600; }
   `;
 
@@ -2321,8 +2322,8 @@
       PebsLeeren.anbinden(this.shadowRoot); // ✕ zum Leeren in allen Eingabe- und Suchfeldern
       PebsAktualisieren.anbinden(this.shadowRoot); // animierte Aktualisieren-Knöpfe
       this._tab = "uebersicht";
-      // ids, auswertung, von/bis (Zeitraum „eigen“) und hinweis kommen nur über „Buchungen“ unter einem Hinweis
-      this._f = { suche: "", konto: "", kategorie: "", richtung: "", zeitraum: "12m", seite: 1, sortierung: "datum_ab", vertrag: "", steuer: "", beleg: "", bestellung: "", ids: null, auswertung: false, von: "", bis: "", hinweis: "" };
+      // ids, vertraege, gebuehren, auswertung, von/bis (Zeitraum „eigen“) und hinweis kommen nur über „Buchungen“ unter einem Hinweis
+      this._f = { suche: "", konto: "", kategorie: "", richtung: "", zeitraum: "12m", seite: 1, sortierung: "datum_ab", vertrag: "", steuer: "", beleg: "", bestellung: "", ids: null, vertraege: null, gebuehren: false, auswertung: false, von: "", bis: "", hinweis: "" };
       this._proSeiteJetzt = null; // in dieser Ansicht gewählt; sonst gilt der gespeicherte Standard
       this._zeitraum = "12m";
       this._offen = new Set();
@@ -2587,7 +2588,7 @@
 
     // Filter der Buchungsliste neu setzen: alles leer bzw. Vorgabe, außer werte (die Sortierung bleibt)
     _filterSetzen(werte) {
-      Object.assign(this._f, { suche: "", konto: "", kategorie: "", richtung: "", vertrag: "", steuer: "", beleg: "", bestellung: "", ids: null, auswertung: false, von: "", bis: "", hinweis: "", seite: 1, zeitraum: "12m" }, werte);
+      Object.assign(this._f, { suche: "", konto: "", kategorie: "", richtung: "", vertrag: "", steuer: "", beleg: "", bestellung: "", ids: null, vertraege: null, gebuehren: false, auswertung: false, von: "", bis: "", hinweis: "", seite: 1, zeitraum: "12m" }, werte);
     }
 
     _zuBuchungen(werte) {
@@ -2626,7 +2627,8 @@
       const tage = fi.von || fi.bis;
       this._zuBuchungen({
         suche: fi.suche || "", konto: fi.konto || "", kategorie: fi.kategorie || "", richtung: fi.richtung || "", vertrag: fi.vertrag || "",
-        ids: Array.isArray(fi.ids) ? fi.ids : null, auswertung: !!fi.auswertung, von: fi.von || "", bis: fi.bis || "",
+        ids: Array.isArray(fi.ids) ? fi.ids : null, vertraege: Array.isArray(fi.vertraege) ? fi.vertraege : null, gebuehren: !!fi.gebuehren,
+        auswertung: !!fi.auswertung, von: fi.von || "", bis: fi.bis || "",
         hinweis: h.titel || "Hinweis", zeitraum: tage ? "eigen" : "alle",
       });
     }
@@ -2912,7 +2914,7 @@
     _filterDaten() {
       const f = this._f;
       const stand = this._d?.kennzahlen?.stand || new Date().toISOString().slice(0, 10);
-      const d = { suche: f.suche || null, konto: f.konto || null, kategorie: f.kategorie || null, richtung: f.richtung || null, vertrag: f.vertrag || null, steuer: f.steuer || null, beleg: f.beleg || null, bestellung: f.bestellung || null, sortierung: f.sortierung, ids: Array.isArray(f.ids) ? f.ids : null, auswertung: f.auswertung ? true : null };
+      const d = { suche: f.suche || null, konto: f.konto || null, kategorie: f.kategorie || null, richtung: f.richtung || null, vertrag: f.vertrag || null, steuer: f.steuer || null, beleg: f.beleg || null, bestellung: f.bestellung || null, sortierung: f.sortierung, ids: Array.isArray(f.ids) ? f.ids : null, vertraege: Array.isArray(f.vertraege) ? f.vertraege : null, gebuehren: f.gebuehren ? true : null, auswertung: f.auswertung ? true : null };
       const z = f.zeitraum;
       if (z === "eigen") {
         d.von = f.von || null;
@@ -3084,7 +3086,7 @@
         buchungen: [
           "Die Suche findet Händler, eigene Namen, Verwendungszweck, Beträge und den Titel zugeordneter Rechnungen; mit -wort schließt du etwas aus. „In den Kontoauszügen ansehen“ im peBs Assistenten springt hierher und sucht die Zahlung gleich (alle Zeiträume). Filter nach Konto, Kategorie, Einnahmen oder Ausgaben und Zeitraum, dazu die Sortierung; „Filter zurücksetzen“ hebt sie auf.",
           "<b>✕ im Suchfeld:</b> Ein Tipp aufs ✕ rechts im Suchfeld leert die Suche und zeigt wieder alle Buchungen – ohne dass die Tastatur aufgeht. Name, Kategorie, Notiz und der Regeltext einer aufgeklappten Buchung haben ein ✕, solange du darin schreibst.",
-          "<b>Aus einem Hinweis:</b> „Buchungen“ unter einem Hinweis (Prüfungen, Übersicht) stellt die Filter passend ein – z. B. Kategorie und Monat, der dann als „November 2026“ in der Zeitraum-Auswahl steht. Was zusätzlich eingrenzt (nur diese Buchungen, ohne Umbuchungen), steht oben bei „Hinweis: …“; ein Tipp darauf oder „Filter zurücksetzen“ hebt alles auf.",
+          "<b>Aus einem Hinweis:</b> „Buchungen“ unter einem Hinweis (Prüfungen, Übersicht) stellt die Filter passend ein – z. B. Kategorie und Monat, der dann als „November 2026“ in der Zeitraum-Auswahl steht. Was zusätzlich eingrenzt (nur diese Buchungen, nur diese Verträge, nur Gebühren und Zinsen, ohne Umbuchungen), steht oben bei „Hinweis: …“; ein Tipp darauf oder „Filter zurücksetzen“ hebt alles auf.",
           "Eine Buchung antippen: Name (Überschrift), Kategorie oder Notiz ändern. Mit „als Regel“ gilt die Kategorie künftig für alle Buchungen mit diesem Text.",
           "<b>Bestellung an der Buchung (Amazon &amp; Co.):</b> Unter dem Namen steht mit 🛒 der erste Artikel der zugeordneten Bestellung, aufgeklappt alle Artikel, Bestellnummer und Datum, wie die Zuordnung zustande kam und aus welcher Warengruppe die Kategorie kommt („laut Bestellung“). „Warengruppen einordnen“ springt in den Tab „Kategorien“. Die Suche findet auch die Artikel (z. B. „zahnpasta“). Die Auswahl „mit/ohne Bestellung“ in der Filterleiste zeigt die zugeordneten bzw. die Amazon-Käufe, zu denen die Bestellliste nichts hat (Marke „allgemein“: die Finanzguru-Kategorie passte beim Händler meist nicht).",
           "<b>Google-Beleg an der Buchung (neu in 1.17):</b> Bei Zahlungen an Google steht unter dem Namen mit dem Symbol von Google Play, YouTube bzw. Google, was gekauft wurde – mit „Abo monatlich“, „Kauf“, „Erstattung“ oder „gekauft von …“ (Familienzahlungsmethode). Aufgeklappt: was im Beleg steht (Artikel, App, Entwickler), Betrag und Zahlungsart (auch der Teil aus Play- oder PayPal-Guthaben), Abo mit nächster Verlängerung, Hinweise wie „erste Zahlung nach dem Probeabo“, Bestellnummer und PayPal-Transaktionscode mit Kopier-Symbol, wie die Zuordnung zustande kam – und Links zum selbst Nachsehen: Google Play-Bestellverlauf und Abos (bei YouTube: Käufe und Mitgliedschaften), Google-Zahlungscenter, PayPal-Aktivitäten und die Mail in Gmail (sucht die Bestellnummer). „kein Beleg im Postfach“ heißt: Die Zahlung ging an Google, eine passende Mail gibt es nicht – dann helfen dieselben Links. In der Filterleiste zeigen „Google mit Beleg“ bzw. „Google ohne Beleg“ nur die Zahlungen an Google (ohne die Umbuchungen derselben Zahlung); die Suche findet auch Produkt, App, Bestellnummer und Transaktionscode, „Kopieren“ nimmt sie mit.",
@@ -3121,7 +3123,7 @@
           "Unter jedem Hinweis (auch auf der Übersicht): <b>Kopieren</b>, <b>Teilen</b>, <b>Als Aufgabe</b> und <b>Claude fragen</b> – mit Text, Quelle und deiner Antwort; als Aufgabe mit Titel = Hinweis und Tag #Finanzen. Danach steht dort „Als Aufgabe angelegt: …“ mit Link – auf jedem Gerät (die Aufgabe merkt sich in peBs Familienaufgaben ab 1.13.0, aus welchem Eintrag sie kommt; erledigt mit „erledigt“ dahinter, gelöscht ohne Hinweis; vorher angelegte nur auf dem Gerät, mit dem sie angelegt wurden).",
           "Hinweise und Vorschläge: Lücken im Export (Kontostand passt nicht), doppelte Abbuchungen, Rücklastschriften, ausgebliebene Gehälter oder Beiträge, Preiserhöhungen, neue oder kleine Abos, doppelte Verträge, Gebühren und Dispo, knapper Kontostand, große Ausgaben.",
           "Je Hinweis: „Erledigt“, „Später“ oder „Ignorieren“; „Wieder zeigen“ holt ihn zurück.",
-          "<b>Buchungen zum Hinweis (neu in 1.15):</b> „Buchungen“ unter einem Hinweis öffnet den Tab „Buchungen“ mit genau den Buchungen dazu – bei Verträgen alle Zahlungen des Vertrags; bei „Mehr als sonst“ die Kategorie im genannten Monat, gezählt wie im Hinweis (ohne Umbuchungen, z. B. PayPal-Aufladungen): Abbuchungen minus Gutschriften ergeben genau seinen Betrag; bei „Doppelt abgebucht?“ und „Große Ausgabe“ genau diese Buchungen; bei Rücklastschriften alle Zahlungen der Gegenpartei. Oben steht dann „Hinweis: …“ – ein Tipp darauf zeigt wieder alle Buchungen.",
+          "<b>Buchungen zum Hinweis:</b> „Buchungen“ unter einem Hinweis öffnet den Tab „Buchungen“ mit genau den Buchungen dazu; oben steht dann „Hinweis: …“ – ein Tipp darauf zeigt wieder alle Buchungen.<ul><li>Verträge: alle Zahlungen des Vertrags.</li><li>„Mehr als sonst“: die Kategorie im genannten Monat, gezählt wie im Hinweis (ohne Umbuchungen, z. B. PayPal-Aufladungen) – Abbuchungen minus Gutschriften ergeben genau seinen Betrag.</li><li>„Doppelt abgebucht?“ und „Große Ausgabe“: genau diese Buchungen.</li><li>Rücklastschrift: alle Zahlungen der Gegenpartei.</li><li>„Lücke im Export“ (neu in 1.18): die vorhandenen Buchungen des Kontos vom letzten passenden Tag bis zur Lücke.</li><li>„Im Minus“ (neu in 1.18): alle Buchungen des Kontos der letzten 12 Monate – sortiert nach „Größte Beträge“ siehst du schnell, was es ins Minus zog.</li><li>„Bankgebühren“ (neu in 1.18): alle Entgelte und Zinsen der 12 Monate. Bei einer Abhebung mit Entgelt steht die ganze Abhebung da, der Hinweis zählt nur das Entgelt.</li><li>„kleine Abos“ und „Mehrfach“ (neu in 1.18): die Zahlungen dieser Verträge der letzten 12 Monate. Der Hinweis rechnet mit dem heutigen Preis aufs Jahr – hat sich ein Preis geändert, weicht die Summe etwas ab.</li></ul>Keinen Knopf haben nur Hinweise ohne eigene Buchungen (Prognose, Rücklage, viel Geld auf dem Girokonto, Export).",
           "Dazu der Abgleich mit den Verträgen von Finanzguru, Erstattungen mit dem passenden Kauf und woher die Kategorien kommen (Finanzguru, Bestellliste, Stichwörter, eigene, Regeln) – samt deinen eigenen Regeln und Namen (zum Löschen).",
         ],
         steuer: [
@@ -3358,7 +3360,7 @@
       const vertrag = f.vertrag && (d.vertraege || []).find((v) => v.id === f.vertrag);
       // aus „Buchungen“ unter einem Hinweis: woher die Auswahl kommt und was sie zusätzlich eingrenzt
       const ausHinweis = f.hinweis
-        ? `<button class="an" data-aktion="filterleeren" title="Filter zurücksetzen">Hinweis: ${esc(f.hinweis)}${Array.isArray(f.ids) ? ` · ${f.ids.length === 1 ? "diese Buchung" : `diese ${f.ids.length} Buchungen`}` : ""}${f.auswertung ? " · ohne Umbuchungen" : ""} ✕</button>`
+        ? `<button class="an" data-aktion="filterleeren" title="Filter zurücksetzen">Hinweis: ${esc(f.hinweis)}${Array.isArray(f.ids) ? ` · ${f.ids.length === 1 ? "diese Buchung" : `diese ${f.ids.length} Buchungen`}` : ""}${Array.isArray(f.vertraege) ? ` · ${f.vertraege.length === 1 ? "1 Vertrag" : `${f.vertraege.length} Verträge`}` : ""}${f.gebuehren ? " · nur Gebühren und Zinsen" : ""}${f.auswertung ? " · ohne Umbuchungen" : ""} ✕</button>`
         : "";
       return `
         <div class="filter">

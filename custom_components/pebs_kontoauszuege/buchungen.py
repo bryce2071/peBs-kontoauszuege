@@ -223,6 +223,12 @@ def _passt(b: dict[str, Any], f: dict[str, Any], woerter: list[str]) -> bool:
             return False
     if f.get("vertrag") and b.get("_vertrag") != f["vertrag"]:
         return False
+    if f.get("vertraege") is not None and b.get("_vertrag") not in f["vertraege"]:  # Zahlungen mehrerer Verträge
+        return False
+    # gebuehren: Buchungen mit Bankentgelt oder Zinsen, Sicht der Bank wie pruefungen.gebuehren – bei Abhebungen mit
+    # Entgelt im Text die ganze Abhebung (der Hinweis zählt davon nur das Entgelt)
+    if f.get("gebuehren") and not (b.get("_gebuehr_betrag") and echt(b)):
+        return False
     if f.get("steuer") and b.get("_steuer") != f["steuer"]:
         return False
     if not f.get("umbuchungen", True) and b.get("_umbuchung"):
@@ -352,8 +358,9 @@ def belege_setzen(anpassungen: dict[str, dict[str, Any]], eintraege: list[dict[s
 
 
 def suchen(buchungen: list[dict[str, Any]], f: dict[str, Any]) -> dict[str, Any]:
-    if f.get("ids") is not None:
-        f = {**f, "ids": set(f["ids"])}
+    for liste in ("ids", "vertraege"):
+        if f.get(liste) is not None:
+            f = {**f, liste: set(f[liste])}
     woerter = [w for w in text_norm(f.get("suche")).replace(".", ",").split() if w]
     treffer = [b for b in buchungen if _passt(b, f, woerter)]
     sortierung = f.get("sortierung") or "datum_ab"

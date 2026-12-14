@@ -70,6 +70,8 @@ SCHEMA_BUCHUNGEN = vol.Schema({
     vol.Optional("steuer"): _TEXT, vol.Optional("umbuchungen", default=True): cv.boolean,
     vol.Optional("auswertung", default=False): cv.boolean,
     vol.Optional("ids"): vol.Any(None, vol.All(cv.ensure_list, [cv.string])),
+    vol.Optional("vertraege"): vol.Any(None, vol.All(cv.ensure_list, [cv.string])),
+    vol.Optional("gebuehren", default=False): cv.boolean,
     vol.Optional("beleg"): vol.Any(None, "", vol.In(("mit", "ohne"))),
     vol.Optional("bestellung"): vol.Any(None, "", vol.In(("mit", "ohne", "google", "google_ohne"))),
     vol.Optional("sortierung"): vol.Any(None, vol.In(("datum_ab", "datum_auf", "betrag_ab", "betrag_auf"))),

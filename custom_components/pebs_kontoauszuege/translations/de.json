@@ -131,6 +131,14 @@
           "name": "Buchungs-IDs",
           "description": "Nur diese Buchungen (IDs wie in der Antwort unter buchungen, Feld id)."
         },
+        "vertraege": {
+          "name": "Verträge",
+          "description": "Nur Zahlungen dieser Verträge (IDs wie unter vertraege, Feld id)."
+        },
+        "gebuehren": {
+          "name": "Gebühren",
+          "description": "Nur Buchungen mit Bankentgelt oder Zinsen – bei Abhebungen mit Entgelt die ganze Abhebung."
+        },
         "beleg": {
           "name": "Beleg",
           "description": "mit = nur Buchungen mit zugeordneter Rechnung, ohne = nur Buchungen ohne."

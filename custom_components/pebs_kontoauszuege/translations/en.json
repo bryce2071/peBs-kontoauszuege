@@ -131,6 +131,14 @@
           "name": "Booking IDs",
           "description": "Only these bookings (IDs as returned under buchungen, field id)."
         },
+        "vertraege": {
+          "name": "Contracts",
+          "description": "Only payments of these contracts (IDs as under vertraege, field id)."
+        },
+        "gebuehren": {
+          "name": "Fees",
+          "description": "Only bookings with bank fees or interest – for withdrawals with a fee the whole withdrawal."
+        },
         "beleg": {
           "name": "Receipt",
           "description": "mit = only bookings with an assigned invoice, ohne = only bookings without one."

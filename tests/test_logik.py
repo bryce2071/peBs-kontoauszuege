@@ -440,6 +440,11 @@ def _mehr_als_sonst() -> dict:
         beispiel._b("2026-11-25", -1800.0, "Möbelhaus Muster", "Einkauf Sofa", "Wohnen", "Möbel", konto=KARTE,
                     umsatzart="Kartenzahlung", bid="N9"),
     ]
+    # ein drittes kleines Abo (mit Netflix und Spotify: Hinweis „kleine Abos“)
+    extra += [beispiel._b(f"{j}-{m:02d}-20", -2.99, "Musterwolke GmbH", "Speicher-Abo", "Software", "Cloud",
+                          konto=KARTE, umsatzart="SEPA-Lastschrift", mandat="MD-WOLKE", gl="DE00ZZZ00000000099",
+                          bid=f"W{j}{m:02d}")
+              for j, m in [(2025, 12)] + [(2026, m) for m in range(1, 12)]]
     bestand: dict = {}
     bu.zusammenfuehren(bestand, beispiel.haushalt() + extra, beispiel.STAND)
     return gesamt.berechnen(bestand, KONTEXT)
@@ -480,3 +485,45 @@ def test_hinweise_mit_genau_ihren_buchungen():
     assert all("filter" not in h for h in erg["hinweise"] if h.get("vertrag"))
     # leere Liste: keine Buchung (nicht alle)
     assert bu.suchen(liste, {"ids": []})["anzahl"] == 0
+
+
+def test_weitere_hinweise_mit_buchungen():
+    """Lücke, Bankgebühren, Mehrfach und kleine Abos zeigen „Buchungen“ – je mit den Buchungen, auf denen sie beruhen."""
+    erg = _mehr_als_sonst()
+    liste = erg["_buchungen"]
+    stand, vor_jahr = beispiel.STAND, "2025-12-01"
+    # Lücke: die vorhandenen Buchungen des Kontos vom letzten passenden Tag bis zur Lücke
+    lu = erg["pruefungen"]["luecken"][0]
+    luecke = next(h for h in erg["hinweise"] if h["art"] == "luecke")
+    assert luecke["filter"] == {"konto": beispiel.GIRO, "von": lu["nach"], "bis": lu["bis"]}
+    treffer = bu.suchen(liste, {**luecke["filter"], "pro_seite": 100})["buchungen"]
+    assert treffer and all(b["konto"] == beispiel.GIRO and lu["nach"] <= b["datum"] <= lu["bis"] for b in treffer)
+    # Bankgebühren: Entgelte und Zinsen der 12 Monate – zusammen genau der Betrag des Hinweises
+    geb = next(h for h in erg["hinweise"] if h["art"] == "gebuehren")
+    assert geb["filter"] == {"gebuehren": True, "von": vor_jahr, "bis": stand}
+    r = bu.suchen(liste, geb["filter"])
+    assert r["anzahl"] == 12 and round(r["summe_aus"] - r["summe_ein"], 2) == geb["betrag"] == 59.4
+    # Mehrfach: die Zahlungen beider Verträge im Jahr – zusammen der Betrag des Hinweises
+    mehr = next(h for h in erg["hinweise"] if h["art"] == "doppelt_vertrag")
+    assert mehr["filter"] == {"vertraege": mehr["vertraege"], "von": vor_jahr, "bis": stand}
+    r = bu.suchen(liste, mehr["filter"])
+    assert r["anzahl"] == 2 and r["summe_aus"] == mehr["betrag"] == 149.0
+    # kleine Abos: Zahlungen genau dieser Verträge in den 12 Monaten, jedes Abo ist dabei
+    abos = next(h for h in erg["hinweise"] if h["art"] == "abos")
+    assert abos["filter"] == {"vertraege": abos["vertraege"], "von": vor_jahr, "bis": stand}
+    treffer = bu.suchen(liste, {**abos["filter"], "pro_seite": 1000})["buchungen"]
+    assert {b["vertrag"] for b in treffer} == set(abos["vertraege"])
+    assert all(vor_jahr <= b["datum"] <= stand for b in treffer)
+    assert bu.suchen(liste, {"vertraege": []})["anzahl"] == 0
+    # alle Hinweisarten, die auf Buchungen beruhen, haben „filter“ oder „vertrag“
+    ohne = {h["art"] for h in erg["hinweise"] if not h.get("filter") and not h.get("vertrag")}
+    assert ohne <= {"prognose", "notgroschen", "giro_viel", "kein_export", "export_alt"}, ohne
+
+
+def test_im_minus_zeigt_das_konto_im_jahr():
+    from custom_components.pebs_kontoauszuege import pruefungen
+
+    konten = [{"name": beispiel.GIRO, "typ": "Girokonto", "negativ_tage": 12, "min_12m": -480.5,
+               "min_datum": "2026-06-30", "kontostand": 900.0}]
+    h = next(h for h in pruefungen.konto_hinweise(konten, [], 300, "2026-12-01", None) if h["art"] == "minus")
+    assert h["filter"] == {"konto": beispiel.GIRO, "von": "2025-12-01", "bis": "2026-12-01"}

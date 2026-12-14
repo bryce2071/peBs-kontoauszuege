@@ -48,6 +48,11 @@ def _suchtext(name: Any) -> str:
     return " ".join(w for w in str(name or "").split() if not w.startswith("-"))
 
 
+def _vertraege_jahr(liste: list[dict[str, Any]], stand: str) -> dict[str, Any]:
+    """„filter“ für Hinweise zu mehreren Verträgen: deren Zahlungen der letzten 12 Monate (Hinweis rechnet „im Jahr“)."""
+    return {"vertraege": [v["id"] for v in liste], "von": plus_tage(stand, -365), "bis": stand}
+
+
 def luecken(salden: dict[str, dict[str, Any]], stand: str) -> list[dict[str, Any]]:
     aus = []
     for konto, s in salden.items():
@@ -59,7 +64,9 @@ def luecken(salden: dict[str, dict[str, Any]], stand: str) -> list[dict[str, Any
                           f"Zwischen {d(lu['nach'])} und {d(lu['bis'])} passt der Kontostand nicht zu den Buchungen – "
                           f"es fehlen Buchungen über {eur(lu['differenz'])}. Finanzguru hat das Konto in dieser Zeit "
                           "vermutlich nicht vollständig abgerufen; die Auswertung ist dort unvollständig.",
-                          datum=lu["bis"], betrag=lu["differenz"], konto=konto))
+                          datum=lu["bis"], betrag=lu["differenz"], konto=konto,
+                          # die vorhandenen Buchungen des Kontos rund um die Lücke (letzter passender Tag bis Lücke)
+                          filter={"konto": konto, "von": lu["nach"], "bis": lu["bis"]}))
     return aus[-12:]
 
 
@@ -228,7 +235,7 @@ def vertragshinweise(vertraege: list[dict[str, Any]], stand: str) -> list[dict[s
                           "Mehrere laufende Verträge gleicher Art: " + ", ".join(
                               f"{v['name']} ({eur(v['betrag'])} {v['zyklus']})" for v in liste)
                           + f" – zusammen {eur(summe)} im Jahr. Alle nötig?", betrag=summe,
-                          vertraege=[v["id"] for v in liste]))
+                          vertraege=[v["id"] for v in liste], filter=_vertraege_jahr(liste, stand)))
     # Kleine Abos
     klein = [v for v in aktive if v["status"] != "beendet" and v["richtung"] == "ausgabe" and v["monatsbetrag"] < 25
              and v["sicherheit"] != "niedrig"
@@ -238,7 +245,8 @@ def vertragshinweise(vertraege: list[dict[str, Any]], stand: str) -> list[dict[s
         aus.append(_h("abos", len(klein), "info", "Verträge", f"{len(klein)} kleine Abos: {eur(summe)} im Jahr",
                       "Kleinbeträge summieren sich: " + ", ".join(f"{v['name']} {eur(v['betrag'])}" for v in
                                                                  sorted(klein, key=lambda v: -v["jahresbetrag"])[:8])
-                      + ". Welche werden wirklich genutzt?", betrag=summe, vertraege=[v["id"] for v in klein]))
+                      + ". Welche werden wirklich genutzt?", betrag=summe, vertraege=[v["id"] for v in klein],
+                      filter=_vertraege_jahr(klein, stand)))
     return aus
 
 
@@ -268,7 +276,9 @@ def gebuehren(buchungen: list[dict[str, Any]], stand: str) -> list[dict[str, Any
         text += f" Auslandseinsatzentgelte {eur(ausland)}."
     text += " Ein Vergleich der Kontomodelle kann sich lohnen."
     return [_h("gebuehren", stand[:4], "mittel" if summe >= 60 or dispo > 0 else "info", "Vorschlag",
-               f"Bankgebühren: {eur(summe)} in 12 Monaten", text, betrag=r2(summe))]
+               f"Bankgebühren: {eur(summe)} in 12 Monaten", text, betrag=r2(summe),
+               # Buchungen mit Entgelt oder Zinsen – bei Abhebungen mit Entgelt die ganze Abhebung
+               filter={"gebuehren": True, "von": von, "bis": stand})]
 
 
 def konto_hinweise(konten: list[dict[str, Any]], monate: list[dict[str, Any]], puffer: float, stand: str,
@@ -281,7 +291,8 @@ def konto_hinweise(konten: list[dict[str, Any]], monate: list[dict[str, Any]], p
                           f"In den letzten 12 Monaten lag das Konto an {k['negativ_tage']} Tagen im Minus, am tiefsten "
                           f"am {d(k.get('min_datum'))} mit {eur(k.get('min_12m'))}. Dispozinsen sind teuer – "
                           "ein Puffer "
-                          "oder ein früherer Übertrag vom Tagesgeld hilft.", konto=k["name"], betrag=k.get("min_12m")))
+                          "oder ein früherer Übertrag vom Tagesgeld hilft.", konto=k["name"], betrag=k.get("min_12m"),
+                          filter={"konto": k["name"], "von": plus_tage(stand, -365), "bis": stand}))
     if prognose and prognose["tiefpunkt"]["saldo"] < puffer:
         tief = prognose["tiefpunkt"]
         schwere = "hoch" if tief["saldo"] < 0 else "mittel"

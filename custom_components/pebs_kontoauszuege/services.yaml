@@ -80,6 +80,15 @@ buchungen:
       selector:
         text:
           multiple: true
+    vertraege:
+      example: "v0123abcd45"
+      selector:
+        text:
+          multiple: true
+    gebuehren:
+      default: false
+      selector:
+        boolean:
     beleg:
       selector:
         select:

@@ -30,7 +30,9 @@ vielen Auswertungen, Gegenprüfungen, Diagrammen und Vorschlägen.
   Hinweis** öffnet genau die Buchungen dazu: die Zahlungen des Vertrags, bei „Mehr als sonst“ die Kategorie im
   genannten Monat so gezählt wie im Hinweis (ohne Umbuchungen – Abbuchungen minus Gutschriften ergeben seinen
   Betrag), bei doppelten Abbuchungen und großen Ausgaben genau diese Buchungen, bei Rücklastschriften alle
-  Zahlungen der Gegenpartei.
+  Zahlungen der Gegenpartei; ab 1.18 bei einer Lücke im Export die vorhandenen Buchungen des Kontos rund um die
+  Lücke, bei „Im Minus“ das Konto der letzten 12 Monate, bei Bankgebühren alle Entgelte und Zinsen der 12 Monate
+  und bei kleinen Abos und mehrfachen Verträgen die Zahlungen dieser Verträge im Jahr.
 - **Buchungsliste:** Suche, Filter und Sortierung; **Einträge pro Seite** (10 bis 500) unten unter der Liste
   wählbar und mit „Als Standard speichern“ dauerhaft für alle Geräte festlegbar; Blättern auch zur ersten und
   letzten Seite.
@@ -114,7 +116,7 @@ den erwarteten Buchungen; Knöpfe „Jetzt prüfen“ und „Alle Exporte neu ei
 | `pebs_kontoauszuege.aktualisieren` | Ordner prüfen, neue Exporte übernehmen |
 | `pebs_kontoauszuege.importieren` | Exporte (neu) einlesen |
 | `pebs_kontoauszuege.daten` | Auswertung (für die Karte) |
-| `pebs_kontoauszuege.buchungen` | Buchungen suchen und filtern (auch `beleg`: `mit`/`ohne` zugeordnete Rechnung, `bestellung`: `mit`/`ohne` zugeordnete Bestellung bei Amazon & Co. bzw. Google-Beleg, `google`/`google_ohne` nur Zahlungen an Google mit/ohne Beleg, `ids`: nur diese Buchungen, `auswertung`: nur was in die Auswertung zählt – ohne Umbuchungen, Teile statt aufgeteiltem Original) – auch für andere Integrationen; jede Buchung mit `bestellung` (Shop, Nummer, Datum, Artikel, Warengruppe, Kategorie), `google` (Produkt, Art, Artikel, App, Abo, Bestellnummer, PayPal-Code, Zahlungsart, Zuordnung), `google_ohne_beleg` und `kategorie_hinweis` |
+| `pebs_kontoauszuege.buchungen` | Buchungen suchen und filtern (auch `beleg`: `mit`/`ohne` zugeordnete Rechnung, `bestellung`: `mit`/`ohne` zugeordnete Bestellung bei Amazon & Co. bzw. Google-Beleg, `google`/`google_ohne` nur Zahlungen an Google mit/ohne Beleg, `ids`: nur diese Buchungen, `vertraege`: nur Zahlungen dieser Verträge, `gebuehren`: nur Buchungen mit Bankentgelt oder Zinsen, `auswertung`: nur was in die Auswertung zählt – ohne Umbuchungen, Teile statt aufgeteiltem Original) – auch für andere Integrationen; jede Buchung mit `bestellung` (Shop, Nummer, Datum, Artikel, Warengruppe, Kategorie), `google` (Produkt, Art, Artikel, App, Abo, Bestellnummer, PayPal-Code, Zahlungsart, Zuordnung), `google_ohne_beleg` und `kategorie_hinweis` |
 | `pebs_kontoauszuege.google_holen` | Google-Belege jetzt aus dem Postfach holen (`neu`: alle neu lesen; `warten`: bis zu 25 s auf das Ergebnis warten, sonst läuft der Abruf im Hintergrund weiter) |
 | `pebs_kontoauszuege.auszug` | Monatsauszug eines Kontos |
 | `pebs_kontoauszuege.vertrag` | Vertrag umbenennen, einordnen, ignorieren, als gekündigt markieren |
