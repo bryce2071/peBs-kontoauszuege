@@ -121,7 +121,7 @@
         },
         "umbuchungen": {
           "name": "Transfers",
-          "description": "Include transfers between own accounts."
+          "description": "Show transfers between own accounts in the result list (default). Off: not in the list – sums and umbuchungen still use all matches, umbuchungen_ausgeblendet tells how many were left out."
         },
         "auswertung": {
           "name": "As in the analysis",

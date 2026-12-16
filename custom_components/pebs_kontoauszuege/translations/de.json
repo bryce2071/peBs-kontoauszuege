@@ -121,7 +121,7 @@
         },
         "umbuchungen": {
           "name": "Umbuchungen",
-          "description": "Umbuchungen zwischen eigenen Konten mitzählen."
+          "description": "Umbuchungen zwischen eigenen Konten in der Trefferliste zeigen (Standard). Aus: nicht in der Liste – Summen und umbuchungen rechnen weiter mit allen Treffern, umbuchungen_ausgeblendet sagt, wie viele fehlen."
         },
         "auswertung": {
           "name": "Wie in der Auswertung",

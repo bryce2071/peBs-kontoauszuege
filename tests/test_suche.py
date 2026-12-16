@@ -77,6 +77,25 @@ def test_summen_ohne_umbuchungen(liste):
     assert t["umbuchungen"] == {"aus": {"anzahl": n, "summe": 200.0 * n}, "ein": {"anzahl": n, "summe": 200.0 * n}}
 
 
+def test_umbuchungen_zugeklappt(liste):
+    # ab 1.23: umbuchungen=False nimmt sie nur aus der Liste – Kacheln und Zählung der Umbuchungen bleiben gleich
+    offen = bu.suchen(liste, {"suche": "ruck"})
+    zu = bu.suchen(liste, {"suche": "ruck", "umbuchungen": False})
+    assert ids(offen) == ["fg:R1", "fg:R2"] and ids(zu) == ["fg:R1"]
+    assert (offen["umbuchungen_ausgeblendet"], zu["umbuchungen_ausgeblendet"], zu["anzahl"]) == (0, 1, 1)
+    for feld in ("summe_aus", "summe_ein", "saldo", "kategorien", "umbuchungen"):
+        assert zu[feld] == offen[feld], feld
+    # nur Umbuchungen gefunden: Liste leer, Anzahl der zugeklappten stimmt
+    t = bu.suchen(liste, {"suche": "umbuchung tagesgeld", "umbuchungen": False})
+    n = t["umbuchungen"]["aus"]["anzahl"] + t["umbuchungen"]["ein"]["anzahl"]
+    assert n and t["anzahl"] == 0 and t["buchungen"] == [] and t["umbuchungen_ausgeblendet"] == n
+    # Seiten zählen nur, was in der Liste steht
+    alle = bu.suchen(liste, {"pro_seite": 1000})
+    ohne = bu.suchen(liste, {"pro_seite": 1000, "umbuchungen": False})
+    assert ohne["anzahl"] == alle["anzahl"] - ohne["umbuchungen_ausgeblendet"] > 0
+    assert not any(b["umbuchung"] for b in ohne["buchungen"])
+
+
 def test_summen_aufgeteilt_einmal(liste):
     alle = bu.suchen(liste, {"suche": "kaufhaus"})
     assert alle["anzahl"] == 3 and alle["summe_aus"] == 120.0  # nicht Original + Teile = 240

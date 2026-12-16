@@ -11,7 +11,7 @@
  */
 (() => {
   const TAG = "pebs-kontoauszuege-karte";
-  const VERSION = "1.22.0";
+  const VERSION = "1.23.0";
   if (customElements.get(TAG)) return;
   const DOMAIN = "pebs_kontoauszuege";
   const HERKUNFT = "peBs Kontoauszüge";
@@ -456,6 +456,15 @@
     .zeile .u { font-size:.78rem; color:var(--secondary-text-color); overflow:hidden; text-overflow:ellipsis; }
     .zeile .b { text-align:right; font-weight:600; font-variant-numeric:tabular-nums; white-space:nowrap; }
     .zeile .b.orange, .kpi .w.orange { color:${ORANGE}; }
+    .zeile.umb { background:rgba(127,127,127,.10); margin:0 -6px; padding-left:8px; padding-right:8px; }
+    .zeile.umb > :not(.det) { opacity:.6; }
+    .zeile .b.umbb { color:var(--secondary-text-color); font-weight:500; }
+    .umbleiste { display:flex; align-items:center; gap:8px; width:100%; margin:8px 0 2px; padding:7px 10px; border:0; border-radius:10px; cursor:pointer;
+      font:inherit; font-size:.84rem; text-align:left; background:rgba(127,127,127,.10); color:var(--secondary-text-color); }
+    .umbleiste:hover { background:rgba(127,127,127,.16); }
+    .umbleiste ha-icon { --mdc-icon-size:18px; flex:none; }
+    .umbleiste .t { flex:1; min-width:0; }
+    .umbleiste .r { display:flex; align-items:center; gap:2px; color:var(--primary-color); font-weight:500; white-space:nowrap; }
     .zeile .bu { text-align:right; font-size:.76rem; color:var(--secondary-text-color); white-space:nowrap; }
     .zeile .det { grid-column:1/-1; font-size:.82rem; background:var(--secondary-background-color, rgba(127,127,127,.06)); border-radius:10px; padding:8px 10px; margin-top:4px; cursor:default; }
     /* Home Assistant sperrt im Dashboard das Markieren (hui-root: user-select:none) – Texte der Karte wieder markierbar */
@@ -2337,7 +2346,7 @@
       PebsAktualisieren.anbinden(this.shadowRoot); // animierte Aktualisieren-Knöpfe
       this._tab = "uebersicht";
       // ids, vertraege, gebuehren, auswertung, von/bis (Zeitraum „eigen“) und hinweis kommen nur über „Buchungen“ unter einem Hinweis
-      this._f = { suche: "", konto: "", kategorie: "", richtung: "", zeitraum: "12m", seite: 1, sortierung: "datum_ab", vertrag: "", steuer: "", beleg: "", bestellung: "", ids: null, vertraege: null, gebuehren: false, auswertung: false, von: "", bis: "", hinweis: "" };
+      this._f = { suche: "", konto: "", kategorie: "", richtung: "", zeitraum: "12m", seite: 1, sortierung: "datum_ab", vertrag: "", steuer: "", beleg: "", bestellung: "", ids: null, vertraege: null, gebuehren: false, auswertung: false, von: "", bis: "", hinweis: "", umb: false }; // umb: Umbuchungen aufgeklappt (Standard zu)
       this._proSeiteJetzt = null; // in dieser Ansicht gewählt; sonst gilt der gespeicherte Standard
       this._zeitraum = "12m";
       this._offen = new Set();
@@ -2602,7 +2611,7 @@
 
     // Filter der Buchungsliste neu setzen: alles leer bzw. Vorgabe, außer werte (die Sortierung bleibt)
     _filterSetzen(werte) {
-      Object.assign(this._f, { suche: "", konto: "", kategorie: "", richtung: "", vertrag: "", steuer: "", beleg: "", bestellung: "", ids: null, vertraege: null, gebuehren: false, auswertung: false, von: "", bis: "", hinweis: "", seite: 1, zeitraum: "12m" }, werte);
+      Object.assign(this._f, { suche: "", konto: "", kategorie: "", richtung: "", vertrag: "", steuer: "", beleg: "", bestellung: "", ids: null, vertraege: null, gebuehren: false, auswertung: false, von: "", bis: "", hinweis: "", umb: false, seite: 1, zeitraum: "12m" }, werte);
     }
 
     _zuBuchungen(werte) {
@@ -2734,6 +2743,30 @@
       this._filterSetzen({ zeitraum: "12m" });
       this._darstellen();
       this._suchen();
+    }
+
+    /* Umbuchungen (ab 1.23): in der Liste standardmäßig zugeklappt. Immer zu sehen, wenn die Liste genau bestimmte
+       Buchungen zeigt – aus einem Hinweis, einzelne Buchungen (z. B. „Beide zeigen“) oder die Zahlungen eines Vertrags
+       (Sparraten sind oft Umbuchungen); dann gibt es auch keinen Schalter. */
+    _umbImmer() {
+      const f = this._f;
+      return !!(f.hinweis || Array.isArray(f.ids) || Array.isArray(f.vertraege) || f.vertrag);
+    }
+
+    _a_umbumschalten() {
+      this._f.umb = !this._f.umb;
+      this._f.seite = 1;
+      this._suchen();
+    }
+
+    _umbLeiste(r) {
+      const n = (r.umbuchungen?.aus?.anzahl || 0) + (r.umbuchungen?.ein?.anzahl || 0);
+      if (!n || this._umbImmer()) return "";
+      const auf = !!this._f.umb;
+      const text = `${n === 1 ? "1 Umbuchung" : `${zahlF(n)} Umbuchungen`} zwischen deinen Konten`;
+      return `<button class="umbleiste${auf ? " auf" : ""}" data-aktion="umbumschalten" aria-expanded="${auf}" title="${auf ? "Umbuchungen wieder ausblenden" : "Umbuchungen in der Liste zeigen (grau, sie zählen nicht mit)"}">
+        <ha-icon icon="mdi:swap-horizontal"></ha-icon><span class="t">${text} ${auf ? "– grau in der Liste, sie zählen nicht mit" : "zugeklappt"}</span>
+        <span class="r">${auf ? "Zuklappen" : "Aufklappen"}<ha-icon icon="mdi:chevron-${auf ? "up" : "down"}"></ha-icon></span></button>`;
     }
 
     async _a_antwort(hid, antwort) {
@@ -2928,7 +2961,7 @@
     _filterDaten() {
       const f = this._f;
       const stand = this._d?.kennzahlen?.stand || new Date().toISOString().slice(0, 10);
-      const d = { suche: f.suche || null, konto: f.konto || null, kategorie: f.kategorie || null, richtung: f.richtung || null, vertrag: f.vertrag || null, steuer: f.steuer || null, beleg: f.beleg || null, bestellung: f.bestellung || null, sortierung: f.sortierung, ids: Array.isArray(f.ids) ? f.ids : null, vertraege: Array.isArray(f.vertraege) ? f.vertraege : null, gebuehren: f.gebuehren ? true : null, auswertung: f.auswertung ? true : null };
+      const d = { suche: f.suche || null, konto: f.konto || null, kategorie: f.kategorie || null, richtung: f.richtung || null, vertrag: f.vertrag || null, steuer: f.steuer || null, beleg: f.beleg || null, bestellung: f.bestellung || null, sortierung: f.sortierung, ids: Array.isArray(f.ids) ? f.ids : null, vertraege: Array.isArray(f.vertraege) ? f.vertraege : null, gebuehren: f.gebuehren ? true : null, auswertung: f.auswertung ? true : null, umbuchungen: f.umb || this._umbImmer() ? null : false };
       const z = f.zeitraum;
       if (z === "eigen") {
         d.von = f.von || null;
@@ -3101,9 +3134,10 @@
         ],
         buchungen: [
           "Die Suche findet Händler, eigene Namen, Verwendungszweck, Beträge und den Titel zugeordneter Rechnungen; mit -wort schließt du etwas aus. „In den Kontoauszügen ansehen“ im peBs Assistenten springt hierher und sucht die Zahlung gleich (alle Zeiträume). Filter nach Konto, Kategorie, Einnahmen oder Ausgaben und Zeitraum, dazu die Sortierung; „Filter zurücksetzen“ hebt sie auf.",
-          "<b>Farben der Beträge (neu in 1.21):</b> Gutschriften (+) stehen <span class=\"plus\">grün</span>, Abbuchungen ab 100 € <span style=\"color:" + ORANGE + "\">orange</span> und ab 1.000 € <span class=\"minus\">rot</span> – kleinere Abbuchungen in der normalen Schriftfarbe. Das gilt für jede Buchung in der Liste (auch Umbuchungen), im Tab „Auszug“ und bei den Buchungen zu einem Hinweis.",
+          "<b>Farben der Beträge (neu in 1.21):</b> Gutschriften (+) stehen <span class=\"plus\">grün</span>, Abbuchungen ab 100 € <span style=\"color:" + ORANGE + "\">orange</span> und ab 1.000 € <span class=\"minus\">rot</span> – kleinere Abbuchungen in der normalen Schriftfarbe. Das gilt in der Liste, im Tab „Auszug“ und bei den Buchungen zu einem Hinweis – nur Umbuchungen stehen grau in Klammern (ab 1.23, siehe „Umbuchungen zugeklappt“).",
           "<b>Kurze Suchwörter (ab 1.19.1):</b> Wörter bis 4 Buchstaben findet die Suche nur am Wortanfang – „ing“ findet die ING, aber nicht „Leasing“ oder einen Ort wie „…ingen“ im Verwendungszweck einer Kartenzahlung. Längere Wörter finden auch Teile zusammengesetzter Wörter („versicherung“ findet „Hausratversicherung“), Zahlen und Beträge alles. Mit <b>*</b> davor sucht auch ein kurzes Wort mitten im Wort („*zins“ findet „Sollzinsen“), mit „-*wort“ schließt du es überall aus.",
           "<b>Summen in den Kacheln (ab 1.19.1):</b> Abbuchungen, Gutschriften, Saldo und die Balken je Kategorie zählen jede Zahlung einmal. Umbuchungen zwischen deinen eigenen Konten stehen mit der Marke „Umbuchung“ in der Liste, zählen aber nicht mit – etwa die Abbuchung von Bank oder Karte, mit der PayPal eine Zahlung bezahlt (die Zahlung selbst steht im PayPal-Konto), oder ein Übertrag aufs Tagesgeld. Wie viele es waren und wie viel, steht klein unter der Kachel („ohne 1 Umbuchung …“). Bei aufgeteilten Buchungen zählen die Teile statt des Originals. Unter 1.000 € stehen die Summen auf den Cent.",
+          "<b>Umbuchungen zugeklappt (neu in 1.23):</b> Umbuchungen zwischen deinen eigenen Konten (z. B. die Abbuchung, mit der PayPal eine Zahlung bezahlt, oder ein Übertrag aufs Tagesgeld) sind in der Liste zugeklappt – über der Liste steht, wie viele es sind. „Aufklappen“ zeigt sie, „Zuklappen“ blendet sie wieder aus; „Filter zurücksetzen“ und jedes neue Öffnen der Karte klappen sie wieder zu. Aufgeklappt stehen sie blass auf grauem Grund, der Betrag in Klammern und ohne Farbe – sie zählen in keiner Summe. Die Kacheln bleiben beim Auf- und Zuklappen gleich; „Als CSV herunterladen“ nimmt nur, was in der Liste steht. Zeigt die Liste genau bestimmte Buchungen – aus einem Hinweis, „Beide zeigen“ oder die Zahlungen eines Vertrags –, stehen die Umbuchungen immer darin (grau), dann ohne Schalter.",
           "<b>PayPal – dieselbe Zahlung zweimal im Export (neu in 1.20):</b> Bezahlt PayPal mit der Kreditkarte oder per Lastschrift vom Girokonto, steht ein Einkauf zweimal da: als Zahlung im PayPal-Konto (z. B. „Google Play Store“) und als Abbuchung bei Karte oder Bank (z. B. mit dem Namen der App). Finanzguru markiert die Abbuchung meist als Umbuchung, aber nicht immer. Die Integration verbindet beide, wenn der Betrag gleich ist, sie höchstens ein paar Tage auseinanderliegen und es dafür einen Beleg gibt: derselbe Google-Beleg an beiden, „PayPal“ im Text der Abbuchung oder – bei der Kreditkarte – derselbe Händler. „Google“ allein genügt nur, wenn es zu keiner der beiden einen Beleg gibt und die Karte höchstens einen Tag neben der Zahlung im PayPal-Konto bucht – Käufe mit Karte und mit PayPal sehen sonst gleich aus; trägt eine der beiden einen Beleg, entscheidet der. Die Abbuchung bekommt dann die Marke „Umbuchung“ und zählt in Summen und Auswertungen nicht mit; gezählt wird die Zahlung im PayPal-Konto. Unter dem Namen steht ⇄ mit der jeweils anderen Buchung („Abbuchung für PayPal: …“ bzw. „bezahlt über …“), aufgeklappt woran es erkannt wurde, „Beide zeigen“ und „Abbuchung doch mitzählen“ – falls es doch zwei Einkäufe waren. „Wieder automatisch“ hebt das auf. Hat eine Zahlung im PayPal-Konto schon ihre Abbuchung, bekommt sie keine zweite.",
           "<b>✕ im Suchfeld:</b> Ein Tipp aufs ✕ rechts im Suchfeld leert die Suche und zeigt wieder alle Buchungen – ohne dass die Tastatur aufgeht. Name, Kategorie, Notiz und der Regeltext einer aufgeklappten Buchung haben ein ✕, solange du darin schreibst.",
           "<b>Aus einem Hinweis:</b> „Buchungen“ unter einem Hinweis (Prüfungen, Übersicht) stellt die Filter passend ein – z. B. Kategorie und Monat, der dann als „November 2026“ in der Zeitraum-Auswahl steht. Was zusätzlich eingrenzt (nur diese Buchungen, nur diese Verträge, nur Gebühren und Zinsen, ohne Umbuchungen), steht oben bei „Hinweis: …“; ein Tipp darauf oder „Filter zurücksetzen“ hebt alles auf.",
@@ -3120,6 +3154,7 @@
           "Der Monatsauszug eines Kontos mit laufendem Kontostand – wie ein Kontoauszug der Bank.",
           "Konto und Monat wählst du oben; „Als CSV herunterladen“ speichert den Auszug.",
           "<b>Farben der Beträge (neu in 1.21):</b> wie unter „Buchungen“ – Gutschriften <span class=\"plus\">grün</span>, Abbuchungen ab 100 € <span style=\"color:" + ORANGE + "\">orange</span>, ab 1.000 € <span class=\"minus\">rot</span>.",
+          "<b>Umbuchungen (neu in 1.23):</b> Im Auszug stehen sie immer – wie bei der Bank, damit der laufende Kontostand nachvollziehbar bleibt –, aber blass auf grauem Grund, der Betrag in Klammern und ohne Farbe.",
           "Eine Buchung antippen wie unter „Buchungen“: umbenennen, Kategorie oder Notiz ändern, Text markieren und kopieren – und darunter <b>Kopieren</b>, <b>Teilen</b>, <b>Als Aufgabe</b> und <b>Claude fragen</b>.",
           "Hat der peBs Assistent einer Buchung eine Rechnung zugeordnet, steht sie aufgeklappt darunter – ein Tipp auf den Titel öffnet sie im Assistenten, „Zuordnung lösen“ nimmt sie weg.",
         ],
@@ -3435,7 +3470,8 @@
           ${this._kpi("mdi:scale-balance", "Saldo", eurVz(r.saldo, nk), "", vz(r.saldo))}
         </div>
         ${kat.length > 1 ? `<div class="box">${hbalken(kat)}</div>` : ""}
-        ${zeilen || `<div class="leer">Keine Buchungen gefunden</div>`}
+        ${this._umbLeiste(r)}
+        ${zeilen || `<div class="leer">${r.umbuchungen_ausgeblendet ? "Nur Umbuchungen gefunden – „Aufklappen“ zeigt sie" : "Keine Buchungen gefunden"}</div>`}
         ${r.anzahl ? this._seitenHtml(r) : ""}`;
     }
 
@@ -3488,9 +3524,11 @@
       const name = b.name_eigen || original;
       const fuerAlle = b.name_quelle === "alle";
       const katText = `${b.kategorie}${b.unterkategorie && b.unterkategorie !== b.kategorie ? `/${b.unterkategorie}` : ""}`;
-      return `<div class="zeile klickbar" data-aktion="umschalten|${esc(id)}">
+      // Umbuchung (ab 1.23): Zeile grau und blass, Betrag in Klammern ohne Farbe – zählt in keiner Summe
+      const umb = !!b.umbuchung;
+      return `<div class="zeile klickbar${umb ? " umb" : ""}" data-aktion="umschalten|${esc(id)}">
         <div><div class="n">${esc(name)}${b.name_eigen ? `<ha-icon class="eigen" icon="mdi:pencil-outline" title="${esc(`Eigener Name – im Export: ${original}`)}"></ha-icon>` : ""}${marken}</div><div class="u">${datum(b.datum)} · ${esc(b.kategorie)}${b.unterkategorie && b.unterkategorie !== b.kategorie ? ` / ${esc(b.unterkategorie)}` : ""} · ${esc(b.konto)}</div>${b.bestellung && (b.bestellung.artikel || []).length ? `<div class="u best"><ha-icon icon="mdi:cart-outline"></ha-icon>${esc(b.bestellung.artikel[0])}${b.bestellung.artikel.length + (b.bestellung.mehr || 0) > 1 ? ` <span class="klein">+${b.bestellung.artikel.length + (b.bestellung.mehr || 0) - 1}</span>` : ""}</div>` : ""}${b.google ? `<div class="u best"><ha-icon icon="${googleSymbol(b.google)}"></ha-icon>${esc(b.google.produkt || "Google")}${googleKurz(b.google) ? ` <span class="klein">· ${esc(googleKurz(b.google))}</span>` : ""}</div>` : b.google_ohne_beleg && !b.umbuchung ? `<div class="u best grau"><ha-icon icon="mdi:google"></ha-icon>kein Beleg im Postfach</div>` : ""}${this._paarZeile(b)}</div>
-        <div><div class="b ${betragFarbe(b.betrag)}">${eurVz(b.betrag)}</div><div class="bu">${mitStand && ok(b.stand) ? `Stand ${eur(b.stand)}` : esc(b.umsatzart || "")}</div></div>
+        <div><div class="b ${umb ? "umbb" : betragFarbe(b.betrag)}" ${umb ? `title="Umbuchung zwischen deinen Konten – zählt nicht mit"` : ""}>${umb ? `(${eurVz(b.betrag)})` : eurVz(b.betrag)}</div><div class="bu">${mitStand && ok(b.stand) ? `Stand ${eur(b.stand)}` : esc(b.umsatzart || "")}</div></div>
         ${auf ? `<div class="det" data-aktion="nichts">
           <div class="zweck"><span>${esc(b.zweck || "–")}</span>${b.zweck ? `<button class="kopie" data-aktion="kopieren|zweck|${esc(b.id)}" title="Verwendungszweck kopieren"><ha-icon icon="mdi:content-copy"></ha-icon></button>` : ""}</div>
           ${b.name_eigen ? `<div class="klein">Im Export: ${esc(original)}${fuerAlle ? " · eigener Name gilt für alle Buchungen davon" : ""}</div>` : ""}

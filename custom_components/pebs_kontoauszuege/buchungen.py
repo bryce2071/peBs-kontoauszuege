@@ -396,7 +396,11 @@ def suchen(buchungen: list[dict[str, Any]], f: dict[str, Any]) -> dict[str, Any]
         if f.get(liste) is not None:
             f = {**f, liste: set(f[liste])}
     woerter = suchwoerter(f.get("suche"))
-    treffer = [b for b in buchungen if _passt(b, f, woerter)]
+    # umbuchungen=False blendet Umbuchungen nur in der Liste aus (ab 1.23, Karte: „zugeklappt“). Summen, Kategorien
+    # und „umbuchungen“ rechnen mit allen Treffern – so bleiben die Kacheln beim Auf- und Zuklappen gleich, und
+    # „umbuchungen_ausgeblendet“ sagt, wie viele fehlen.
+    alle = [b for b in buchungen if _passt(b, {**f, "umbuchungen": True}, woerter)]
+    treffer = alle if f.get("umbuchungen", True) else [b for b in alle if not b.get("_umbuchung")]
     sortierung = f.get("sortierung") or "datum_ab"
     schluessel = {"datum_ab": (lambda b: (b["datum"], b["uid"]), True),
                   "datum_auf": (lambda b: (b["datum"], b["uid"]), False),
@@ -412,9 +416,9 @@ def suchen(buchungen: list[dict[str, Any]], f: dict[str, Any]) -> dict[str, Any]
     # vom Bankkonto oder von der Karte – die Zahlung selbst steht im PayPal-Konto –, Übertrag aufs Tagesgeld); die
     # stehen in der Liste, ihre Summe extra in „umbuchungen“. Ein aufgeteiltes Original zählt nicht, wenn Teile davon
     # unter den Treffern sind – die Teile tragen den Betrag.
-    aufgeteilt = {f"fg:{b['original_id']}" for b in treffer
+    aufgeteilt = {f"fg:{b['original_id']}" for b in alle
                   if b.get("original_id") and b.get("split") in ("Teilbuchung", "Restbetrag")}
-    zaehlen = [b for b in treffer
+    zaehlen = [b for b in alle
                if not b.get("_umbuchung") and not (b.get("split") == "Original" and b["uid"] in aufgeteilt)]
     ein = sum(b["betrag"] for b in zaehlen if b["betrag"] > 0)
     aus = sum(-b["betrag"] for b in zaehlen if b["betrag"] < 0)
@@ -422,14 +426,15 @@ def suchen(buchungen: list[dict[str, Any]], f: dict[str, Any]) -> dict[str, Any]
     for b in zaehlen:
         if b["betrag"] < 0:
             kategorien[b.get("_haupt") or "Sonstiges"] = kategorien.get(b.get("_haupt") or "Sonstiges", 0) - b["betrag"]
-    umbuchungen = [b for b in treffer if b.get("_umbuchung")]
+    umbuchungen = [b for b in alle if b.get("_umbuchung")]
     nicht_gezaehlt = {richtung: {"anzahl": len(liste), "summe": r2(sum(abs(b["betrag"]) for b in liste))}
                       for richtung, liste in (("aus", [b for b in umbuchungen if b["betrag"] < 0]),
                                               ("ein", [b for b in umbuchungen if b["betrag"] > 0]))}
     # mit „gebuehren“: Entgelte und Zinsen darin – bei Abhebungen nur das Entgelt (wie der Hinweis „Bankgebühren“)
     extra = {"summe_gebuehren": r2(sum(b.get("_gebuehr_betrag") or 0.0 for b in treffer))} if f.get("gebuehren") else {}
     return {"anzahl": len(treffer), "summe_ein": r2(ein), "summe_aus": r2(aus), "saldo": r2(ein - aus),
-            "umbuchungen": nicht_gezaehlt, "seite": seite, "seiten": seiten, "pro_seite": pro_seite,
+            "umbuchungen": nicht_gezaehlt, "umbuchungen_ausgeblendet": len(alle) - len(treffer),
+            "seite": seite, "seiten": seiten, "pro_seite": pro_seite,
             "kategorien": sorted(([k, r2(v)] for k, v in kategorien.items()), key=lambda x: -x[1])[:12],
             "von": min((b["datum"] for b in treffer), default=None), "bis": max((b["datum"] for b in treffer),
                                                                                 default=None),
