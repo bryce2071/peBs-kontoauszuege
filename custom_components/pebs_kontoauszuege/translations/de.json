@@ -177,7 +177,7 @@
     },
     "vertrag": {
       "name": "Vertrag anpassen",
-      "description": "Erkannten Vertrag umbenennen, einordnen, ignorieren oder als gekündigt markieren.",
+      "description": "Erkannten Vertrag umbenennen, einordnen, ignorieren, als beendet oder als gekündigt markieren.",
       "fields": {
         "id": {
           "name": "Vertrag",
@@ -195,9 +195,13 @@
           "name": "Ignorieren",
           "description": "Kein Vertrag – nicht mehr zählen."
         },
+        "beendet": {
+          "name": "Beendet",
+          "description": "Ein: ab der letzten Zahlung keine mehr erwarten (fällt aus nächsten Zahlungen, Prognose und Fixkosten). Kommt danach doch wieder eine, läuft der Vertrag weiter. Aus: Markierung entfernen."
+        },
         "gekuendigt": {
           "name": "Gekündigt zum",
-          "description": "Datum der Kündigung."
+          "description": "Tag, zu dem der Vertrag endet – danach wird keine Zahlung mehr erwartet."
         },
         "kuendigungsfrist": {
           "name": "Kündigungsfrist",

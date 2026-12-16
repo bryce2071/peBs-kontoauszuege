@@ -19,6 +19,11 @@ vielen Auswertungen, Gegenprüfungen, Diagrammen und Vorschlägen.
   einem Vertrag. Schwankende Beträge (z. B. Telefonrechnung, Gehalt mit Sonderzahlungen) zählen als „variabel“.
   Heißen mehrere Verträge gleich, kommen Art und Nummer aus dem Verwendungszweck dazu. Verträge, die Finanzguru
   kennt, die eigene Erkennung aber nicht findet (z. B. jährlich, erst einmal gebucht), werden ergänzt.
+  **Beendet (ab 1.24):** Eine ausgebliebene Zahlung steht unter „Nächste Zahlungen“ rot als „ausgeblieben“ – mit
+  „Beendet“ erwartet die Integration ab der letzten Zahlung keine mehr (nicht mehr in nächsten Zahlungen, Prognose,
+  Fixkosten und Kalender); kommt doch wieder eine, läuft der Vertrag weiter (Hinweis „Wieder abgebucht“). „Gekündigt
+  zum“ begrenzt die erwarteten Zahlungen auf diesen Tag und beendet den Vertrag, wenn er erreicht ist; bucht es mehr
+  als einen halben Zyklus danach weiter ab, kommt der Hinweis „Trotz Kündigung abgebucht“.
 - **Auswertungen:** Kontostand je Konto und gesamt, Einnahmen/Ausgaben/Sparen je Monat und Jahr, Sparquote,
   Fixkosten und frei verfügbares Geld, Kategorien mit Verlauf und Vergleich zum Schnitt, Händler, Wochentage,
   Ausgaben je Tag, Betragsstufen, Bargeld und Gebühren, Monatsauszüge mit laufendem Kontostand, Prognose des
@@ -146,7 +151,7 @@ den erwarteten Buchungen; Knöpfe „Jetzt prüfen“ und „Alle Exporte neu ei
 | `pebs_kontoauszuege.buchungen` | Buchungen suchen und filtern (auch `beleg`: `mit`/`ohne` zugeordnete Rechnung, `bestellung`: `mit`/`ohne` zugeordnete Bestellung bei Amazon & Co. bzw. Google-Beleg, `google`/`google_ohne` nur Zahlungen an Google mit/ohne Beleg, `ids`: nur diese Buchungen, `vertraege`: nur Zahlungen dieser Verträge, `gebuehren`: nur Buchungen mit Bankentgelt oder Zinsen – die Antwort hat dann `summe_gebuehren`, `auswertung`: nur was in die Auswertung zählt – ohne Umbuchungen, Teile statt aufgeteiltem Original) – auch für andere Integrationen; `summe_aus`, `summe_ein`, `saldo` und `kategorien` zählen jede Zahlung einmal (ab 1.19.1 ohne Umbuchungen, deren Anzahl und Summe je Richtung in `umbuchungen`; ab 1.23 nimmt `umbuchungen: false` sie nur aus der Liste – Summen und `umbuchungen` rechnen weiter mit allen Treffern, `umbuchungen_ausgeblendet` sagt, wie viele fehlen; ein aufgeteiltes Original nicht, wenn Teile davon unter den Treffern sind); `suche`: kurze Wörter bis 4 Zeichen nur am Wortanfang, `*wort` überall; jede Buchung mit `bestellung` (Shop, Nummer, Datum, Artikel, Warengruppe, Kategorie), `google` (Produkt, Art, Artikel, App, Abo, Bestellnummer, PayPal-Code, Zahlungsart, Zuordnung), `google_ohne_beleg`, `kategorie_hinweis` und – ab 1.20 – `paar` (die andere Buchung derselben PayPal-Zahlung: `rolle` `abbuchung`/`zahlung`, `id`, `konto`, `datum`, `name`, `grund` `google`/`paypal`/`haendler`, `herkunft` `finanzguru`/`erkannt`/`eigen`, `tage`, `beide_zaehlen`) sowie `umbuchung_eigen` (Umbuchung selbst festgelegt) |
 | `pebs_kontoauszuege.google_holen` | Google-Belege jetzt aus dem Postfach holen (`neu`: alle neu lesen; `warten`: bis zu 25 s auf das Ergebnis warten, sonst läuft der Abruf im Hintergrund weiter) – mit peBs Google Play: dort neue Mails holen lassen und die Belege übernehmen |
 | `pebs_kontoauszuege.auszug` | Monatsauszug eines Kontos |
-| `pebs_kontoauszuege.vertrag` | Vertrag umbenennen, einordnen, ignorieren, als gekündigt markieren |
+| `pebs_kontoauszuege.vertrag` | Vertrag umbenennen, einordnen, ignorieren, als beendet (`beendet`) oder gekündigt markieren |
 | `pebs_kontoauszuege.buchung` | Name (Überschrift), Kategorie oder Notiz einer Buchung; `name_alle` für die ganze Gegenpartei; `umbuchung`: `true`/`false` legt selbst fest, ob sie als Umbuchung zählt (z. B. eine als PayPal-Abbuchung erkannte Buchung doch mitzählen), leer = wieder automatisch |
 | `pebs_kontoauszuege.belege` | Für andere peBs-Integrationen: Rechnung bzw. Beleg an Buchungen hängen oder lösen (`eintraege`: `buchung`, `quelle`, `id`, `titel`, `art`, `datum`, `betrag`, `hinweis`, `entfernen`) – nur Anzeige und Suche |
 | `pebs_kontoauszuege.regel` | Kategorie-Regel für einen Text |

@@ -177,7 +177,7 @@
     },
     "vertrag": {
       "name": "Adjust contract",
-      "description": "Rename, categorise, ignore or mark a detected contract as cancelled.",
+      "description": "Rename, categorise, ignore or mark a detected contract as ended or cancelled.",
       "fields": {
         "id": {
           "name": "Contract",
@@ -195,9 +195,13 @@
           "name": "Ignore",
           "description": "Not a contract – stop counting."
         },
+        "beendet": {
+          "name": "Ended",
+          "description": "On: expect no payment after the last one (drops out of upcoming payments, forecast and fixed costs). If another payment arrives, the contract continues. Off: remove the mark."
+        },
         "gekuendigt": {
           "name": "Cancelled as of",
-          "description": "Cancellation date."
+          "description": "Day the contract ends – no payments are expected after it."
         },
         "kuendigungsfrist": {
           "name": "Notice period",

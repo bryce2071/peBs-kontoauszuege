@@ -11,7 +11,7 @@
  */
 (() => {
   const TAG = "pebs-kontoauszuege-karte";
-  const VERSION = "1.23.0";
+  const VERSION = "1.24.0";
   if (customElements.get(TAG)) return;
   const DOMAIN = "pebs_kontoauszuege";
   const HERKUNFT = "peBs Kontoauszüge";
@@ -62,6 +62,8 @@
   const belegArt = (x) => (/rechnung|mahnung|zahlungserinnerung/i.test(x?.art || "") || !x?.art ? "Rechnung" : String(x.art));
   const belegText = (x) => [`${x.art || "Rechnung"} „${x.titel || "ohne Titel"}“`, x.datum ? `vom ${datum(x.datum)}` : "", ok(x.betrag) ? `über ${eur(x.betrag, 2)}` : "", x.hinweis ? `– ${x.hinweis}` : ""].filter(Boolean).join(" ");
   // Google-Belege aus dem Postfach (Google Play, PayPal): Art, Rhythmus, Symbol und wo man selbst nachsieht
+  // Hinweise zu einem Vertrag, unter denen „Beendet“ steht (Dienst vertrag mit beendet: true) – Art → Text des Knopfs
+  const BEENDEN_HINWEISE = { ausgeblieben: "Beendet", weg: "Beendet", wieder_gebucht: "Trotzdem beendet" };
   const GOOGLE_ART = { kauf: "Kauf", abo: "Abo abgeschlossen", verlaengerung: "Abo verlängert", probe_ende: "Probeabo beendet – erste Zahlung", aenderung: "Abo geändert (anteiliger Betrag)", familie: "Kauf eines Familienmitglieds", zahlung: "Zahlung", karte: "Zahlung mit der PayPal Card", rueckzahlung: "Erstattung" };
   const RHYTHMUS = { Woche: "wöchentlich", Monat: "monatlich", Quartal: "vierteljährlich", Jahr: "jährlich" };
   const googleYoutube = (g) => /youtube/i.test(`${g?.produkt || ""} ${g?.haendler || ""}`);
@@ -2798,6 +2800,7 @@
       const box = knopf.closest(".det");
       const wert = (n) => box.querySelector(`[name="${n}"]`);
       const daten = { id: vid, name: wert("name").value || null, kategorie: wert("kategorie").value || null, notiz: wert("notiz").value || null, gekuendigt: wert("gekuendigt").value || null, ignorieren: wert("ignorieren").checked };
+      if (wert("beendet")) daten.beendet = wert("beendet").checked;
       await this._sp.speichern(knopf, async () => {
         try {
           await this._dienst("vertrag", daten);
@@ -2808,6 +2811,21 @@
           throw e;
         }
       });
+    }
+
+    // „Beendet“ unter „Nächste Zahlungen“ und an Hinweisen: ab der letzten Zahlung keine mehr erwarten
+    async _a_vertragbeendet(vid, _x, knopf) {
+      const v = (this._d?.vertraege || []).find((x) => x.id === vid);
+      await this._sp.speichern(knopf, async () => {
+        try {
+          await this._dienst("vertrag", { id: vid, beendet: true });
+          this._meldung(`${v ? `„${v.name}“` : "Vertrag"} als beendet markiert – rückgängig im Tab „Verträge“ unter „Beendet“.`);
+          await this._laden();
+        } catch (e) {
+          this._meldung(`Speichern fehlgeschlagen: ${e.message || e}`);
+          throw e;
+        }
+      }, { laeuft: "Wird beendet …", ok: "✓ Beendet" });
     }
 
     async _a_vertragzurueck(vid) {
@@ -3130,6 +3148,7 @@
           "Kacheln für Kontostand, Einnahmen und Ausgaben im Vormonat, Sparquote, Fixkosten, frei verfügbares Geld, nächste Abbuchung, wie lange die Rücklage reicht und offene Hinweise.",
           "„Wichtig“ zeigt die dringendsten Hinweise; alle stehen unter „Prüfungen“.",
           "<b>Farben der Beträge (neu in 1.22):</b> Unter „Nächste Zahlungen“ und in der Kachel „Nächste Abbuchung“ stehen Abbuchungen ab 100 € <span style=\"color:" + ORANGE + "\">orange</span> und ab 1.000 € <span class=\"minus\">rot</span>, Gutschriften <span class=\"plus\">grün</span> – wie bei den Buchungen. Kleinere Abbuchungen stehen in der normalen Schriftfarbe.",
+          "<b>Ausgeblieben und beendet (neu in 1.24):</b> Fehlt die Zahlung eines Vertrags, steht sie unter „Nächste Zahlungen“ mit der roten Marke „ausgeblieben“ – mit dem Tag, an dem sie erwartet war, und wie viele fehlen (eine Zeile je Vertrag). Ist der Vertrag zu Ende, tippe auf <b>Beendet</b>: Ab der letzten Zahlung erwartet die Integration keine mehr – er fällt aus den nächsten Zahlungen, der Prognose, den Fixkosten und dem Kalender und steht im Tab „Verträge“ unter „Beendet“ (Marke „von dir“). Denselben Knopf haben die Hinweise „ausgeblieben“ und „keine Abbuchung mehr“. Kommt später doch wieder eine Zahlung, läuft der Vertrag von selbst weiter, und ein Hinweis sagt es dir. Rückgängig: im Tab „Verträge“ unter „Beendet“ den Vertrag antippen, den Haken bei „beendet“ entfernen und speichern.",
           "Diagramme: Einnahmen und Ausgaben je Monat, Kontostände im Verlauf, Ausgaben diesen Monat und die Prognose des Girokontos für 90 Tage aus den erwarteten Buchungen. Ein Tipp auf einen Balken, Punkt oder Ring zeigt die Werte in einem Zettel zum Markieren und Kopieren.",
         ],
         buchungen: [
@@ -3162,7 +3181,8 @@
           "Fixkosten je Monat und Jahr, feste Einnahmen, Sparraten und Abos; „Ausgeblieben“ zählt Verträge, deren Zahlung fehlt.",
           "Jeder Vertrag hat Zyklus, Betrag, Jahressumme, nächste Buchung, Status (läuft, ausgeblieben, beendet) und Preisänderungen; schwankende Beträge zählen als „variabel“.",
           "<b>So werden Verträge erkannt (ab 1.16.0):</b> zuerst an der Nummer im Verwendungszweck – Vertrags-, Versicherungs-, Kunden- oder Ratenplannummer, die in mehreren Buchungen steht. Das klappt über alle Formate der Exporte hinweg (alte Buchungstexte mit SEPA-Angaben, Monate ohne Mandat) und auch, wenn die Nummer am Wort hängt. Steht „neu (bisher: alt)“ im Text, läuft der Vertrag unter der neuen Nummer weiter. Läuft unter einer Kundennummer ein Ratenplan mit eigener Nummer neben den Rechnungen (z. B. fürs Handy), ist er ein eigener Vertrag – Rechnungen mit ähnlichem Betrag kommen nicht hinein. Viele Versicherer ziehen alle Verträge eines Kunden mit derselben Gläubiger-ID und demselben Mandat ein: Verschiedene Nummern bleiben deshalb verschiedene Verträge (z. B. Kfz- und Zusatz-Krankenversicherung), und ein neuer Betrag zählt nur als Preisänderung, wenn die Nummer gleich ist – ohne Nummer, wenn Gläubiger und Art (Unterkategorie) passen. Jährliche Beiträge mit wechselnder Höhe (z. B. Kfz) stehen samt Vorgeschichte in einem Vertrag; ein Gehalt mit Urlaubs- und Weihnachtsgeld ist ein Vertrag mit schwankendem Betrag. Heißen mehrere Verträge gleich (z. B. nur nach dem Versicherer), hängen Art und Nummer aus dem Verwendungszweck daran, etwa „… Kfz-Versicherung 12345678“. Ohne Nummer zählen wie bisher Mandat bzw. Gegenpartei. Telefonnummern, Mandats-, End-to-End- und Bestellnummern zählen nie als Vertragsnummer.",
-          "Antippen zum Umbenennen, Einordnen, Ignorieren oder als gekündigt markieren. Darunter die Zahlungen der nächsten Wochen.",
+          "Antippen zum Umbenennen, Einordnen, Ignorieren oder als beendet bzw. gekündigt markieren. Darunter die Zahlungen der nächsten Wochen.",
+          "<b>Beendet und gekündigt (neu in 1.24):</b> „Beendet“ heißt: ab der letzten Zahlung keine mehr erwarten – per Knopf an einer ausgebliebenen Zahlung (hier unter „Zahlungen der nächsten Wochen“, auf der Übersicht unter „Nächste Zahlungen“ und an den Hinweisen) oder mit dem Haken „beendet“ im aufgeklappten Vertrag und „Speichern“. Der Vertrag steht dann unter „Beendet“ mit „(von dir)“ und zählt nicht mehr bei Fixkosten, Prognose, nächsten Zahlungen und im Kalender. Kommt danach doch wieder eine Zahlung, läuft er weiter (Marke „wieder gebucht“, Hinweis mit „Trotzdem beendet“, falls es nur eine letzte Abrechnung war). <b>„Gekündigt zum“ wirkt jetzt auch:</b> Nach diesem Tag erwartet die Integration keine Zahlung mehr; ist er erreicht, steht der Vertrag unter „Beendet“. Bis dahin läuft er ohne weitere Zahlung. Eine Zahlung bis etwa einen halben Zyklus nach dem Tag (monatlich gut drei Wochen) zählt noch als letzte, etwa eine Abrechnung im Nachhinein; bucht es später weiter ab, gilt die Kündigung nicht – Marke „trotz Kündigung gebucht“ und ein wichtiger Hinweis.",
           "<b>Farben der Beträge (neu in 1.22):</b> Unter „Zahlungen der nächsten Wochen“ stehen Gutschriften <span class=\"plus\">grün</span>, Abbuchungen ab 100 € <span style=\"color:" + ORANGE + "\">orange</span> und ab 1.000 € <span class=\"minus\">rot</span> – wie bei den Buchungen. In der Liste der Verträge bleibt es wie bisher: Einnahmen grün, Ausgaben in der normalen Schriftfarbe.",
           "<b>Abos über Google (neu in 1.17):</b> Sobald die Belege aus dem Postfach den Buchungen zugeordnet sind, ist jedes Produkt ein eigener Vertrag – „Name (Google Play)“ für Käufe über Google Play, „Name (Google)“ für andere Zahlungen an Google wie YouTube. Vorher liefen alle Zahlungen an Google als ein Vertrag „Google Play Store“ mit wechselndem Betrag. Hattest du dem bisherigen Vertrag einen eigenen Namen, eine Kategorie oder eine Notiz gegeben, bleibt sie bei dem Produkt, zu dem seine letzten Zahlungen gehören – dort bei Bedarf anpassen.",
           "Unter einem aufgeklappten Vertrag: <b>Kopieren</b>, <b>Teilen</b>, <b>Als Aufgabe</b> und <b>Claude fragen</b> – mit Betrag, Zyklus, Jahressumme, Konto, seit wann, Zahlungen, Preisänderungen, Kündigung und Notiz (z. B. „Kann ich das günstiger bekommen?“).",
@@ -3179,7 +3199,7 @@
         pruefungen: [
           "Unter jedem Hinweis (auch auf der Übersicht): <b>Kopieren</b>, <b>Teilen</b>, <b>Als Aufgabe</b> und <b>Claude fragen</b> – mit Text, Quelle und deiner Antwort; als Aufgabe mit Titel = Hinweis und Tag #Finanzen. Danach steht dort „Als Aufgabe angelegt: …“ mit Link – auf jedem Gerät (die Aufgabe merkt sich in peBs Familienaufgaben ab 1.13.0, aus welchem Eintrag sie kommt; erledigt mit „erledigt“ dahinter, gelöscht ohne Hinweis; vorher angelegte nur auf dem Gerät, mit dem sie angelegt wurden).",
           "Hinweise und Vorschläge: Lücken im Export (Kontostand passt nicht), doppelte Abbuchungen, Rücklastschriften, ausgebliebene Gehälter oder Beiträge, Preiserhöhungen, neue oder kleine Abos, doppelte Verträge, Gebühren und Dispo, knapper Kontostand, große Ausgaben.",
-          "Je Hinweis: „Erledigt“, „Später“ oder „Ignorieren“; „Wieder zeigen“ holt ihn zurück.",
+          "Je Hinweis: „Erledigt“, „Später“ oder „Ignorieren“; „Wieder zeigen“ holt ihn zurück. Bei ausgebliebenen Zahlungen und „keine Abbuchung mehr“ steht davor <b>Beendet</b> (neu in 1.24): Der Vertrag gilt dann als beendet, und der Hinweis verschwindet.",
           "<b>Buchungen zum Hinweis:</b> „Buchungen“ unter einem Hinweis öffnet den Tab „Buchungen“ mit genau den Buchungen dazu; oben steht dann „Hinweis: …“ – ein Tipp darauf zeigt wieder alle Buchungen.<ul><li>Verträge: alle Zahlungen des Vertrags.</li><li>„Mehr als sonst“: die Kategorie im genannten Monat, gezählt wie im Hinweis (ohne Umbuchungen, z. B. PayPal-Aufladungen) – Abbuchungen minus Gutschriften ergeben genau seinen Betrag.</li><li>„Doppelt abgebucht?“ und „Große Ausgabe“: genau diese Buchungen.</li><li>Rücklastschrift: alle Zahlungen der Gegenpartei.</li><li>„Lücke im Export“ (neu in 1.18): die vorhandenen Buchungen des Kontos vom letzten passenden Tag bis zur Lücke.</li><li>„Im Minus“ (neu in 1.18): die Buchungen des Kontos in den 30 Tagen bis zum tiefsten Stand – was es so weit ins Minus zog. „12 Monate“ in der Zeitraum-Auswahl zeigt das ganze Jahr des Kontos.</li><li>„Bankgebühren“ (neu in 1.18): alle Buchungen mit Entgelt oder Zinsen der 12 Monate. Bei einer Abhebung am Automaten mit Entgelt steht die ganze Abhebung da; die Kachel „Entgelte und Zinsen“ zählt davon nur das Entgelt und ergibt genau den Betrag des Hinweises.</li><li>„kleine Abos“ und „Mehrfach“ (neu in 1.18): die Zahlungen dieser Verträge der letzten 12 Monate. Der Hinweis rechnet mit dem heutigen Preis aufs Jahr – hat sich ein Preis geändert, weicht die Summe etwas ab.</li></ul>Keinen Knopf haben nur Hinweise ohne eigene Buchungen (Prognose, Rücklage, viel Geld auf dem Girokonto, Export).",
           "<b>PayPal: Zahlung und Abbuchung (neu in 1.20):</b> Wie viele Abbuchungen bei Karte oder Bank zu einer Zahlung im PayPal-Konto gehören – von Finanzguru als Umbuchung markiert oder von der Integration selbst erkannt (diese zählten vorher doppelt; „Diese zeigen“ listet sie). Woran sie erkannt wurden, steht an der aufgeklappten Buchung; dort lässt sich eine auch wieder mitzählen.",
           "Dazu der Abgleich mit den Verträgen von Finanzguru, Erstattungen mit dem passenden Kauf und woher die Kategorien kommen (Finanzguru, Bestellliste, Stichwörter, eigene, Regeln) – samt deinen eigenen Regeln und Namen (zum Löschen).",
@@ -3367,7 +3387,7 @@
         <div class="hx">${esc(h.text)}</div>
         ${q ? `<div class="klein">Quelle: ${q.url ? `<a href="${esc(q.url)}" target="_blank" rel="noreferrer">${esc(q.titel)}</a>` : esc(q.titel)} (${esc(q.stand)})</div>` : ""}
         ${this._hinweisWg(h, q)}
-        <div class="knoepfe">${h.offen ? `<button data-aktion="antwort|${esc(h.id)}|erledigt">Erledigt</button><button data-aktion="antwort|${esc(h.id)}|spaeter">Später</button><button data-aktion="antwort|${esc(h.id)}|ignorieren">Ignorieren</button>` : `<button data-aktion="antwort|${esc(h.id)}|zuruecksetzen">Wieder zeigen</button>`}
+        <div class="knoepfe">${h.offen && h.vertrag && BEENDEN_HINWEISE[h.art] ? `<button data-aktion="vertragbeendet|${esc(h.vertrag)}" title="Keine Zahlung mehr erwarten – fällt aus „Nächste Zahlungen“, Prognose und Fixkosten">${BEENDEN_HINWEISE[h.art]}</button>` : ""}${h.offen ? `<button data-aktion="antwort|${esc(h.id)}|erledigt">Erledigt</button><button data-aktion="antwort|${esc(h.id)}|spaeter">Später</button><button data-aktion="antwort|${esc(h.id)}|ignorieren">Ignorieren</button>` : `<button data-aktion="antwort|${esc(h.id)}|zuruecksetzen">Wieder zeigen</button>`}
         ${h.vertrag ? `<button data-aktion="filtervertrag|${esc(h.vertrag)}">Buchungen</button>` : h.filter || h.buchungen?.length ? `<button data-aktion="hinweisbuchungen|${esc(h.id)}">Buchungen</button>` : ""}</div></div>`;
     }
 
@@ -3388,7 +3408,7 @@
         this._kpi("mdi:alert-circle-outline", "Offene Hinweise", String(kz.hinweise_offen ?? 0), kz.hinweise_hoch ? `${kz.hinweise_hoch} wichtig` : "", kz.hinweise_hoch ? "minus" : ""),
       ].join("");
       const hinweise = (d.hinweise || []).filter((h) => h.offen).slice(0, 4);
-      const termine = (d.termine || []).slice(0, 8);
+      const termine = this._terminListe(d.termine).slice(0, 8);
       const p = d.prognose;
       return `
         <div class="kpis">${kpis}</div>
@@ -3402,8 +3422,41 @@
         </div>
         ${p ? `<h3><ha-icon icon="mdi:crystal-ball"></ha-icon>Prognose Girokonto 90 Tage<span class="r">tiefster Stand ${eur(p.tiefpunkt.saldo, 0)} am ${datumK(p.tiefpunkt.datum)}</span></h3><div class="chart" data-chart="prognose"></div><div class="klein">Regelmäßige Buchungen der Verträge plus übliche sonstige Ausgaben (${eur(p.je_tag_sonstiges)} am Tag).</div>` : ""}
         <h3><ha-icon icon="mdi:calendar-clock"></ha-icon>Nächste Zahlungen</h3>
-        ${termine.length ? termine.map((t) => `<div class="zeile klickbar" data-aktion="filtervertrag|${esc(t.vertrag)}"><div><div class="n">${esc(t.name)}</div><div class="u">${datum(t.datum)} · ${esc(t.zyklus)}</div></div><div class="b ${terminFarbe(t)}">${t.richtung === "einnahme" ? "+" : "−"}${t.variabel ? "ca. " : ""}${eur(t.betrag)}</div></div>`).join("") : `<div class="leer">Keine Termine erkannt</div>`}
+        ${termine.length ? termine.map((t) => this._terminZeile(t, true)).join("") : `<div class="leer">Keine Termine erkannt</div>`}
         ${this._ablageBox(true)}`;
+    }
+
+    // Nächste Zahlungen: Ausgebliebene Zahlungen eines Vertrags werden eine Zeile (die erste fehlende, mit Anzahl)
+    _terminListe(termine) {
+      const fehlend = new Map();
+      const aus = [];
+      for (const t of termine || []) {
+        if (!t.ausgeblieben) {
+          aus.push(t);
+          continue;
+        }
+        const erste = fehlend.get(t.vertrag);
+        if (erste) {
+          erste.fehlend += 1;
+          continue;
+        }
+        const z = { ...t, fehlend: 1 };
+        fehlend.set(t.vertrag, z);
+        aus.push(z);
+      }
+      return aus;
+    }
+
+    // Eine Zeile unter „Nächste Zahlungen“ (Übersicht: antippbar, mit Zyklus) bzw. „Zahlungen der nächsten Wochen“
+    // (Verträge: mit Konto). Ausgeblieben: rote Marke, wann sie erwartet war, und „Beendet“.
+    _terminZeile(t, uebersicht) {
+      const fehlt = !!t.ausgeblieben;
+      const wann = fehlt ? `erwartet ${datum(t.datum)}${t.fehlend > 1 ? ` · ${t.fehlend} Zahlungen fehlen` : ""}` : datum(t.datum);
+      const dazu = uebersicht ? esc(t.zyklus) : esc(t.konto || "");
+      return `<div class="zeile${uebersicht ? " klickbar" : ""}"${uebersicht ? ` data-aktion="filtervertrag|${esc(t.vertrag)}"` : ""}>
+        <div><div class="n">${esc(t.name)}${fehlt ? `<span class="marke rot">ausgeblieben</span>` : ""}</div><div class="u">${wann}${dazu ? ` · ${dazu}` : ""}</div>
+        ${fehlt ? `<div class="knoepfe"><button data-aktion="vertragbeendet|${esc(t.vertrag)}" title="Keine Zahlung mehr erwarten – fällt aus „Nächste Zahlungen“, Prognose und Fixkosten">Beendet</button></div>` : ""}</div>
+        <div class="b ${terminFarbe(t)}">${t.richtung === "einnahme" ? "+" : "−"}${t.variabel ? "ca. " : ""}${eur(t.betrag)}</div></div>`;
     }
 
     _tab_buchungen() {
@@ -3759,7 +3812,7 @@
         `${v.variabel ? "ca. " : ""}${eur(v.betrag)} · ${v.zyklus} · ${eur(v.jahresbetrag, 0)} / Jahr${v.richtung === "einnahme" ? " (Einnahme)" : ""}`,
         `${v.kategorie}${v.unterkategorie && v.unterkategorie !== v.kategorie ? ` / ${v.unterkategorie}` : ""} · ${v.zahlart || ""} · Konto ${v.konto || "–"}`,
         `Seit ${datum(v.erste)} · ${v.anzahl} Zahlungen, zusammen ${eur(v.summe, 0)}${v.naechste ? ` · nächste ${datum(v.naechste)}` : ""}`,
-        v.status && v.status !== "aktiv" ? `Stand: ${v.status === "überfällig" ? "ausgeblieben" : v.status}${v.letzte ? ` (zuletzt ${datum(v.letzte)})` : ""}` : "",
+        v.status && v.status !== "aktiv" ? `Stand: ${v.status === "überfällig" ? "ausgeblieben" : v.status}${v.beendet_eigen ? ", von dir markiert" : ""}${v.letzte ? ` (zuletzt ${datum(v.letzte)})` : ""}` : "",
         v.spanne ? `Spanne ${eur(v.spanne[0])} – ${eur(v.spanne[1])}, monatlich ${eur(v.monatsbetrag)}` : "",
         (v.preisaenderungen || []).length ? `Preisänderungen: ${v.preisaenderungen.map((p) => `${datum(p.datum)}: ${eur(p.alt)} → ${eur(p.neu)} (${p.prozent > 0 ? "+" : ""}${zahlF(p.prozent, 1)} %)`).join(" · ")}` : "",
         (v.zusatz || []).length ? `Zusätzlich abgebucht: ${v.zusatz.map((z) => `${datum(z[0])} ${eur(z[1])}`).join(" · ")}` : "",
@@ -3773,10 +3826,12 @@
       const id = `v:${v.id}`;
       const auf = this._offen.has(id);
       const pa = (v.preisaenderungen || []).slice(-1)[0];
-      const status = v.status === "aktiv" ? "" : v.status === "überfällig" ? `<span class="marke rot">ausgeblieben</span>` : `<span class="marke grau">beendet ${datumK(v.letzte)}</span>`;
+      const status = v.status === "aktiv" ? "" : v.status === "überfällig" ? `<span class="marke rot">ausgeblieben</span>` : `<span class="marke grau">beendet ${datumK(v.letzte)}${v.beendet_eigen ? " (von dir)" : ""}</span>`;
       const marken = [
         status,
-        v.gekuendigt ? `<span class="marke grau">gekündigt</span>` : "",
+        v.gekuendigt ? `<span class="marke grau">gekündigt zum ${datumK(v.gekuendigt)}</span>` : "",
+        v.weiter_nach_kuendigung ? `<span class="marke rot">trotz Kündigung gebucht</span>` : "",
+        v.beendet_aufgehoben ? `<span class="marke orange">wieder gebucht</span>` : "",
         v.variabel ? `<span class="marke orange">variabel</span>` : "",
         pa && pa.neu > pa.alt && v.status !== "beendet" ? `<span class="marke rot">+${zahlF(pa.prozent, 1)} % seit ${datumK(pa.datum)}</span>` : "",
         v.quelle === "finanzguru" ? `<span class="marke grau">Finanzguru</span>` : "",
@@ -3800,7 +3855,7 @@
             <div><label>Notiz</label><input name="notiz" value="${esc(v.notiz || "")}"></div>
           </div>
           <datalist id="katliste2">${(this._d.kategorien_namen || []).map((k) => `<option value="${esc(k)}">`).join("")}</datalist>
-          <label class="klein"><input type="checkbox" name="ignorieren" ${v.ignoriert ? "checked" : ""}> kein Vertrag – ignorieren</label>
+          <div style="display:flex;flex-wrap:wrap;gap:2px 18px"><label class="klein"><input type="checkbox" name="beendet" ${v.beendet_eigen ? "checked" : ""}> beendet – keine Zahlung mehr erwarten</label><label class="klein"><input type="checkbox" name="ignorieren" ${v.ignoriert ? "checked" : ""}> kein Vertrag – ignorieren</label></div>
           <div class="knoepfe"><button class="k haupt" data-aktion="vertragspeichern|${esc(v.id)}">Speichern</button><button data-aktion="filtervertrag|${esc(v.id)}">Alle Buchungen</button>${v.angepasst ? `<button data-aktion="vertragzurueck|${esc(v.id)}">Eigene Angaben löschen</button>` : ""}</div>
           ${this._vertragWg(v)}
         </div>` : ""}
@@ -3823,7 +3878,7 @@
       const g = this._vertragGruppe;
       const top = gruppen.ausgaben.slice().sort((a, b) => b.jahresbetrag - a.jahresbetrag).slice(0, 12).map((v) => ({ label: v.name, wert: v.jahresbetrag, farbe: farbeFuer(v.kategorie), text: `${eur(v.jahresbetrag, 0)}`, klick: `umschalten|v:${v.id}` }));
       const zyklen = Object.entries(z.je_zyklus || {}).map(([k, v]) => ({ label: k, wert: v, farbe: "#5e35b1" }));
-      const termine = d.termine || [];
+      const termine = this._terminListe(d.termine);
       return `
         <div class="kpis">
           ${this._kpi("mdi:file-sign", "Fixkosten / Monat", eur(z.fixkosten_monat, 0), `${z.anzahl_fix || 0} Verträge`)}
@@ -3841,9 +3896,9 @@
         <h3><ha-icon icon="mdi:format-list-bulleted"></ha-icon>Alle erkannten Verträge</h3>
         <div class="chips">${Object.keys(gruppen).map((k) => `<button class="${g === k ? "an" : ""}" data-aktion="gruppe|${k}">${namen[k]} (${gruppen[k].length})</button>`).join("")}</div>
         ${gruppen[g].map((v) => this._vertragZeile(v)).join("") || `<div class="leer">Keine</div>`}
-        <div class="klein" style="margin-top:6px">Automatisch erkannt aus wiederkehrenden Buchungen (gleicher Empfänger bzw. SEPA-Mandat, regelmäßiger Abstand, ähnlicher Betrag) und aus den Verträgen, die Finanzguru kennt. Antippen zum Umbenennen, Einordnen, Ignorieren oder als gekündigt Markieren.</div>
+        <div class="klein" style="margin-top:6px">Automatisch erkannt aus wiederkehrenden Buchungen (gleicher Empfänger bzw. SEPA-Mandat, regelmäßiger Abstand, ähnlicher Betrag) und aus den Verträgen, die Finanzguru kennt. Antippen zum Umbenennen, Einordnen, Ignorieren oder als beendet bzw. gekündigt Markieren.</div>
         <h3><ha-icon icon="mdi:calendar-clock"></ha-icon>Zahlungen der nächsten Wochen</h3>
-        ${termine.map((t) => `<div class="zeile"><div><div class="n">${esc(t.name)}</div><div class="u">${datum(t.datum)} · ${esc(t.konto || "")}</div></div><div class="b ${terminFarbe(t)}">${t.richtung === "einnahme" ? "+" : "−"}${t.variabel ? "ca. " : ""}${eur(t.betrag)}</div></div>`).join("") || `<div class="leer">Keine</div>`}`;
+        ${termine.map((t) => this._terminZeile(t, false)).join("") || `<div class="leer">Keine</div>`}`;
     }
 
     _tab_kategorien() {

@@ -229,7 +229,7 @@ def berechnen(bestand: dict[str, dict[str, Any]], kontext: dict[str, Any]) -> di
     bank = [b for b in buchungen if b["_echt"]]
     liste = vertraege.erkennen(bank, k)
     bekannt = vertraege.ids_vergeben(liste, kontext.get("bekannte_vertraege") or {}, stand)
-    vertraege.anpassen(liste, anpassungen.get("vertraege") or {})
+    vertraege.anpassen(liste, anpassungen.get("vertraege") or {}, stand)
     nach_uid: dict[str, dict[str, Any]] = {}
     for v in liste:
         if v.get("ignoriert"):

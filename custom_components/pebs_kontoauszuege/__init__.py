@@ -80,7 +80,8 @@ SCHEMA_BUCHUNGEN = vol.Schema({
 SCHEMA_AUSZUG = vol.Schema({vol.Required("konto"): cv.string, vol.Required("monat"): cv.string})
 SCHEMA_VERTRAG = vol.Schema({
     vol.Required("id"): cv.string, vol.Optional("name"): _TEXT, vol.Optional("kategorie"): _TEXT,
-    vol.Optional("ignorieren"): vol.Any(None, cv.boolean), vol.Optional("gekuendigt"): _TEXT,
+    vol.Optional("ignorieren"): vol.Any(None, cv.boolean), vol.Optional("beendet"): vol.Any(None, cv.boolean),
+    vol.Optional("gekuendigt"): _TEXT,
     vol.Optional("kuendigungsfrist"): _TEXT, vol.Optional("laufzeit_bis"): _TEXT, vol.Optional("notiz"): _TEXT,
     vol.Optional("zuruecksetzen", default=False): cv.boolean,
 })

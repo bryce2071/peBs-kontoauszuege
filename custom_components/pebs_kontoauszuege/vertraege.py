@@ -859,8 +859,10 @@ def ids_vergeben(vertraege: list[dict[str, Any]], bekannt: dict[str, dict[str, A
     return neu_bekannt
 
 
-def anpassen(vertraege: list[dict[str, Any]], anpassungen: dict[str, dict[str, Any]]) -> None:
-    """Eigene Angaben übernehmen: Name, Kategorie, ignorieren, Notiz, Kündigungsfrist, Laufzeitende."""
+def anpassen(vertraege: list[dict[str, Any]], anpassungen: dict[str, dict[str, Any]], stand: str | None = None
+             ) -> None:
+    """Eigene Angaben übernehmen: Name, Kategorie, ignorieren, Notiz, Kündigungsfrist, Laufzeitende – und das Ende
+    (als beendet markiert bzw. gekündigt zum, siehe ``_ende_anwenden``)."""
     for v in vertraege:
         a = anpassungen.get(v["id"]) or {}
         v["angepasst"] = bool(a)
@@ -877,6 +879,52 @@ def anpassen(vertraege: list[dict[str, Any]], anpassungen: dict[str, dict[str, A
         v["ignoriert"] = bool(a.get("ignorieren"))
         if a.get("gekuendigt"):
             v["gekuendigt"] = a["gekuendigt"]
+        _ende_anwenden(v, a, stand)
+
+
+def nachfrist(v: dict[str, Any]) -> int:
+    """Tage nach „gekündigt zum“, in denen eine Zahlung noch als letzte gilt (z. B. Abrechnung im Nachhinein)."""
+    return int(round((v.get("zyklus_tage") or 30.44) * 0.5)) + 7
+
+
+def _beenden(v: dict[str, Any]) -> None:
+    v["status"] = "beendet"
+    v["naechste"] = None
+    v["beendet_seit"] = v["letzte"]
+
+
+def _ende_anwenden(v: dict[str, Any], a: dict[str, Any], stand: str | None) -> None:
+    """Eigene Angaben zum Ende eines Vertrags.
+
+    „beendet“ (Datum der letzten Zahlung beim Markieren): ab da keine Zahlung mehr erwartet. Kommt danach doch wieder
+    eine, gilt die Markierung nicht mehr – der Vertrag läuft weiter (``beendet_aufgehoben``, Hinweis „wieder_gebucht“).
+    „gekuendigt“ (gekündigt zum): danach keine Zahlung mehr erwartet – ``ende`` begrenzt Termine und Prognose. Ist vor
+    dem Tag keine mehr fällig, gilt der Vertrag ab dem Tag (bis zum Stand des Exports) als beendet, vorher läuft er ohne
+    weitere Zahlung. Kommt mehr als ``nachfrist`` Tage nach dem Tag noch eine Zahlung, zählt die Kündigung nicht
+    (``weiter_nach_kuendigung``, Hinweis „nach_kuendigung“).
+    """
+    markiert = a.get("beendet")
+    if markiert:
+        bis = str(markiert)[:10] if isinstance(markiert, str) else v["letzte"]
+        if v["letzte"] <= bis:
+            v["beendet_eigen"] = True
+            if v["status"] != "beendet":
+                _beenden(v)
+            return
+        v["beendet_aufgehoben"] = bis
+    g = str(v.get("gekuendigt") or "")[:10]
+    if not g:
+        return
+    if v["letzte"] > plus_tage(g, nachfrist(v)):
+        v["weiter_nach_kuendigung"] = True
+        return
+    v["ende"] = g
+    if v["status"] == "beendet" or (v.get("naechste") and v["naechste"] <= g):
+        return
+    if stand and g <= stand:
+        _beenden(v)
+    else:
+        v["naechste"] = None  # läuft bis zum Kündigungstag, ohne weitere Zahlung
 
 
 def ohne_interne(v: dict[str, Any]) -> bool:

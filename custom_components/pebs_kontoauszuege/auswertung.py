@@ -296,7 +296,8 @@ def prognose(salden: dict[str, dict[str, Any]], konten_liste: list[dict[str, Any
         if v["status"] == "beendet" or v.get("ignoriert") or v.get("konto") not in giro or not v.get("naechste"):
             continue
         vorzeichen = 1 if v["richtung"] == "einnahme" else -1
-        for d in termine(v["naechste"], v["zyklus"], v.get("tag"), bis):
+        # gekündigt: nach dem Kündigungstag keine Zahlung mehr
+        for d in termine(v["naechste"], v["zyklus"], v.get("tag"), min(bis, v.get("ende") or bis)):
             if d > stand:
                 ereignisse.append({"datum": d, "name": v["name"], "betrag": r2(vorzeichen * v["betrag"]),
                                    "vertrag": v["id"]})
@@ -452,15 +453,19 @@ def erstattungen(buchungen: list[dict[str, Any]], stand: str) -> list[dict[str, 
 
 def kalender_termine(vertraege: list[dict[str, Any]], stand: str, heute: str, tage_voraus: int = 400
                      ) -> list[dict[str, Any]]:
-    """Erwartete Buchungen der laufenden Verträge (für den Kalender)."""
-    bis = plus_tage(max(stand, heute), tage_voraus)
+    """Erwartete Buchungen der laufenden Verträge (für den Kalender). ``ausgeblieben``: Der Tag ist vorbei und die
+    Zahlung fehlt (Vertrag „überfällig“) – die Karte bietet dort „Beendet“ an."""
+    ab = max(stand, heute)
+    bis = plus_tage(ab, tage_voraus)
     aus = []
     for v in vertraege:
         if v["status"] == "beendet" or v.get("ignoriert") or not v.get("naechste"):
             continue
-        for d in termine(v["naechste"], v["zyklus"], v.get("tag"), bis):
+        fehlt = v["status"] == "überfällig"
+        for d in termine(v["naechste"], v["zyklus"], v.get("tag"), min(bis, v.get("ende") or bis)):
             aus.append({"datum": d, "vertrag": v["id"], "name": v["name"], "richtung": v["richtung"],
-                        "betrag": v["betrag"], "variabel": v["variabel"], "zyklus": v["zyklus"], "konto": v["konto"]})
+                        "betrag": v["betrag"], "variabel": v["variabel"], "zyklus": v["zyklus"], "konto": v["konto"],
+                        "ausgeblieben": fehlt and d < ab})
     return sorted(aus, key=lambda e: (e["datum"], e["name"]))
 
 

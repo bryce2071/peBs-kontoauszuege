@@ -51,7 +51,8 @@ class Zahlungen(CalendarEntity):
             ca = "ca. " if t.get("variabel") else ""
             aus.append(CalendarEvent(start=tag, end=tag + dt.timedelta(days=1),
                                      summary=f"{vorzeichen}{ca}{eur(t['betrag'])} {t['name']}",
-                                     description=f"{t['zyklus']} · Konto {t.get('konto') or '–'}",
+                                     description=f"{t['zyklus']} · Konto {t.get('konto') or '–'}"
+                                                 + (" · ausgeblieben" if t.get("ausgeblieben") else ""),
                                      uid=f"{t['vertrag']}:{t['datum']}"))
         self._basis, self._liste = erg, aus
         return aus

@@ -589,6 +589,13 @@ class Kontoauszuege:
 
     async def async_vertrag(self, vid: str, felder: dict[str, Any]) -> dict[str, Any]:
         anp = self.daten["anpassungen"]["vertraege"]
+        if "beendet" in felder:
+            # gemerkt wird der Tag der letzten Zahlung: kommt danach wieder eine, läuft der Vertrag weiter
+            if felder["beendet"]:
+                v = next((x for x in (self.ergebnis or {}).get("vertraege") or [] if x.get("id") == vid), None)
+                felder["beendet"] = str((v or {}).get("letzte") or self._heute())[:10]
+            else:
+                felder["beendet"] = None
         if felder.pop("zuruecksetzen", False):
             anp.pop(vid, None)
         else:

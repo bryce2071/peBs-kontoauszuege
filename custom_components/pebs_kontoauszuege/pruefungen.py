@@ -166,7 +166,9 @@ def vertragshinweise(vertraege: list[dict[str, Any]], stand: str) -> list[dict[s
                 text = (f"{v['name']} wurde zuletzt am {d(v['letzte'])} abgebucht ({eur(v['betrag'])}, {v['zyklus']}). "
                         f"Die nächste Abbuchung war um den {d(erwartet)} erwartet."
                         + (" Bei Versicherungen kann der Schutz entfallen, wenn der Beitrag nicht bezahlt wird."
-                           if versicherung else " Gekündigt? Dann im Vertrag als gekündigt markieren."))
+                           if versicherung else "")
+                        + " Ist der Vertrag beendet, „Beendet“ antippen – dann fehlt er nicht mehr bei den nächsten "
+                          "Zahlungen und in der Prognose.")
             aus.append(_h("ausgeblieben", (v["id"], v["letzte"]), schwere, "Verträge",
                           f"{'Gutschrift' if einnahme else 'Abbuchung'} ausgeblieben: {v['name']}", text,
                           datum=erwartet, betrag=v["betrag"], vertrag=v["id"]))
@@ -205,18 +207,39 @@ def vertragshinweise(vertraege: list[dict[str, Any]], stand: str) -> list[dict[s
                           f"Seit {d(v['erste'])} {eur(v['betrag'])} {v['zyklus']} ({eur(v['jahresbetrag'])} im Jahr). "
                           "Bewusst abgeschlossen? Probe-Abos laufen oft unbemerkt weiter.", datum=v["erste"],
                           betrag=v["jahresbetrag"], vertrag=v["id"]))
-        # Zahlung seit Kurzem nicht mehr da – gekündigt oder ein Problem?
-        if v["status"] == "beendet" and not v.get("gekuendigt") and v["sicherheit"] != "niedrig" \
-                and v["zyklus_tage"] <= 92 and tage(v["letzte"], stand) <= 120:
+        # Zahlung seit Kurzem nicht mehr da – gekündigt oder ein Problem? (nicht, wenn du ihn als beendet markiert hast)
+        if v["status"] == "beendet" and not v.get("gekuendigt") and not v.get("beendet_eigen") \
+                and v["sicherheit"] != "niedrig" and v["zyklus_tage"] <= 92 and tage(v["letzte"], stand) <= 120:
             einnahme = v["richtung"] == "einnahme"
             versicherung = "versicher" in text_norm(f"{v['kategorie']} {v['unterkategorie']} {v['name']}")
             aus.append(_h("weg", (v["id"], v["letzte"]), "mittel" if einnahme or versicherung else "info", "Verträge",
                           f"Seit {d(v['letzte'])} keine {'Gutschrift' if einnahme else 'Abbuchung'} mehr: {v['name']}",
                           f"{v['name']} lief {v['zyklus']} über {eur(v['betrag'])} und ist seit {d(v['letzte'])} nicht "
-                          "mehr gekommen. Gekündigt? Dann als gekündigt markieren."
+                          "mehr gekommen. Gekündigt oder beendet? Dann „Beendet“ antippen – der Hinweis verschwindet."
                           + (" Bei Versicherungen kann der Schutz entfallen, wenn der Beitrag nicht bezahlt wird."
                              if versicherung and not einnahme else ""),
                           datum=v["letzte"], betrag=v["betrag"], vertrag=v["id"]))
+        # als beendet markiert, aber danach wieder gebucht – der Vertrag läuft weiter
+        if v.get("beendet_aufgehoben"):
+            einnahme = v["richtung"] == "einnahme"
+            neu = next((x for x in v.get("verlauf") or [] if x[0] > v["beendet_aufgehoben"]), None) \
+                or [v["letzte"], v["betrag"]]
+            aus.append(_h("wieder_gebucht", (v["id"], v["beendet_aufgehoben"]), "mittel", "Verträge",
+                          f"Wieder {'gutgeschrieben' if einnahme else 'abgebucht'}: {v['name']}",
+                          f"Du hattest {v['name']} als beendet markiert (letzte Zahlung "
+                          f"{d(v['beendet_aufgehoben'])}). Am {d(neu[0])} kam aber wieder eine Zahlung über "
+                          f"{eur(neu[1])} – der Vertrag zählt deshalb wieder als laufend. War das eine letzte "
+                          "Abrechnung, „Trotzdem beendet“ antippen.",
+                          datum=neu[0], betrag=neu[1], vertrag=v["id"]))
+        # gekündigt, aber es wird weiter gebucht
+        if v.get("weiter_nach_kuendigung"):
+            einnahme = v["richtung"] == "einnahme"
+            aus.append(_h("nach_kuendigung", (v["id"], v["gekuendigt"]), "mittel" if einnahme else "hoch", "Verträge",
+                          f"Trotz Kündigung {'gutgeschrieben' if einnahme else 'abgebucht'}: {v['name']}",
+                          f"{v['name']} ist zum {d(v['gekuendigt'])} gekündigt, am {d(v['letzte'])} wurden aber noch "
+                          f"{eur(v['betrag'])} {'gutgeschrieben' if einnahme else 'abgebucht'}. Der Vertrag zählt "
+                          "deshalb weiter als laufend. Kündigungsbestätigung prüfen – oder das Datum im Vertrag "
+                          "korrigieren.", datum=v["letzte"], betrag=v["betrag"], vertrag=v["id"]))
     # Doppelte Verträge gleicher Art
     nach_art: dict[str, list[dict[str, Any]]] = {}
     for v in aktive:

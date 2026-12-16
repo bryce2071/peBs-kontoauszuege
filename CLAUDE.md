@@ -74,6 +74,14 @@
   laufende Ratenpläne o. Ä. (weitere Nummer, parallel zu anderen Zahlungen) trennt `_teile_nach_unternummer` vor dem
   Clustern (1.16.1). Felder mit `_` gehen nicht in die
   Ausgabe (`gesamt.berechnen`). Tests: `tests/test_vertragsnummern.py` (erfundene Daten).
+- Ende eines Vertrags (ab 1.24, `vertraege._ende_anwenden`, aus `anpassen` mit `stand`): `anpassungen.vertraege[id].beendet`
+  = Tag der letzten Zahlung beim Markieren (Dienst `vertrag` mit `beendet: true` – den Tag setzt
+  `koordinator.async_vertrag` aus dem letzten Ergebnis) → Status „beendet“, `naechste` None, `beendet_eigen`; eine
+  spätere Zahlung hebt das auf (`beendet_aufgehoben`, Hinweis `wieder_gebucht`). `gekuendigt` setzt `ende` (Termine und
+  Prognose nur bis dahin) und beendet ab dem Tag (bis `stand`); eine Zahlung später als `nachfrist` (halber Zyklus + 7
+  Tage) → `weiter_nach_kuendigung`, Hinweis `nach_kuendigung`, kein `ende`. `kalender`-Einträge haben `ausgeblieben`
+  (Vertrag überfällig, Tag vor heute); die Karte fasst sie je Vertrag zu einer Zeile zusammen (`_terminListe`,
+  `_terminZeile`) mit Knopf „Beendet“, ebenso Hinweise in `BEENDEN_HINWEISE`. Tests: `tests/test_beendet.py`.
 - Google-Belege (ab 1.17): `google.py` liest Belege von Google Play und PayPal (Zahlungen an Google) aus Mails,
   führt Play- und PayPal-Beleg derselben Zahlung zusammen (`zusammenfuehren`, mit Abo-Serien und Erstattungen) und
   ordnet sie Buchungen zu (`zuordnen`: Betrag/Datum, `serie`, `paar` = Gegenbuchung derselben Zahlung). Die Mails holt
