@@ -43,7 +43,8 @@ vielen Auswertungen, Gegenprüfungen, Diagrammen und Vorschlägen.
   die Kategorien zählen jede Zahlung einmal: Umbuchungen zwischen eigenen Konten (z. B. die Aufladung, mit der PayPal
   eine Zahlung bezahlt) stehen in der Liste, zählen aber nicht mit – ihre Summe steht klein unter der Kachel; bei
   aufgeteilten Buchungen zählen die Teile statt des Originals. Ab 1.21 sind die Beträge farbig: Gutschriften grün,
-  Abbuchungen ab 100 € orange und ab 1.000 € rot (auch im Auszug).
+  Abbuchungen ab 100 € orange und ab 1.000 € rot (auch im Auszug); ab 1.22 auch die anstehenden Zahlungen in der
+  Übersicht („Nächste Zahlungen“, Kachel „Nächste Abbuchung“) und im Tab „Verträge“.
 - **PayPal zählt einmal** (ab 1.20): Bezahlt PayPal mit der Kreditkarte oder per Lastschrift vom Girokonto, steht ein
   Einkauf zweimal im Export – als Zahlung im PayPal-Konto und als Abbuchung bei Karte oder Bank. Finanzguru markiert
   die Abbuchung meist als Umbuchung, aber nicht immer. Die Integration verbindet beide bei gleichem Betrag, höchstens

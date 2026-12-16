@@ -11,7 +11,7 @@
  */
 (() => {
   const TAG = "pebs-kontoauszuege-karte";
-  const VERSION = "1.21.0";
+  const VERSION = "1.22.0";
   if (customElements.get(TAG)) return;
   const DOMAIN = "pebs_kontoauszuege";
   const HERKUNFT = "peBs Kontoauszüge";
@@ -113,6 +113,8 @@
     const cent = Math.round(-v * 100);
     return cent >= ABBUCHUNG_ROT * 100 ? "minus" : cent >= ABBUCHUNG_ORANGE * 100 ? "orange" : "";
   };
+  // Anstehende Zahlung eines Vertrags (ab 1.22): Betrag ist ohne Vorzeichen, die Richtung steht in „richtung“
+  const terminFarbe = (t) => (t && ok(t.betrag) ? betragFarbe(t.richtung === "einnahme" ? Math.abs(t.betrag) : -Math.abs(t.betrag)) : "");
 
   // ------------------------------------------------------------------ Diagramme (SVG, Tooltips über data-tip)
   function skala(min, max, n = 4) {
@@ -453,7 +455,7 @@
     .zeile .n { font-weight:600; font-size:.9rem; overflow:hidden; text-overflow:ellipsis; }
     .zeile .u { font-size:.78rem; color:var(--secondary-text-color); overflow:hidden; text-overflow:ellipsis; }
     .zeile .b { text-align:right; font-weight:600; font-variant-numeric:tabular-nums; white-space:nowrap; }
-    .zeile .b.orange { color:${ORANGE}; }
+    .zeile .b.orange, .kpi .w.orange { color:${ORANGE}; }
     .zeile .bu { text-align:right; font-size:.76rem; color:var(--secondary-text-color); white-space:nowrap; }
     .zeile .det { grid-column:1/-1; font-size:.82rem; background:var(--secondary-background-color, rgba(127,127,127,.06)); border-radius:10px; padding:8px 10px; margin-top:4px; cursor:default; }
     /* Home Assistant sperrt im Dashboard das Markieren (hui-root: user-select:none) – Texte der Karte wieder markierbar */
@@ -3094,6 +3096,7 @@
         uebersicht: [
           "Kacheln für Kontostand, Einnahmen und Ausgaben im Vormonat, Sparquote, Fixkosten, frei verfügbares Geld, nächste Abbuchung, wie lange die Rücklage reicht und offene Hinweise.",
           "„Wichtig“ zeigt die dringendsten Hinweise; alle stehen unter „Prüfungen“.",
+          "<b>Farben der Beträge (neu in 1.22):</b> Unter „Nächste Zahlungen“ und in der Kachel „Nächste Abbuchung“ stehen Abbuchungen ab 100 € <span style=\"color:" + ORANGE + "\">orange</span> und ab 1.000 € <span class=\"minus\">rot</span>, Gutschriften <span class=\"plus\">grün</span> – wie bei den Buchungen. Kleinere Abbuchungen stehen in der normalen Schriftfarbe.",
           "Diagramme: Einnahmen und Ausgaben je Monat, Kontostände im Verlauf, Ausgaben diesen Monat und die Prognose des Girokontos für 90 Tage aus den erwarteten Buchungen. Ein Tipp auf einen Balken, Punkt oder Ring zeigt die Werte in einem Zettel zum Markieren und Kopieren.",
         ],
         buchungen: [
@@ -3125,6 +3128,7 @@
           "Jeder Vertrag hat Zyklus, Betrag, Jahressumme, nächste Buchung, Status (läuft, ausgeblieben, beendet) und Preisänderungen; schwankende Beträge zählen als „variabel“.",
           "<b>So werden Verträge erkannt (ab 1.16.0):</b> zuerst an der Nummer im Verwendungszweck – Vertrags-, Versicherungs-, Kunden- oder Ratenplannummer, die in mehreren Buchungen steht. Das klappt über alle Formate der Exporte hinweg (alte Buchungstexte mit SEPA-Angaben, Monate ohne Mandat) und auch, wenn die Nummer am Wort hängt. Steht „neu (bisher: alt)“ im Text, läuft der Vertrag unter der neuen Nummer weiter. Läuft unter einer Kundennummer ein Ratenplan mit eigener Nummer neben den Rechnungen (z. B. fürs Handy), ist er ein eigener Vertrag – Rechnungen mit ähnlichem Betrag kommen nicht hinein. Viele Versicherer ziehen alle Verträge eines Kunden mit derselben Gläubiger-ID und demselben Mandat ein: Verschiedene Nummern bleiben deshalb verschiedene Verträge (z. B. Kfz- und Zusatz-Krankenversicherung), und ein neuer Betrag zählt nur als Preisänderung, wenn die Nummer gleich ist – ohne Nummer, wenn Gläubiger und Art (Unterkategorie) passen. Jährliche Beiträge mit wechselnder Höhe (z. B. Kfz) stehen samt Vorgeschichte in einem Vertrag; ein Gehalt mit Urlaubs- und Weihnachtsgeld ist ein Vertrag mit schwankendem Betrag. Heißen mehrere Verträge gleich (z. B. nur nach dem Versicherer), hängen Art und Nummer aus dem Verwendungszweck daran, etwa „… Kfz-Versicherung 12345678“. Ohne Nummer zählen wie bisher Mandat bzw. Gegenpartei. Telefonnummern, Mandats-, End-to-End- und Bestellnummern zählen nie als Vertragsnummer.",
           "Antippen zum Umbenennen, Einordnen, Ignorieren oder als gekündigt markieren. Darunter die Zahlungen der nächsten Wochen.",
+          "<b>Farben der Beträge (neu in 1.22):</b> Unter „Zahlungen der nächsten Wochen“ stehen Gutschriften <span class=\"plus\">grün</span>, Abbuchungen ab 100 € <span style=\"color:" + ORANGE + "\">orange</span> und ab 1.000 € <span class=\"minus\">rot</span> – wie bei den Buchungen. In der Liste der Verträge bleibt es wie bisher: Einnahmen grün, Ausgaben in der normalen Schriftfarbe.",
           "<b>Abos über Google (neu in 1.17):</b> Sobald die Belege aus dem Postfach den Buchungen zugeordnet sind, ist jedes Produkt ein eigener Vertrag – „Name (Google Play)“ für Käufe über Google Play, „Name (Google)“ für andere Zahlungen an Google wie YouTube. Vorher liefen alle Zahlungen an Google als ein Vertrag „Google Play Store“ mit wechselndem Betrag. Hattest du dem bisherigen Vertrag einen eigenen Namen, eine Kategorie oder eine Notiz gegeben, bleibt sie bei dem Produkt, zu dem seine letzten Zahlungen gehören – dort bei Bedarf anpassen.",
           "Unter einem aufgeklappten Vertrag: <b>Kopieren</b>, <b>Teilen</b>, <b>Als Aufgabe</b> und <b>Claude fragen</b> – mit Betrag, Zyklus, Jahressumme, Konto, seit wann, Zahlungen, Preisänderungen, Kündigung und Notiz (z. B. „Kann ich das günstiger bekommen?“).",
         ],
@@ -3343,7 +3347,7 @@
         this._kpi("mdi:piggy-bank-outline", "Sparquote 12 M", pct(kz.sparquote_12m), `Vormonat ${pct(kz.sparquote_vormonat)}`, vz(kz.sparquote_12m)),
         this._kpi("mdi:file-sign", "Fixkosten / Monat", eur(kz.fixkosten_monat, 0), `${kz.vertraege_aktiv || 0} Verträge · ${eur(kz.fixkosten_jahr, 0)}/Jahr`),
         this._kpi("mdi:wallet-outline", "Frei verfügbar", eur(kz.frei_verfuegbar, 0), "fixe Einnahmen − Fixkosten − Sparen", vz(kz.frei_verfuegbar)),
-        this._kpi("mdi:calendar-arrow-right", "Nächste Abbuchung", nab ? eur(nab.betrag) : "–", nab ? `${datumK(nab.datum)} ${esc(nab.name)}` : ""),
+        this._kpi("mdi:calendar-arrow-right", "Nächste Abbuchung", nab ? eur(nab.betrag) : "–", nab ? `${datumK(nab.datum)} ${esc(nab.name)}` : "", terminFarbe(nab)),
         this._kpi("mdi:lifebuoy", "Rücklage reicht", ok(kz.liquiditaet_monate) ? `${zahlF(kz.liquiditaet_monate, 1)} Mon.` : "–", "bei Ø-Ausgaben"),
         this._kpi("mdi:cash-fast", "Laufender Monat", eur(kz.ausgaben_monat, 0), `Einnahmen ${eur(kz.einnahmen_monat, 0)}`, "minus"),
         this._kpi("mdi:alert-circle-outline", "Offene Hinweise", String(kz.hinweise_offen ?? 0), kz.hinweise_hoch ? `${kz.hinweise_hoch} wichtig` : "", kz.hinweise_hoch ? "minus" : ""),
@@ -3363,7 +3367,7 @@
         </div>
         ${p ? `<h3><ha-icon icon="mdi:crystal-ball"></ha-icon>Prognose Girokonto 90 Tage<span class="r">tiefster Stand ${eur(p.tiefpunkt.saldo, 0)} am ${datumK(p.tiefpunkt.datum)}</span></h3><div class="chart" data-chart="prognose"></div><div class="klein">Regelmäßige Buchungen der Verträge plus übliche sonstige Ausgaben (${eur(p.je_tag_sonstiges)} am Tag).</div>` : ""}
         <h3><ha-icon icon="mdi:calendar-clock"></ha-icon>Nächste Zahlungen</h3>
-        ${termine.length ? termine.map((t) => `<div class="zeile klickbar" data-aktion="filtervertrag|${esc(t.vertrag)}"><div><div class="n">${esc(t.name)}</div><div class="u">${datum(t.datum)} · ${esc(t.zyklus)}</div></div><div class="b ${t.richtung === "einnahme" ? "plus" : ""}">${t.richtung === "einnahme" ? "+" : "−"}${t.variabel ? "ca. " : ""}${eur(t.betrag)}</div></div>`).join("") : `<div class="leer">Keine Termine erkannt</div>`}
+        ${termine.length ? termine.map((t) => `<div class="zeile klickbar" data-aktion="filtervertrag|${esc(t.vertrag)}"><div><div class="n">${esc(t.name)}</div><div class="u">${datum(t.datum)} · ${esc(t.zyklus)}</div></div><div class="b ${terminFarbe(t)}">${t.richtung === "einnahme" ? "+" : "−"}${t.variabel ? "ca. " : ""}${eur(t.betrag)}</div></div>`).join("") : `<div class="leer">Keine Termine erkannt</div>`}
         ${this._ablageBox(true)}`;
     }
 
@@ -3801,7 +3805,7 @@
         ${gruppen[g].map((v) => this._vertragZeile(v)).join("") || `<div class="leer">Keine</div>`}
         <div class="klein" style="margin-top:6px">Automatisch erkannt aus wiederkehrenden Buchungen (gleicher Empfänger bzw. SEPA-Mandat, regelmäßiger Abstand, ähnlicher Betrag) und aus den Verträgen, die Finanzguru kennt. Antippen zum Umbenennen, Einordnen, Ignorieren oder als gekündigt Markieren.</div>
         <h3><ha-icon icon="mdi:calendar-clock"></ha-icon>Zahlungen der nächsten Wochen</h3>
-        ${termine.map((t) => `<div class="zeile"><div><div class="n">${esc(t.name)}</div><div class="u">${datum(t.datum)} · ${esc(t.konto || "")}</div></div><div class="b ${t.richtung === "einnahme" ? "plus" : ""}">${t.richtung === "einnahme" ? "+" : "−"}${t.variabel ? "ca. " : ""}${eur(t.betrag)}</div></div>`).join("") || `<div class="leer">Keine</div>`}`;
+        ${termine.map((t) => `<div class="zeile"><div><div class="n">${esc(t.name)}</div><div class="u">${datum(t.datum)} · ${esc(t.konto || "")}</div></div><div class="b ${terminFarbe(t)}">${t.richtung === "einnahme" ? "+" : "−"}${t.variabel ? "ca. " : ""}${eur(t.betrag)}</div></div>`).join("") || `<div class="leer">Keine</div>`}`;
     }
 
     _tab_kategorien() {
