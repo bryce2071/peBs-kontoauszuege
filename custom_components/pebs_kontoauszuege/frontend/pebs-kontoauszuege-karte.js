@@ -11,13 +11,14 @@
  */
 (() => {
   const TAG = "pebs-kontoauszuege-karte";
-  const VERSION = "1.20.2";
+  const VERSION = "1.21.0";
   if (customElements.get(TAG)) return;
   const DOMAIN = "pebs_kontoauszuege";
   const HERKUNFT = "peBs Kontoauszüge";
 
   const GRUEN = "var(--success-color, #43a047)";
   const ROT = "var(--error-color, #e53935)";
+  const ORANGE = "#ef6c00"; // dunkler als --warning-color, damit Beträge auf Weiß lesbar bleiben
   const BLAU = "#1e88e5";
   const GRAU = "var(--secondary-text-color, #777)";
   const FARBEN = ["#1e88e5", "#e53935", "#43a047", "#fb8c00", "#8e24aa", "#00acc1", "#fdd835", "#6d4c41", "#d81b60",
@@ -103,6 +104,15 @@
     return von ? `ab ${datum(von)}` : `bis ${datum(bis)}`;
   };
   const vz = (v) => (ok(v) ? (v > 0 ? "plus" : v < 0 ? "minus" : "") : "");
+  // Farbe des Betrags einer Buchung (ab 1.21): Gutschrift grün, Abbuchung ab 100 € orange, ab 1.000 € rot
+  const ABBUCHUNG_ORANGE = 100;
+  const ABBUCHUNG_ROT = 1000;
+  const betragFarbe = (v) => {
+    if (!ok(v) || v === 0) return "";
+    if (v > 0) return "plus";
+    const cent = Math.round(-v * 100);
+    return cent >= ABBUCHUNG_ROT * 100 ? "minus" : cent >= ABBUCHUNG_ORANGE * 100 ? "orange" : "";
+  };
 
   // ------------------------------------------------------------------ Diagramme (SVG, Tooltips über data-tip)
   function skala(min, max, n = 4) {
@@ -443,6 +453,7 @@
     .zeile .n { font-weight:600; font-size:.9rem; overflow:hidden; text-overflow:ellipsis; }
     .zeile .u { font-size:.78rem; color:var(--secondary-text-color); overflow:hidden; text-overflow:ellipsis; }
     .zeile .b { text-align:right; font-weight:600; font-variant-numeric:tabular-nums; white-space:nowrap; }
+    .zeile .b.orange { color:${ORANGE}; }
     .zeile .bu { text-align:right; font-size:.76rem; color:var(--secondary-text-color); white-space:nowrap; }
     .zeile .det { grid-column:1/-1; font-size:.82rem; background:var(--secondary-background-color, rgba(127,127,127,.06)); border-radius:10px; padding:8px 10px; margin-top:4px; cursor:default; }
     /* Home Assistant sperrt im Dashboard das Markieren (hui-root: user-select:none) – Texte der Karte wieder markierbar */
@@ -3087,6 +3098,7 @@
         ],
         buchungen: [
           "Die Suche findet Händler, eigene Namen, Verwendungszweck, Beträge und den Titel zugeordneter Rechnungen; mit -wort schließt du etwas aus. „In den Kontoauszügen ansehen“ im peBs Assistenten springt hierher und sucht die Zahlung gleich (alle Zeiträume). Filter nach Konto, Kategorie, Einnahmen oder Ausgaben und Zeitraum, dazu die Sortierung; „Filter zurücksetzen“ hebt sie auf.",
+          "<b>Farben der Beträge (neu in 1.21):</b> Gutschriften (+) stehen <span class=\"plus\">grün</span>, Abbuchungen ab 100 € <span style=\"color:" + ORANGE + "\">orange</span> und ab 1.000 € <span class=\"minus\">rot</span> – kleinere Abbuchungen in der normalen Schriftfarbe. Das gilt für jede Buchung in der Liste (auch Umbuchungen), im Tab „Auszug“ und bei den Buchungen zu einem Hinweis.",
           "<b>Kurze Suchwörter (ab 1.19.1):</b> Wörter bis 4 Buchstaben findet die Suche nur am Wortanfang – „ing“ findet die ING, aber nicht „Leasing“ oder einen Ort wie „…ingen“ im Verwendungszweck einer Kartenzahlung. Längere Wörter finden auch Teile zusammengesetzter Wörter („versicherung“ findet „Hausratversicherung“), Zahlen und Beträge alles. Mit <b>*</b> davor sucht auch ein kurzes Wort mitten im Wort („*zins“ findet „Sollzinsen“), mit „-*wort“ schließt du es überall aus.",
           "<b>Summen in den Kacheln (ab 1.19.1):</b> Abbuchungen, Gutschriften, Saldo und die Balken je Kategorie zählen jede Zahlung einmal. Umbuchungen zwischen deinen eigenen Konten stehen mit der Marke „Umbuchung“ in der Liste, zählen aber nicht mit – etwa die Abbuchung von Bank oder Karte, mit der PayPal eine Zahlung bezahlt (die Zahlung selbst steht im PayPal-Konto), oder ein Übertrag aufs Tagesgeld. Wie viele es waren und wie viel, steht klein unter der Kachel („ohne 1 Umbuchung …“). Bei aufgeteilten Buchungen zählen die Teile statt des Originals. Unter 1.000 € stehen die Summen auf den Cent.",
           "<b>PayPal – dieselbe Zahlung zweimal im Export (neu in 1.20):</b> Bezahlt PayPal mit der Kreditkarte oder per Lastschrift vom Girokonto, steht ein Einkauf zweimal da: als Zahlung im PayPal-Konto (z. B. „Google Play Store“) und als Abbuchung bei Karte oder Bank (z. B. mit dem Namen der App). Finanzguru markiert die Abbuchung meist als Umbuchung, aber nicht immer. Die Integration verbindet beide, wenn der Betrag gleich ist, sie höchstens ein paar Tage auseinanderliegen und es dafür einen Beleg gibt: derselbe Google-Beleg an beiden, „PayPal“ im Text der Abbuchung oder – bei der Kreditkarte – derselbe Händler. „Google“ allein genügt nur, wenn es zu keiner der beiden einen Beleg gibt und die Karte höchstens einen Tag neben der Zahlung im PayPal-Konto bucht – Käufe mit Karte und mit PayPal sehen sonst gleich aus; trägt eine der beiden einen Beleg, entscheidet der. Die Abbuchung bekommt dann die Marke „Umbuchung“ und zählt in Summen und Auswertungen nicht mit; gezählt wird die Zahlung im PayPal-Konto. Unter dem Namen steht ⇄ mit der jeweils anderen Buchung („Abbuchung für PayPal: …“ bzw. „bezahlt über …“), aufgeklappt woran es erkannt wurde, „Beide zeigen“ und „Abbuchung doch mitzählen“ – falls es doch zwei Einkäufe waren. „Wieder automatisch“ hebt das auf. Hat eine Zahlung im PayPal-Konto schon ihre Abbuchung, bekommt sie keine zweite.",
@@ -3104,6 +3116,7 @@
         auszug: [
           "Der Monatsauszug eines Kontos mit laufendem Kontostand – wie ein Kontoauszug der Bank.",
           "Konto und Monat wählst du oben; „Als CSV herunterladen“ speichert den Auszug.",
+          "<b>Farben der Beträge (neu in 1.21):</b> wie unter „Buchungen“ – Gutschriften <span class=\"plus\">grün</span>, Abbuchungen ab 100 € <span style=\"color:" + ORANGE + "\">orange</span>, ab 1.000 € <span class=\"minus\">rot</span>.",
           "Eine Buchung antippen wie unter „Buchungen“: umbenennen, Kategorie oder Notiz ändern, Text markieren und kopieren – und darunter <b>Kopieren</b>, <b>Teilen</b>, <b>Als Aufgabe</b> und <b>Claude fragen</b>.",
           "Hat der peBs Assistent einer Buchung eine Rechnung zugeordnet, steht sie aufgeklappt darunter – ein Tipp auf den Titel öffnet sie im Assistenten, „Zuordnung lösen“ nimmt sie weg.",
         ],
@@ -3473,7 +3486,7 @@
       const katText = `${b.kategorie}${b.unterkategorie && b.unterkategorie !== b.kategorie ? `/${b.unterkategorie}` : ""}`;
       return `<div class="zeile klickbar" data-aktion="umschalten|${esc(id)}">
         <div><div class="n">${esc(name)}${b.name_eigen ? `<ha-icon class="eigen" icon="mdi:pencil-outline" title="${esc(`Eigener Name – im Export: ${original}`)}"></ha-icon>` : ""}${marken}</div><div class="u">${datum(b.datum)} · ${esc(b.kategorie)}${b.unterkategorie && b.unterkategorie !== b.kategorie ? ` / ${esc(b.unterkategorie)}` : ""} · ${esc(b.konto)}</div>${b.bestellung && (b.bestellung.artikel || []).length ? `<div class="u best"><ha-icon icon="mdi:cart-outline"></ha-icon>${esc(b.bestellung.artikel[0])}${b.bestellung.artikel.length + (b.bestellung.mehr || 0) > 1 ? ` <span class="klein">+${b.bestellung.artikel.length + (b.bestellung.mehr || 0) - 1}</span>` : ""}</div>` : ""}${b.google ? `<div class="u best"><ha-icon icon="${googleSymbol(b.google)}"></ha-icon>${esc(b.google.produkt || "Google")}${googleKurz(b.google) ? ` <span class="klein">· ${esc(googleKurz(b.google))}</span>` : ""}</div>` : b.google_ohne_beleg && !b.umbuchung ? `<div class="u best grau"><ha-icon icon="mdi:google"></ha-icon>kein Beleg im Postfach</div>` : ""}${this._paarZeile(b)}</div>
-        <div><div class="b${b.betrag > 0 ? "plus" : ""}">${eurVz(b.betrag)}</div><div class="bu">${mitStand && ok(b.stand) ? `Stand ${eur(b.stand)}` : esc(b.umsatzart || "")}</div></div>
+        <div><div class="b ${betragFarbe(b.betrag)}">${eurVz(b.betrag)}</div><div class="bu">${mitStand && ok(b.stand) ? `Stand ${eur(b.stand)}` : esc(b.umsatzart || "")}</div></div>
         ${auf ? `<div class="det" data-aktion="nichts">
           <div class="zweck"><span>${esc(b.zweck || "–")}</span>${b.zweck ? `<button class="kopie" data-aktion="kopieren|zweck|${esc(b.id)}" title="Verwendungszweck kopieren"><ha-icon icon="mdi:content-copy"></ha-icon></button>` : ""}</div>
           ${b.name_eigen ? `<div class="klein">Im Export: ${esc(original)}${fuerAlle ? " · eigener Name gilt für alle Buchungen davon" : ""}</div>` : ""}
