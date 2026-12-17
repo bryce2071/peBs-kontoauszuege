@@ -11,7 +11,7 @@
  */
 (() => {
   const TAG = "pebs-kontoauszuege-karte";
-  const VERSION = "1.25.0";
+  const VERSION = "1.26.0";
   if (customElements.get(TAG)) return;
   const DOMAIN = "pebs_kontoauszuege";
   const HERKUNFT = "peBs Kontoauszüge";
@@ -488,6 +488,8 @@
     .u.best ha-icon, .bestellung ha-icon, .hinweis-kat ha-icon, .bestellbox .n ha-icon { --mdc-icon-size:14px; vertical-align:-2px; flex:none; }
     .bestellung { margin:6px 0; padding:6px 8px; border-left:3px solid ${BLAU}; border-radius:6px; background:rgba(30,136,229,.06); }
     .bestellung ul { margin:4px 0 4px 18px; padding:0; }
+    .bestellung table.teile { width:auto; margin:4px 0; font-size:.85rem; } .bestellung table.teile td { padding:1px 10px 1px 0; }
+    .bestellung table.teile td.r { text-align:right; } .bestellung .rot { color:${ROT}; }
     .bestellbox { padding:0 10px; } .bestellbox h4 { margin:12px 0 4px; font-size:.86rem; }
     .u.best.grau { font-style:italic; opacity:.85; }
     .googlebox { border-left-color:#34a853; background:rgba(52,168,83,.07); }
@@ -2701,7 +2703,7 @@
       PebsAktualisieren.anbinden(this.shadowRoot); // animierte Aktualisieren-Knöpfe
       this._tab = "uebersicht";
       // ids, vertraege, gebuehren, auswertung, von/bis (Zeitraum „eigen“) und hinweis kommen nur über „Buchungen“ unter einem Hinweis
-      this._f = { suche: "", konto: "", kategorie: "", richtung: "", zeitraum: "12m", seite: 1, sortierung: "datum_ab", vertrag: "", steuer: "", beleg: "", bestellung: "", ids: null, vertraege: null, gebuehren: false, auswertung: false, von: "", bis: "", hinweis: "", umb: false }; // umb: Umbuchungen aufgeklappt (Standard zu)
+      this._f = { suche: "", konto: "", kategorie: "", richtung: "", zeitraum: "12m", seite: 1, sortierung: "datum_ab", vertrag: "", steuer: "", beleg: "", bestellung: "", einkauf: "", ids: null, vertraege: null, gebuehren: false, auswertung: false, von: "", bis: "", hinweis: "", umb: false }; // umb: Umbuchungen aufgeklappt (Standard zu)
       this._proSeiteJetzt = null; // in dieser Ansicht gewählt; sonst gilt der gespeicherte Standard
       this._zeitraum = "12m";
       this._offen = new Set();
@@ -2966,7 +2968,7 @@
 
     // Filter der Buchungsliste neu setzen: alles leer bzw. Vorgabe, außer werte (die Sortierung bleibt)
     _filterSetzen(werte) {
-      Object.assign(this._f, { suche: "", konto: "", kategorie: "", richtung: "", vertrag: "", steuer: "", beleg: "", bestellung: "", ids: null, vertraege: null, gebuehren: false, auswertung: false, von: "", bis: "", hinweis: "", umb: false, seite: 1, zeitraum: "12m" }, werte);
+      Object.assign(this._f, { suche: "", konto: "", kategorie: "", richtung: "", vertrag: "", steuer: "", beleg: "", bestellung: "", einkauf: "", ids: null, vertraege: null, gebuehren: false, auswertung: false, von: "", bis: "", hinweis: "", umb: false, seite: 1, zeitraum: "12m" }, werte);
     }
 
     _zuBuchungen(werte) {
@@ -3332,7 +3334,7 @@
     _filterDaten() {
       const f = this._f;
       const stand = this._d?.kennzahlen?.stand || new Date().toISOString().slice(0, 10);
-      const d = { suche: f.suche || null, konto: f.konto || null, kategorie: f.kategorie || null, richtung: f.richtung || null, vertrag: f.vertrag || null, steuer: f.steuer || null, beleg: f.beleg || null, bestellung: f.bestellung || null, sortierung: f.sortierung, ids: Array.isArray(f.ids) ? f.ids : null, vertraege: Array.isArray(f.vertraege) ? f.vertraege : null, gebuehren: f.gebuehren ? true : null, auswertung: f.auswertung ? true : null, umbuchungen: f.umb || this._umbImmer() ? null : false };
+      const d = { suche: f.suche || null, konto: f.konto || null, kategorie: f.kategorie || null, richtung: f.richtung || null, vertrag: f.vertrag || null, steuer: f.steuer || null, beleg: f.beleg || null, bestellung: f.bestellung || null, einkauf: f.einkauf || null, sortierung: f.sortierung, ids: Array.isArray(f.ids) ? f.ids : null, vertraege: Array.isArray(f.vertraege) ? f.vertraege : null, gebuehren: f.gebuehren ? true : null, auswertung: f.auswertung ? true : null, umbuchungen: f.umb || this._umbImmer() ? null : false };
       const z = f.zeitraum;
       if (z === "eigen") {
         d.von = f.von || null;
@@ -3489,6 +3491,7 @@
         "<b>Ohne passende Bestellung:</b> Passt die Finanzguru-Kategorie eines Händlers bei den zugeordneten Buchungen meist nicht (z. B. fast alles „Aquarium“ bei Amazon), gilt sie bei seinen übrigen Buchungen auch nicht – dort steht die allgemeine Kategorie „Shopping / Online &amp; Handel“ mit der Marke „allgemein“. Das betrifft vor allem Bestellungen aus einem Amazon-Konto, dessen Mails nicht in deinem Postfach landen; kommen sie in die Bestellliste (z. B. als Shop „Amazon (2. Konto)“), ordnen sich die Buchungen von selbst richtig ein. Ändert sich die Bestellliste, rechnet diese Integration nach etwa zwei Minuten neu.",
         "<b>Google Play, YouTube &amp; Co. – was hinter einer Abbuchung steckt (neu in 1.17):</b> Bei Zahlungen an Google steht im Kontoauszug nur „Google Play Store“ oder „Google Payment“ – welches Abo oder welcher Kauf es war, steht nur im Beleg, den Google bzw. PayPal per Mail schickt. Mit dem peBs Assistenten (E-Mail-Postfach) holt diese Integration alle 3 Stunden die Belege von Google Play und die PayPal-Belege zu Zahlungen an Google aus dem Postfach – nur lesend und nur diese Absender – und ordnet sie den Buchungen zu: über Betrag und Datum (bei PayPal auch nur den Teil, der vom Bankkonto kam), bei Abos auch eine einzelne Zahlung, deren Beleg fehlt, und die Abbuchung bei Bank oder Karte zur selben PayPal-Zahlung gleich mit. Unter dem Namen steht dann, was gekauft wurde; aufgeklappt Bestellnummer, PayPal-Transaktionscode, Zahlungsart, Abo und Links, um selbst nachzusehen. Abos über Google werden je Produkt ein eigener Vertrag statt alle zusammen „Google Play Store“. Stand, „Jetzt holen“ und die Liste, wofür Google Geld bekam, stehen im Tab „Import &amp; Hilfe“ unter „Google-Belege aus dem Postfach“. <b>Ab 1.19 mit peBs Google Play:</b> Ist die Integration „peBs Google Play“ eingerichtet, liest nur noch sie das Postfach (alle Mails von Google Play, auch Kündigungen, Probeabos und Erinnerungen) – diese Integration übernimmt die Belege von dort, sobald es neue gibt, und ordnet sie wie gewohnt zu.",
         "<b>PayPal zählt einmal (neu in 1.20):</b> Ein Einkauf über PayPal steht im Export als Zahlung im PayPal-Konto und als Abbuchung bei Karte oder Bank. Hat Finanzguru die Abbuchung nicht als Umbuchung markiert, erkennt die Integration sie selbst (gleicher Betrag, wenige Tage, derselbe Google-Beleg, „PayPal“ im Text oder bei der Karte derselbe Händler; Google ohne Beleg nur bei höchstens einem Tag Abstand) und zählt nur die Zahlung im PayPal-Konto – in Summen, Monaten, Kategorien und Verträgen. Beide Buchungen bleiben in der Liste und zeigen mit ⇄, wozu sie gehören; Einzelheiten im Tab „Buchungen“ unter „So funktioniert's“.",
+        "<b>Kassenzettel (neu in 1.26):</b> Mit peBs Einkäufe hängt an der Kartenzahlung der Kassenzettel mit den Artikeln (Marke „Kassenzettel“, aufgeklappt Laden, Artikel, Aufteilung und Sprung nach peBs Einkäufe), und für die Auswertung zählt die Buchung nach den Kategorien der Artikel aufgeteilt. Die Suche findet auch Artikel vom Bon („milch“). Einzelheiten im Tab „Kategorien“ unter „So funktioniert's“.",
         "<b>Rechnungen:</b> Der peBs Assistent gleicht jede hochgeladene Rechnung mit den Buchungen hier ab – auch Lastschriften und Zahlungen mit abweichendem Betrag (Mahngebühr, Skonto, Teilzahlungen), wenn die Rechnungsnummer im Verwendungszweck steht. Gefundene Zahlungen tragen hinter dem Namen „Rechnung“ und zeigen aufgeklappt das Dokument mit Link (Dienst <code>belege</code>).",
         "<b>Weitergeben und fragen:</b> Unter jeder aufgeklappten Buchung (auch im Auszug), jedem Vertrag, jedem Hinweis und jeder Steuer-Art stehen <b>Kopieren</b>, <b>Teilen</b> (an eine App, z. B. WhatsApp oder E-Mail – in der Android-App von Home Assistant erscheint „Teilen mit …“, dort „Nur einmal“ wählen), <b>Als Aufgabe</b> (Formular „Neue Aufgabe“ von peBs Familienaufgaben, vorausgefüllt über dieser Seite) und <b>Claude fragen</b> (die Frage geht samt Eintrag an den peBs Assistenten; die Antwort steht darunter – mit Token sofort, sonst beim nächsten Lauf).",
         "<b>Ansicht bleibt stehen (neu in 1.25):</b> Was du antippst, bleibt an seiner Stelle auf dem Bildschirm – auch wenn die Karte neu zeichnet oder kurz lädt. Verschwindet es (etwa weil es erledigt ist), rückt das Nächste an seinen Platz. Aufgeklapptes rollt nur so weit ins Bild, dass sein Anfang zu sehen ist – nie mehr von selbst ganz nach oben. Sobald du selbst rollst, hält die Karte nichts mehr fest.",
@@ -3544,6 +3547,8 @@
         kategorien: [
           "Ausgaben nach Kategorie mit Unterkategorien, Verlauf und Vergleich zum Schnitt.",
           "Eine Kategorie antippen öffnet die passenden Buchungen.",
+          "<b>Kassenzettel (neu in 1.26, mit peBs Einkäufe):</b> Liest Claude einen Kassenzettel (über den peBs Assistenten), ordnet diese Integration ihn der Kartenzahlung mit genau diesem Betrag zu (0–7 Tage nach dem Einkauf, am liebsten mit dem Laden im Text). Für die Auswertung zählt die Buchung dann aufgeteilt nach den Kategorien der Artikel – so wird aus „Lebensmittel / Supermarkt“ z. B. „Lebensmittel / Obst &amp; Gemüse“, „Lebensmittel / Getränke“ und „Drogerie / Koerperpflege“. Die Summen bleiben gleich; was auf dem Bon nicht lesbar war, bleibt in der Kategorie der Buchung. In der Liste steht die Buchung mit dem ganzen Betrag und der Marke „Kassenzettel“; beim Filter nach einer Kategorie (oder beim Antippen einer Kategorie hier) stehen stattdessen die Teile mit „laut Kassenzettel“. Eine eigene Kategorie an der Buchung geht vor – dann wird nicht aufgeteilt. Welche Kategorie ein Artikel bekommt, stellst du in peBs Einkäufe ein.",
+          "<b>Kassenzettel</b> (unten, zum Aufklappen): wie viele Bons einer Buchung zugeordnet und aufgeteilt sind, Kartenzahlungen laut Bon ohne Buchung (z. B. ein anderes Konto) und was du in 12 Monaten bar bezahlt hast – deine Bargeld-Abhebungen nach den Kategorien der Artikel aufgeschlüsselt.",
           "<b>Kategorien aus der Bestellliste</b> (unten, zum Aufklappen): wie viele Buchungen von Amazon &amp; Co. einer Bestellung zugeordnet sind und je Warengruppe der Bestellliste die Kategorie, die sie ergibt. Eine Kategorie eintragen (Haupt/Unter) und „Speichern“ – „Vorgabe“ nimmt die eigene wieder weg, leer heißt: keine Kategorie aus der Bestellung. Mit einer <b>Regel mit Stichwörtern</b> gilt eine Kategorie nur für Artikel, die eines der Wörter enthalten (z. B. „Nager, Meerschwein“ → Haustiere/Meerschweinchen in „Aquaristik &amp; Tierbedarf“). Danach ordnet die Integration alle betroffenen Buchungen sofort neu ein.",
         ],
         analysen: [
@@ -3834,6 +3839,7 @@
           <select data-filter="kategorie"><option value="">Alle Kategorien</option>${kats}</select>
           <select data-filter="richtung"><option value="">Ein- und Ausgänge</option><option value="aus" ${f.richtung === "aus" ? "selected" : ""}>nur Abbuchungen</option><option value="ein" ${f.richtung === "ein" ? "selected" : ""}>nur Gutschriften</option></select>
           ${this._bestellFilter()}
+          ${d.einkaeufe?.zugeordnet || f.einkauf ? `<select data-filter="einkauf"><option value="">Mit und ohne Kassenzettel</option><option value="mit" ${f.einkauf === "mit" ? "selected" : ""}>nur mit Kassenzettel</option></select>` : ""}
           ${d.anpassungen?.belege || f.beleg ? `<select data-filter="beleg"><option value="">Mit und ohne Rechnung</option><option value="mit" ${f.beleg === "mit" ? "selected" : ""}>nur mit Rechnung</option><option value="ohne" ${f.beleg === "ohne" ? "selected" : ""}>nur ohne Rechnung</option></select>` : ""}
           <select data-filter="zeitraum">${zeitraeume.map(([k, n]) => `<option value="${k}" ${f.zeitraum === k ? "selected" : ""}>${n}</option>`).join("")}</select>
           <select data-filter="sortierung"><option value="datum_ab">Neueste zuerst</option><option value="datum_auf" ${f.sortierung === "datum_auf" ? "selected" : ""}>Älteste zuerst</option><option value="betrag_ab" ${f.sortierung === "betrag_ab" ? "selected" : ""}>Größte Beträge</option><option value="betrag_auf" ${f.sortierung === "betrag_auf" ? "selected" : ""}>Kleinste Beträge</option></select>
@@ -3925,7 +3931,9 @@
         b.kategorie_quelle === "eigen" || b.kategorie_quelle === "regel" ? `<span class="marke gruen">eigene Kategorie</span>` : "",
         b.kategorie_quelle === "bestellung" ? `<span class="marke" title="Kategorie aus der Warengruppe der Bestellung (peBs Bestellliste)">laut Bestellung</span>` : "",
         b.kategorie_hinweis ? `<span class="marke grau" title="${esc(b.kategorie_hinweis)}">allgemein</span>` : "",
-        (b.belege || []).length ? `<span class="marke gruen" title="${esc(b.belege.map(belegText).join("\n"))}">${esc(belegArt(b.belege[0]))}${b.belege.length > 1 ? ` +${b.belege.length - 1}` : ""}</span>` : "",
+        this._belegeOhneBon(b).length ? `<span class="marke gruen" title="${esc(this._belegeOhneBon(b).map(belegText).join("\n"))}">${esc(belegArt(this._belegeOhneBon(b)[0]))}${this._belegeOhneBon(b).length > 1 ? ` +${this._belegeOhneBon(b).length - 1}` : ""}</span>` : "",
+        b.einkauf ? `<span class="marke gruen" title="Kassenzettel aus peBs Einkäufe${b.einkauf.teile?.length ? " – für die Auswertung nach den Kategorien der Artikel aufgeteilt" : ""}">Kassenzettel</span>` : "",
+        b.bon_teil ? `<span class="marke" title="Teil einer nach dem Kassenzettel aufgeteilten Buchung (peBs Einkäufe)">laut Kassenzettel</span>` : "",
       ].join("");
       const original = this._originalName(b);
       const name = b.name_eigen || original;
@@ -3934,13 +3942,14 @@
       // Umbuchung (ab 1.23): Zeile grau und blass, Betrag in Klammern ohne Farbe – zählt in keiner Summe
       const umb = !!b.umbuchung;
       return `<div class="zeile klickbar${umb ? " umb" : ""}" data-aktion="umschalten|${esc(id)}">
-        <div><div class="n">${esc(name)}${b.name_eigen ? `<ha-icon class="eigen" icon="mdi:pencil-outline" title="${esc(`Eigener Name – im Export: ${original}`)}"></ha-icon>` : ""}${marken}</div><div class="u">${datum(b.datum)} · ${esc(b.kategorie)}${b.unterkategorie && b.unterkategorie !== b.kategorie ? ` / ${esc(b.unterkategorie)}` : ""} · ${esc(b.konto)}</div>${b.bestellung && (b.bestellung.artikel || []).length ? `<div class="u best"><ha-icon icon="mdi:cart-outline"></ha-icon>${esc(b.bestellung.artikel[0])}${b.bestellung.artikel.length + (b.bestellung.mehr || 0) > 1 ? ` <span class="klein">+${b.bestellung.artikel.length + (b.bestellung.mehr || 0) - 1}</span>` : ""}</div>` : ""}${b.google ? `<div class="u best"><ha-icon icon="${googleSymbol(b.google)}"></ha-icon>${esc(b.google.produkt || "Google")}${googleKurz(b.google) ? ` <span class="klein">· ${esc(googleKurz(b.google))}</span>` : ""}</div>` : b.google_ohne_beleg && !b.umbuchung ? `<div class="u best grau"><ha-icon icon="mdi:google"></ha-icon>kein Beleg im Postfach</div>` : ""}${this._paarZeile(b)}</div>
+        <div><div class="n">${esc(name)}${b.name_eigen ? `<ha-icon class="eigen" icon="mdi:pencil-outline" title="${esc(`Eigener Name – im Export: ${original}`)}"></ha-icon>` : ""}${marken}</div><div class="u">${datum(b.datum)} · ${esc(b.kategorie)}${b.unterkategorie && b.unterkategorie !== b.kategorie ? ` / ${esc(b.unterkategorie)}` : ""} · ${esc(b.konto)}</div>${b.bestellung && (b.bestellung.artikel || []).length ? `<div class="u best"><ha-icon icon="mdi:cart-outline"></ha-icon>${esc(b.bestellung.artikel[0])}${b.bestellung.artikel.length + (b.bestellung.mehr || 0) > 1 ? ` <span class="klein">+${b.bestellung.artikel.length + (b.bestellung.mehr || 0) - 1}</span>` : ""}</div>` : ""}${b.google ? `<div class="u best"><ha-icon icon="${googleSymbol(b.google)}"></ha-icon>${esc(b.google.produkt || "Google")}${googleKurz(b.google) ? ` <span class="klein">· ${esc(googleKurz(b.google))}</span>` : ""}</div>` : b.google_ohne_beleg && !b.umbuchung ? `<div class="u best grau"><ha-icon icon="mdi:google"></ha-icon>kein Beleg im Postfach</div>` : ""}${this._paarZeile(b)}${b.einkauf && (b.einkauf.artikel || []).length ? `<div class="u best"><ha-icon icon="mdi:receipt-text-outline"></ha-icon>${esc(b.einkauf.artikel[0])}${(b.einkauf.anzahl || 0) > 1 ? ` <span class="klein">+${b.einkauf.anzahl - 1}</span>` : ""}</div>` : ""}${b.bon_teil ? `<div class="u best grau"><ha-icon icon="mdi:call-split"></ha-icon>Teil ${esc(b.bon_teil.nr)} von ${esc(b.bon_teil.anzahl)} · Kassenzettel ${esc(b.bon_teil.haendler || "")}</div>` : ""}</div>
         <div><div class="b ${umb ? "umbb" : betragFarbe(b.betrag)}" ${umb ? `title="Umbuchung zwischen deinen Konten – zählt nicht mit"` : ""}>${umb ? `(${eurVz(b.betrag)})` : eurVz(b.betrag)}</div><div class="bu">${mitStand && ok(b.stand) ? `Stand ${eur(b.stand)}` : esc(b.umsatzart || "")}</div></div>
         ${auf ? `<div class="det" data-aktion="nichts">
           <div class="zweck"><span>${esc(b.zweck || "–")}</span>${b.zweck ? `<button class="kopie" data-aktion="kopieren|zweck|${esc(b.id)}" title="Verwendungszweck kopieren"><ha-icon icon="mdi:content-copy"></ha-icon></button>` : ""}</div>
           ${b.name_eigen ? `<div class="klein">Im Export: ${esc(original)}${fuerAlle ? " · eigener Name gilt für alle Buchungen davon" : ""}</div>` : ""}
           ${b.vertrag_name ? `<div class="klein">Vertrag: <a href="#" data-aktion="filtervertrag|${esc(b.vertrag)}">${esc(b.vertrag_name)}</a></div>` : ""}
           ${this._belegeHtml(b)}
+          ${this._einkaufHtml(b)}
           ${this._bestellungHtml(b)}
           ${this._googleHtml(b)}
           ${this._paarHtml(b)}
@@ -3976,6 +3985,8 @@
         [b.konto, kat, b.vertrag_name ? `Vertrag: ${b.vertrag_name}` : ""].filter(Boolean).join(" · "),
         b.notiz ? `Notiz: ${b.notiz}` : "",
         ...(b.belege || []).map((x) => `Zugeordnet: ${belegText(x)}`),
+        b.einkauf ? `Kassenzettel ${b.einkauf.haendler || ""} vom ${datum(b.einkauf.datum)}: ${(b.einkauf.artikel || []).join("; ")}${b.einkauf.mehr ? ` (+${b.einkauf.mehr})` : ""}` : "",
+        ...(b.einkauf?.teile || []).map((t) => `Teil: ${t.kategorie.replace("/", " / ")} ${eurVz(t.betrag)}`),
         b.bestellung ? `Bestellung ${b.bestellung.shop || ""}${b.bestellung.nr ? ` ${b.bestellung.nr}` : ""} vom ${datum(b.bestellung.datum)}: ${(b.bestellung.artikel || []).join("; ")}${b.bestellung.mehr ? ` (+${b.bestellung.mehr})` : ""}` : "",
         b.google ? `Google: ${b.google.produkt || ""}${GOOGLE_ART[b.google.art] ? ` (${GOOGLE_ART[b.google.art]})` : ""}${b.google.nr ? ` · Bestellnr. ${b.google.nr}` : ""}${b.google.code ? ` · PayPal-Transaktionscode ${b.google.code}` : ""}` : "",
       ].filter(Boolean).join("\n");
@@ -4085,11 +4096,52 @@
       return `<div class="bestellung googlebox"><div class="klein"><ha-icon icon="${googleSymbol(g)}"></ha-icon> <b>${esc(g.produkt || "Google")}</b>${art ? ` – ${esc(art)}` : ""}</div><ul class="klein">${zeilen}</ul><div class="klein">Selbst nachsehen: ${links} · <a href="#" data-aktion="zugoogle">Alle Google-Belege</a></div></div>`;
     }
 
+    // Belege ohne den, der als Kassenzettel (peBs Einkäufe) ohnehin an der Buchung steht
+    _belegeOhneBon(b) {
+      const dok = b.einkauf?.dok;
+      return (b.belege || []).filter((x) => !(dok && x.quelle === "pebs_assistent" && x.id === dok));
+    }
+
+    // Kassenzettel aus peBs Einkäufe (ab 1.26.0): Laden, Artikel, Aufteilung nach Kategorien, Sprünge
+    _einkaufHtml(b) {
+      const e = b.einkauf;
+      if (!e) {
+        if (!b.bon_teil) return "";
+        return `<div class="bestellung"><div class="klein"><ha-icon icon="mdi:call-split"></ha-icon> <b>Teil ${esc(b.bon_teil.nr)} von ${esc(b.bon_teil.anzahl)}</b> einer Kartenzahlung bei ${esc(b.bon_teil.haendler || "–")} – aufgeteilt nach den Kategorien der Artikel auf dem Kassenzettel. Die Buchung selbst steht in der Liste mit dem ganzen Betrag.</div><div class="knoepfe"><button data-aktion="einkaufoeffnen|${esc(b.bon_teil.bon)}"><ha-icon icon="mdi:cart-outline"></ha-icon> In peBs Einkäufe</button><button data-aktion="bonbuchung|${esc(b.bon_teil.von)}">Ganze Buchung zeigen</button></div></div>`;
+      }
+      const artikel = (e.artikel || []).slice(0, 12).map((a) => `<li>${esc(a)}</li>`).join("") + ((e.artikel || []).length > 12 || e.mehr ? `<li class="klein">und ${(e.artikel || []).length - 12 + (e.mehr || 0)} weitere</li>` : "");
+      const teile = (e.teile || []).map((t) => `<tr><td>${esc(t.kategorie.replace("/", " / "))}</td><td class="r">${eurVz(t.betrag)}</td></tr>`).join("");
+      const wie = e.grund === "laden" ? "über Betrag, Tag und Laden" : "über Betrag und Tag (einzige passende Zahlung)";
+      const bezahlt = [ok(e.karte) && e.karte !== e.summe ? `davon per Karte ${eur(e.karte)}` : "", ok(e.gutschein) && e.gutschein ? `Gutschein ${eur(e.gutschein)}` : "", ok(e.bar) && e.bar ? `bar ${eur(e.bar)}` : ""].filter(Boolean).join(", ");
+      const aufteilung = e.eigen
+        ? `<div class="klein">Deine eigene Kategorie dieser Buchung geht vor – deshalb nicht nach dem Kassenzettel aufgeteilt. Entferne sie (Feld „Kategorie“ leeren), damit aufgeteilt wird.</div>`
+        : teile ? `<div class="klein">Für die Auswertung (Kategorien, Monate) zählt die Buchung so aufgeteilt:</div><table class="teile">${teile}</table>` : `<div class="klein">Alle Artikel gehören zur Kategorie dieser Buchung – nichts aufzuteilen.</div>`;
+      return `<div class="bestellung"><div class="klein"><ha-icon icon="mdi:receipt-text-outline"></ha-icon> <b>Kassenzettel</b> ${esc(e.haendler || "")} vom ${datum(e.datum)}${e.uhrzeit ? ` ${esc(e.uhrzeit)}` : ""} · ${eur(e.summe)}${bezahlt ? ` (${esc(bezahlt)})` : ""} – zugeordnet ${wie}${e.stimmt === false ? " · <span class=\"rot\">Summe der Artikel stimmt nicht</span>" : ""}</div><ul>${artikel}</ul>${aufteilung}<div class="knoepfe"><button data-aktion="einkaufoeffnen|${esc(e.id)}"><ha-icon icon="mdi:cart-outline"></ha-icon> In peBs Einkäufe</button>${e.dok ? `<button data-aktion="bondok|${esc(e.dok)}"><ha-icon icon="mdi:file-eye-outline"></ha-icon> Kassenzettel ansehen</button>` : ""}</div></div>`;
+    }
+
+    async _a_einkaufoeffnen(bon) {
+      const ok = await window.pebsEinkaeufe?.oeffnen?.(this._hass, bon ? { bon } : {});
+      if (!ok) this._meldung("Die Karte von peBs Einkäufe steht auf keinem Dashboard.");
+    }
+
+    async _a_bondok(dok) {
+      const geoeffnet = await window.pebsAssistent?.oeffnen?.(this._hass, {
+        ansicht: "dokument", dokument: dok, titel: "Kassenzettel", zurueck: location.pathname + location.search,
+        zurueckText: "Zurück zu den Kontoauszügen", herkunft: "Kontoauszüge",
+      });
+      if (!geoeffnet) this._meldung("Der peBs Assistent ist nicht erreichbar.");
+    }
+
+    _a_bonbuchung(uid) {
+      this._zuBuchungen({ ids: [uid], zeitraum: "alle" });
+    }
+
     // Zugeordnete Rechnungen (peBs Assistent): Titel öffnet das Dokument im Assistenten, „Zuordnung lösen“ nimmt sie weg
     _belegeHtml(b) {
-      const liste = b.belege || [];
+      const liste = this._belegeOhneBon(b);
       if (!liste.length) return "";
-      return liste.map((x, i) => {
+      return liste.map((x) => {
+        const i = (b.belege || []).indexOf(x);
         const assistent = x.quelle === "pebs_assistent";
         const titel = `${esc(x.art || "Rechnung")} „${esc(x.titel || "ohne Titel")}“`;
         const mehr = [x.datum ? `vom ${datum(x.datum)}` : "", ok(x.betrag) ? `über ${eur(x.betrag, 2)}` : ""].filter(Boolean).join(" ");
@@ -4277,7 +4329,30 @@
         <h3><ha-icon icon="mdi:trending-up"></ha-icon>Vergleich mit dem Schnitt</h3>
         <table><tr><th>Kategorie</th><th class="z">Ø Monat</th><th class="z">Letzter Monat</th><th class="z">Abweichung</th><th class="z">Laufend</th></tr>${trend}</table>
         ${ein.length ? `<h3><ha-icon icon="mdi:cash-plus"></ha-icon>Einnahmen ${esc(ZEITRAUM_NAMEN[this._zeitraum])}</h3>${hbalken(ein)}` : ""}
+        ${this._einkaufAbschnitt()}
         ${this._bestellAbschnitt()}`;
+    }
+
+    // Kassenzettel aus peBs Einkäufe (ab 1.26.0): Zuordnung, Kartenzahlungen ohne Buchung, Bargeld aufgeschlüsselt
+    _einkaufAbschnitt() {
+      const e = this._d?.einkaeufe;
+      if (!e || !e.bons) return "";
+      const auf = this._offen.has("kat:einkauf");
+      const kopf = `<div class="zeile klickbar" data-aktion="umschalten|kat:einkauf"><div><div class="n"><ha-icon icon="mdi:receipt-text-outline"></ha-icon> Kassenzettel</div><div class="u">${zahlF(e.zugeordnet || 0)} von ${zahlF(e.bons || 0)} Bons einer Buchung zugeordnet · ${zahlF(e.aufgeteilt || 0)} Buchungen aufgeteilt${e.bar_bons ? ` · ${zahlF(e.bar_bons)} bar bezahlt` : ""}</div></div><div><ha-icon icon="mdi:chevron-${auf ? "up" : "down"}"></ha-icon></div>`;
+      if (!auf) return `<div class="box bestellbox">${kopf}</div></div>`;
+      const bar = (e.bar || []).map(([n, v]) => ({ label: n.replace("/", " / "), wert: v, farbe: farbeFuer(n.split("/")[0]) }));
+      const ohne = (e.ohne_buchung || []).map((x) => `<div class="zeile"><div><div class="n">${esc(x.haendler || "–")}</div><div class="u">${datum(x.datum)} · laut Bon per Karte bezahlt</div></div><div class="b">${eur(x.karte)}</div></div>`).join("");
+      return `<div class="box bestellbox">${kopf}
+        <div class="det" data-aktion="nichts">
+          <div class="klein">${e.frisch ? "Die Bons kommen von peBs Einkäufe" : `<b>peBs Einkäufe ist gerade nicht erreichbar</b> – es gilt die letzte Zuordnung${e.zeit ? ` vom ${datum(String(e.zeit).slice(0, 10))}` : ""}`}. Zugeordnet wird die Kartenzahlung mit genau dem Betrag auf dem Bon, 0–7 Tage danach.</div>
+          <div class="knoepfe"><button data-aktion="filtereinkauf">Buchungen mit Kassenzettel zeigen</button><button data-aktion="einkaufoeffnen|">peBs Einkäufe öffnen</button></div>
+          ${bar.length ? `<h4>Bar bezahlt in 12 Monaten (${eur(e.bar_summe)})</h4><div class="klein">So verteilen sich die Bons, die du bar bezahlt hast – das, wofür deine Bargeld-Abhebungen ausgegeben wurden.</div>${hbalken(bar)}` : ""}
+          ${ohne ? `<h4>Kartenzahlung laut Bon, aber keine Buchung (${zahlF(e.ohne_anzahl || 0)})</h4><div class="klein">Älter als 7 Tage – vielleicht mit einer Karte, deren Konto nicht in Finanzguru ist, oder der Betrag weicht ab.</div>${ohne}` : ""}
+        </div></div></div>`;
+    }
+
+    _a_filtereinkauf() {
+      this._zuBuchungen({ einkauf: "mit", zeitraum: "alle" });
     }
 
     // Amazon & Co.: Abgleich mit peBs Bestellliste und Zuordnung Warengruppe → Kategorie

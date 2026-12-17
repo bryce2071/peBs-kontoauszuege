@@ -52,6 +52,10 @@ from .const import (
     PLAY_AKTUALISIEREN,
     PLAY_DOMAIN,
     PLAY_EREIGNIS,
+    EINKAEUFE_DIENST,
+    EINKAEUFE_DOMAIN,
+    EINKAEUFE_EREIGNIS,
+    EINKAEUFE_NACHLAUF_S,
     PLAY_KAEUFE,
     NAME,
     PRO_SEITE_STANDARD,
@@ -85,6 +89,9 @@ LEER: dict[str, Any] = {
     # solche ohne Zahlung), leser (Version des Lesens), zeit, fehler, grund, neu_zuletzt, ordner; quelle „postfach“
     # oder „google_play“ (ab 1.19: Belege von peBs Google Play, play_stand = deren letzter Abruf)
     "google": {},
+    # Kassenzettel aus peBs Einkäufe (ab 1.26.0): zuordnung {uid: Bon} der letzten Auswertung (gilt weiter, wenn peBs
+    # Einkäufe gerade nicht antwortet), zeit
+    "einkaeufe": {},
 }
 IMPORTE_MAX = 60
 
@@ -110,6 +117,7 @@ class Kontoauszuege:
         self._sperre = asyncio.Lock()
         self._abmelden: list[Any] = []
         self._bestell_nachlauf: Any = None
+        self._einkauf_nachlauf: Any = None
         self._google_task: asyncio.Task[dict[str, Any]] | None = None
 
     # ------------------------------------------------------------------ Grundlagen
@@ -154,6 +162,8 @@ class Kontoauszuege:
                                                         dt.timedelta(hours=GOOGLE_INTERVALL_H)))
         # peBs Google Play meldet neue Belege – dann gleich übernehmen
         self._abmelden.append(self.hass.bus.async_listen(PLAY_EREIGNIS, self._play_neu))
+        # peBs Einkäufe meldet geänderte Bons – kurz sammeln, dann neu zuordnen und aufteilen
+        self._abmelden.append(self.hass.bus.async_listen(EINKAEUFE_EREIGNIS, self._einkaeufe_geaendert))
         # Beim Beenden von Home Assistant den Abruf der Google-Belege abbrechen (das Gelesene ist gespeichert)
         self._abmelden.append(self.hass.bus.async_listen(EVENT_HOMEASSISTANT_STOP, self._google_beenden))
 
@@ -164,6 +174,9 @@ class Kontoauszuege:
         if self._bestell_nachlauf:
             self._bestell_nachlauf()
             self._bestell_nachlauf = None
+        if self._einkauf_nachlauf:
+            self._einkauf_nachlauf()
+            self._einkauf_nachlauf = None
         if self._google_task and not self._google_task.done():
             self._google_task.cancel()
         await self.speicher.async_save(self.daten)
@@ -333,6 +346,32 @@ class Kontoauszuege:
         if not isinstance(antwort, dict) or not antwort.get("ok") or not isinstance(antwort.get("bestellungen"), list):
             return None
         return antwort
+
+    # ------------------------------------------------------------------ peBs Einkäufe (Kassenzettel)
+
+    async def _einkaeufe_holen(self) -> list[dict[str, Any]] | None:
+        """Bons aus peBs Einkäufe (Dienst ``pebs_einkaeufe.bons``); None, wenn sie nicht erreichbar ist."""
+        if not self.hass.services.has_service(EINKAEUFE_DOMAIN, EINKAEUFE_DIENST):
+            return None
+        try:
+            antwort = await self.hass.services.async_call(EINKAEUFE_DOMAIN, EINKAEUFE_DIENST, {}, blocking=True,
+                                                          return_response=True)
+        except Exception as err:  # noqa: BLE001 – ohne peBs Einkäufe geht es mit der letzten Zuordnung weiter
+            _LOGGER.debug("peBs Einkäufe nicht abrufbar: %s", err)
+            return None
+        if not isinstance(antwort, dict) or not antwort.get("ok") or not isinstance(antwort.get("bons"), list):
+            return None
+        return [b for b in antwort["bons"] if isinstance(b, dict) and b.get("id")]
+
+    @callback
+    def _einkaeufe_geaendert(self, _event: Event | None = None) -> None:
+        if self._einkauf_nachlauf:
+            self._einkauf_nachlauf()
+        self._einkauf_nachlauf = async_call_later(self.hass, EINKAEUFE_NACHLAUF_S, self._einkaeufe_neu)
+
+    async def _einkaeufe_neu(self, _jetzt: Any = None) -> None:
+        self._einkauf_nachlauf = None
+        await self.async_berechnen("peBs Einkäufe geändert")
 
     def _bestell_quellen(self) -> set[str]:
         b = self.daten.get("bestellungen") or {}
@@ -521,8 +560,14 @@ class Kontoauszuege:
 
     # ------------------------------------------------------------------ Auswertung
 
-    def _kontext(self, bestell: dict[str, Any] | None = None) -> dict[str, Any]:
+    def _kontext(self, bestell: dict[str, Any] | None = None, bons: list[dict[str, Any]] | None = None
+                 ) -> dict[str, Any]:
         gemerkt = self.daten.get("bestellungen") or {}
+        e = self.daten.get("einkaeufe") or {}
+        einkauf = None  # frische Bons aus peBs Einkäufe – sonst die letzte Zuordnung; ohne beides aus
+        if bons is not None or e.get("zuordnung"):
+            einkauf = {"bons": bons, "alt": e.get("zuordnung") or {},
+                       "zeit": self._jetzt() if bons is not None else e.get("zeit")}
         # frische Zeilen der Bestellliste – sonst die letzte Zuordnung; ohne beides (nie eine Bestellliste) aus
         abgleich = None
         if bestell is not None or gemerkt.get("zuordnung"):
@@ -538,7 +583,7 @@ class Kontoauszuege:
                 "antworten": copy.deepcopy(self.daten["antworten"]),
                 "bekannte_vertraege": copy.deepcopy(self.daten["vertraege_bekannt"]),
                 "puffer": float(self.opt.get(CONF_PUFFER) or 0), "ablage": self._ablage_ziel(),
-                "bestellungen": abgleich}
+                "bestellungen": abgleich, "einkaeufe": einkauf}
 
     def _ablage_ziel(self) -> str:
         """Wohin ein neuer Export soll (für Hinweise): der Eingang des Assistenten, sonst der Finanzguru-Ordner."""
@@ -548,7 +593,8 @@ class Kontoauszuege:
     async def async_berechnen(self, grund: str, speichern: bool = True) -> dict[str, Any]:
         async with self._sperre:
             bestell = await self._bestellungen_holen()
-            kontext = self._kontext(bestell)
+            bons = await self._einkaeufe_holen()
+            kontext = self._kontext(bestell, bons)
             try:
                 erg = await self.hass.async_add_executor_job(gesamt.berechnen, self.daten["buchungen"], kontext)
             except Exception as err:  # noqa: BLE001 – ein Fehler in einer Regel soll die Integration nicht stoppen
@@ -558,6 +604,9 @@ class Kontoauszuege:
                 return {"status": "fehler", "fehler": str(err)}
             self.vorbereitet = erg.pop("_buchungen")
             self.daten["vertraege_bekannt"] = erg.pop("_bekannte_vertraege")
+            e_zuordnung = erg.pop("_einkauf_zuordnung", None)
+            if bons is not None and e_zuordnung is not None:
+                self.daten["einkaeufe"] = {"zeit": self._jetzt(), "zuordnung": e_zuordnung}
             zuordnung = erg.pop("_bestell_zuordnung", None)
             if bestell is not None and zuordnung is not None:
                 self.daten["bestellungen"] = {"zeit": self._jetzt(), "quelle": bestell.get("quelle"),

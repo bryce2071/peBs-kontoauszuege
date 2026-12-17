@@ -57,7 +57,7 @@ _ZAHL = vol.Any(None, vol.Coerce(float))
 TEILE = ("kennzahlen", "konten", "gesamtsaldo", "monate", "jahre", "kategorien", "kategorien_namen", "haendler",
          "muster", "monatsverlauf", "prognose", "vertraege", "vertraege_zusammenfassung", "termine", "kalender",
          "hinweise", "pruefungen", "steuer", "erstattungen", "auszuege", "quellen", "status", "ablage", "importe",
-         "anpassungen", "einstellungen", "bestellungen", "google")
+         "anpassungen", "einstellungen", "bestellungen", "google", "einkaeufe")
 STANDARD_TEILE = tuple(t for t in TEILE if t != "kalender")
 
 SCHEMA_IMPORT = vol.Schema({vol.Optional("datei"): cv.string, vol.Optional("neu_lesen", default=True): cv.boolean})
@@ -74,6 +74,7 @@ SCHEMA_BUCHUNGEN = vol.Schema({
     vol.Optional("gebuehren", default=False): cv.boolean,
     vol.Optional("beleg"): vol.Any(None, "", vol.In(("mit", "ohne"))),
     vol.Optional("bestellung"): vol.Any(None, "", vol.In(("mit", "ohne", "google", "google_ohne"))),
+    vol.Optional("einkauf"): vol.Any(None, "", vol.In(("mit", "teile"))),
     vol.Optional("sortierung"): vol.Any(None, vol.In(("datum_ab", "datum_auf", "betrag_ab", "betrag_auf"))),
     vol.Optional("seite", default=1): vol.Coerce(int), vol.Optional("pro_seite", default=100): vol.Coerce(int),
 })

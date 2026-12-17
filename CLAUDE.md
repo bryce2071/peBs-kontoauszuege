@@ -103,6 +103,24 @@
   `google_play` bzw. `postfach`; ohne peBs Google Play läuft das eigene Lesen wie bisher (fängt von vorn an, gleiche
   Kennungen). Ändern sich Dienst oder Felder dort, hier mitziehen.
 - Ändert sich das Lesen so, dass alte Ergebnisse falsch wären: `LESER_VERSION` in `const.py` erhöhen – dann werden alle Exporte neu eingelesen.
+- peBs Einkäufe (ab 1.26.0, Repo peBs-ha-einkaeufe): `koordinator._einkaeufe_holen` ruft vor jeder Auswertung
+  `pebs_einkaeufe.bons` (je Bon `id`, `haendler`, `woerter`, `datum`, `summe`, `karte`, `bar`, `gutschein`,
+  `aufteilung` [{kategorie „Haupt/Unter“ oder „“ = Kategorie der Buchung, betrag}], `anzahl`, `artikel`, `mehr`, `dok`,
+  `paperless_id`, `stimmt`); das Ereignis `pebs_einkaeufe_neu` löst nach `EINKAEUFE_NACHLAUF_S` eine neue Auswertung aus.
+  `einkaeufe.zuordnen` (Kartenzahlung mit genau dem Kartenbetrag, `FENSTER` Tage, Laden im Text – sonst nur eindeutig
+  und höchstens `FENSTER_OHNE_NAMEN` Tage; eins zu eins), `gesamt.einkaeufe_anwenden` (zuletzt in `vorbereiten`) setzt
+  `_einkauf` (`einkaeufe.bon_kurz`, mit `teile` bzw. `eigen`) und hängt die Teile an: Kopien mit uid
+  `<uid>:t<n>`, `split` „Teilbuchung“, `_echt` False, `_bon_teil` (von, nr, anzahl, bon, haendler), Kategorie-Quelle
+  „kassenzettel“, centgenau (`einkaeufe.teile_berechnen`); die Buchung bekommt `_analyse` False und `_bon_aufgeteilt`.
+  Eine eigene Kategorie (`eigen`) geht vor – dann kein Aufteilen. `buchungen._passt`: Teile nur mit `auswertung`
+  oder `kategorie` (dann ohne die aufgeteilte Buchung) bzw. ausdrücklich mit `ids`; Filter `einkauf` (mit, teile);
+  Artikel vom Bon in der Suche; Summen ohne aufgeteilte Buchung, wenn Teile darunter sind. Zuordnung in
+  `daten["einkaeufe"]` (gilt weiter, wenn peBs Einkäufe nicht antwortet); Teil `einkaeufe` von `daten`
+  (`zuordnung` Bon → Buchung für peBs Einkäufe, Übersicht mit Bargeld und Kartenzahlungen ohne Buchung). Karte:
+  Marke „Kassenzettel“/„laut Kassenzettel“, `_einkaufHtml`, `_einkaufAbschnitt` (Tab Kategorien), Sprung
+  `window.pebsEinkaeufe.oeffnen`; die Rechnung des Assistenten zum selben Kassenzettel wird nicht doppelt gezeigt
+  (`_belegeOhneBon`). Ändern sich Dienst, Felder oder Antwort von peBs Einkäufe, hier mitziehen. Tests:
+  `tests/test_einkaeufe.py` (erfundene Daten).
 
 ## Position halten (gemeinsamer Baustein)
 

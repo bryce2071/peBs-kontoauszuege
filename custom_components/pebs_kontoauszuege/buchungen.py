@@ -230,6 +230,16 @@ def _passt(b: dict[str, Any], f: dict[str, Any], woerter: list[tuple[bool, str, 
     # Buchungen die Teile statt des Originals; so ergibt die Liste dieselbe Summe wie Kategorien und Hinweise
     if f.get("auswertung") and (b.get("_umbuchung") or not b.get("_analyse", True)):
         return False
+    # Teile einer nach dem Kassenzettel aufgeteilten Buchung (ab 1.26.0): in der Sicht der Auswertung und beim Filter
+    # nach Kategorie (dann ohne die aufgeteilte Buchung) – sonst steht die Buchung selbst mit ihrem Bon da; mit ids
+    # genau die genannten
+    if f.get("ids") is None and not f.get("auswertung"):
+        if b.get("_bon_teil") and not f.get("kategorie"):
+            return False
+        if b.get("_bon_aufgeteilt") and f.get("kategorie"):
+            return False
+    if f.get("einkauf") == "mit" and not b.get("_einkauf") or f.get("einkauf") == "teile" and not b.get("_bon_teil"):
+        return False
     if f.get("konto") and b["konto"] != f["konto"]:
         return False
     if f.get("von") and b["datum"] < f["von"]:
@@ -276,6 +286,9 @@ def _passt(b: dict[str, Any], f: dict[str, Any], woerter: list[tuple[bool, str, 
         return False
     if woerter:
         belege = " ".join(f"{x.get('art') or ''} {x.get('titel') or ''}" for x in b.get("_belege") or [])
+        bon = b.get("_einkauf") or {}
+        if bon:  # Artikel vom Kassenzettel: „milch“ findet den Einkauf
+            belege += " kassenzettel " + " ".join(str(x) for x in bon.get("artikel") or [])
         best = b.get("_bestellung") or {}
         g = b.get("_google") or {}
         artikel = " ".join([*(best.get("artikel") or []), str(best.get("nr") or ""), str(best.get("warengruppe") or ""),
@@ -319,6 +332,9 @@ def kurz(b: dict[str, Any]) -> dict[str, Any]:
             "kategorie_hinweis": b.get("_kat_hinweis") or "",
             # PayPal: dieselbe Zahlung im PayPal-Konto bzw. ihre Abbuchung bei Karte oder Bank (paare.py)
             "paar": dict(b["_paar"]) if b.get("_paar") else None,
+            # Kassenzettel aus peBs Einkäufe (ab 1.26.0): Bon an der Kartenzahlung, Teile nach Kategorien
+            "einkauf": dict(b["_einkauf"]) if b.get("_einkauf") else None,
+            "bon_teil": dict(b["_bon_teil"]) if b.get("_bon_teil") else None,
             "umbuchung_eigen": bool(b.get("_umbuchung_eigen"))}
 
 
@@ -418,8 +434,11 @@ def suchen(buchungen: list[dict[str, Any]], f: dict[str, Any]) -> dict[str, Any]
     # unter den Treffern sind – die Teile tragen den Betrag.
     aufgeteilt = {f"fg:{b['original_id']}" for b in alle
                   if b.get("original_id") and b.get("split") in ("Teilbuchung", "Restbetrag")}
+    # ab 1.26.0 auch nach einem Kassenzettel aufgeteilte Buchungen (Teile tragen _bon_teil mit der Kennung)
+    aufgeteilt |= {b["_bon_teil"]["von"] for b in alle if b.get("_bon_teil")}
     zaehlen = [b for b in alle
-               if not b.get("_umbuchung") and not (b.get("split") == "Original" and b["uid"] in aufgeteilt)]
+               if not b.get("_umbuchung") and not ((b.get("split") == "Original" or b.get("_bon_aufgeteilt"))
+                                                   and b["uid"] in aufgeteilt)]
     ein = sum(b["betrag"] for b in zaehlen if b["betrag"] > 0)
     aus = sum(-b["betrag"] for b in zaehlen if b["betrag"] < 0)
     kategorien: dict[str, float] = {}

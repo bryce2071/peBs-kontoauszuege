@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from . import auswertung, bestellungen, google as google_belege, paare, pruefungen, vertraege, wissen
+from . import auswertung, bestellungen, einkaeufe, google as google_belege, paare, pruefungen, vertraege, wissen
 from .buchungen import aktiv, auszuege_liste, echt, fuer_analyse, salden
 from .hilfen import name_norm, plus_tage, r2, tage, text_norm
 from .kategorien import (
@@ -116,6 +116,46 @@ def google_anwenden(aus: list[dict[str, Any]], google: dict[str, Any]) -> None:
     google["zuordnung"] = len(zuordnung)
 
 
+def einkaeufe_anwenden(aus: list[dict[str, Any]], einkauf: dict[str, Any]) -> None:
+    """Kassenzettel aus peBs Einkäufe (einkaeufe.py): Bon der Kartenzahlung zuordnen und die Buchung für die Auswertung
+    nach den Kategorien der Artikel aufteilen (Teile werden an ``aus`` angehängt). ``einkauf``: bons (frisch oder None)
+    und alt (letzte Zuordnung, falls peBs Einkäufe gerade nicht antwortet); schreibt neu zurück. Eine eigene Kategorie
+    der Buchung geht vor – dann wird nicht aufgeteilt."""
+    if einkauf.get("bons") is not None:
+        zuordnung = einkaeufe.zuordnen(aus, einkauf["bons"])
+    else:
+        vorhanden = {b["uid"] for b in aus}
+        zuordnung = {u: i for u, i in (einkauf.get("alt") or {}).items() if u in vorhanden and isinstance(i, dict)}
+    einkauf["neu"] = zuordnung
+    teile_alle: list[dict[str, Any]] = []
+    for b in aus:
+        bon = zuordnung.get(b["uid"])
+        if not bon:
+            continue
+        info = einkaeufe.bon_kurz(bon)
+        b["_einkauf"] = info
+        if b["_kat_quelle"] == "eigen":  # eigene Kategorie: Bon nur anzeigen
+            info["eigen"] = True
+            continue
+        teile = einkaeufe.teile_berechnen(b["betrag"], bon.get("aufteilung") or [], bon.get("summe"),
+                                          f"{b['_haupt']}/{b['_unter']}")
+        info["teile"] = teile
+        if not teile:
+            continue
+        b["_analyse"] = False  # für die Auswertung zählen die Teile
+        b["_bon_aufgeteilt"] = True
+        for nr, t in enumerate(teile, start=1):
+            haupt, _, unter = t["kategorie"].partition("/")
+            teil = dict(b)
+            teil.update(uid=f"{b['uid']}{einkaeufe.TEIL_TRENNER}{nr}", betrag=t["betrag"], split="Teilbuchung",
+                        _analyse=True, _echt=False, _bon_aufgeteilt=False, _einkauf=None,
+                        _bon_teil={"von": b["uid"], "nr": nr, "anzahl": len(teile), "bon": bon["id"],
+                                   "haendler": bon.get("haendler") or ""})
+            _kategorie_setzen(teil, {"haupt": haupt, "unter": unter or haupt, "quelle": "kassenzettel"})
+            teile_alle.append(teil)
+    aus.extend(teile_alle)
+
+
 def bestell_uebersicht(buchungen: list[dict[str, Any]], bestell: dict[str, Any], anpassungen: dict[str, Any],
                        stand: str) -> dict[str, Any]:
     """Für die Karte (Tab „Kategorien“): wie viele Buchungen von Amazon & Co. zugeordnet sind und die Zuordnung
@@ -149,10 +189,12 @@ def bestell_uebersicht(buchungen: list[dict[str, Any]], bestell: dict[str, Any],
 
 
 def vorbereiten(liste: list[dict[str, Any]], anpassungen: dict[str, Any],
-                bestell: dict[str, Any] | None = None, google: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+                bestell: dict[str, Any] | None = None, google: dict[str, Any] | None = None,
+                einkauf: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     """Kopien der Buchungen mit den abgeleiteten Feldern (_…); der Speicher bleibt unverändert.
     ``bestell``: Abgleich mit peBs Bestellliste (siehe bestellungen_anwenden), None = ohne.
-    ``google``: Belege aus dem Postfach (siehe google_anwenden), None = ohne."""
+    ``google``: Belege aus dem Postfach (siehe google_anwenden), None = ohne.
+    ``einkauf``: Kassenzettel aus peBs Einkäufe (siehe einkaeufe_anwenden), None = ohne."""
     regeln = anpassungen.get("regeln") or []
     eigene_buchungen = anpassungen.get("buchungen") or {}
     # Eigene Namen „für alle Buchungen von …“: Gegenpartei → Name (der Name einer einzelnen Buchung geht vor)
@@ -206,6 +248,8 @@ def vorbereiten(liste: list[dict[str, Any]], anpassungen: dict[str, Any],
         google_anwenden(aus, google)
     # Abbuchungen zu Zahlungen an Google im PayPal-Konto: laut Beleg, ohne Beleg nur mit engem Abstand
     paare.google_paare(aus)
+    if einkauf is not None:  # zuletzt: die Teile übernehmen die fertig eingeordnete Buchung
+        einkaeufe_anwenden(aus, einkauf)
     return aus
 
 
@@ -222,7 +266,10 @@ def berechnen(bestand: dict[str, dict[str, Any]], kontext: dict[str, Any]) -> di
     google = None
     if kontext.get("google") is not None:
         google = {"belege": google_belege.zusammenfuehren(kontext["google"].get("belege") or [])}
-    buchungen = vorbereiten(alle, anpassungen, bestell, google)
+    einkauf = None
+    if kontext.get("einkaeufe") is not None:
+        einkauf = dict(kontext["einkaeufe"])
+    buchungen = vorbereiten(alle, anpassungen, bestell, google, einkauf)
     k = {"stand": stand, "heute": heute}
 
     # Verträge (Bank-Sicht)
@@ -237,7 +284,8 @@ def berechnen(bestand: dict[str, dict[str, Any]], kontext: dict[str, Any]) -> di
         for u in v["uids"]:
             nach_uid[u] = v
     for b in buchungen:
-        v = nach_uid.get(b["uid"]) or nach_uid.get(b.get("original_id") and f"fg:{b['original_id']}")
+        v = nach_uid.get(b["uid"]) or nach_uid.get(b.get("original_id") and f"fg:{b['original_id']}") or \
+            nach_uid.get((b.get("_bon_teil") or {}).get("von"))
         if v:
             b["_vertrag"], b["_vertrag_name"] = v["id"], v["name"]
 
@@ -343,6 +391,12 @@ def berechnen(bestand: dict[str, dict[str, Any]], kontext: dict[str, Any]) -> di
         "quellen": wissen.QUELLEN,
         "bestellungen": bestell_uebersicht(buchungen, bestell, anpassungen, stand) if bestell is not None else None,
         "google": google_belege.uebersicht(buchungen, google["belege"], stand) if google is not None else None,
+        "einkaeufe": {"zuordnung": einkaeufe.zuordnung_fuer_einkaeufe(buchungen, einkauf.get("neu") or {}),
+                      **einkaeufe.uebersicht(buchungen, einkauf.get("bons") or list((einkauf.get("alt") or {}).values()),
+                                             einkauf.get("neu") or {}, stand),
+                      "frisch": einkauf.get("bons") is not None, "zeit": einkauf.get("zeit")}
+        if einkauf is not None else None,
+        "_einkauf_zuordnung": einkauf.get("neu") if einkauf is not None else None,
         "_bekannte_vertraege": bekannt,
         "_bestell_zuordnung": bestell.get("neu") if bestell is not None else None,
         "_buchungen": buchungen,
