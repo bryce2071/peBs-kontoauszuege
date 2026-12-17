@@ -120,7 +120,9 @@
   Marke „Kassenzettel“/„laut Kassenzettel“, `_einkaufHtml`, `_einkaufAbschnitt` (Tab Kategorien), Sprung
   `window.pebsEinkaeufe.oeffnen`; die Rechnung des Assistenten zum selben Kassenzettel wird nicht doppelt gezeigt
   (`_belegeOhneBon`). Ändern sich Dienst, Felder oder Antwort von peBs Einkäufe, hier mitziehen. Tests:
-  `tests/test_einkaeufe.py` (erfundene Daten).
+  `tests/test_einkaeufe.py` (erfundene Daten). peBs Kostenaufstellung (ab 1.7.0) liest `einkauf` und `bon_teil` der
+  Buchungen (Kassenzettel und Beleg derselben Zahlung zählen dort einmal) und bildet `einkaeufe.teile_berechnen` nach
+  (`logik._anteil_buchung`: Teil = Artikel seiner Kategorie, „“ = Kategorie der Buchung) – ändert sich das, dort mitziehen.
 
 ## Position halten (gemeinsamer Baustein)
 
