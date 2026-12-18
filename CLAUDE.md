@@ -53,6 +53,11 @@
   (`_umbuchung_eigen`) geht vor. Karte: `_paarZeile`/`_paarHtml`, Tab „Prüfungen“ `pruefungen.paypal_paare`
   (`paare.uebersicht`). Tests: `tests/test_paare.py` (erfundene Daten). `google.py` bleibt unverändert (gleiche Datei
   wie in peBs Google Play).
+- Empfänger bei PayPal (ab 1.27.0, `paare.empfaenger_setzen` am Ende der Paare in `gesamt.vorbereiten`): Abbuchungen bei
+  Bank oder Karte mit „PayPal“ im Text oder als Abbuchung eines Paars bekommen `_empfaenger` „PayPal (<PayPal-Konto>)“
+  und `_paypal_fuer` (Händler des Paars, sonst „Ihr Einkauf bei …“, sonst die Gegenpartei) – in `buchungen.kurz` als
+  `empfaenger`/`paypal_fuer`. Ohne Paar bleibt die Abbuchung eine Ausgabe (keine Umbuchung). Der peBs Assistent zeigt
+  den Empfänger bei möglichen Zahlungen – ändern sich die Felder, dort mitziehen. Karte: `_paarZeile`/`_paarHtml`.
 - peBs Bestellliste (ab 1.14): `koordinator._bestellungen_holen` ruft vor jeder Auswertung `bestellliste.bestellungen`
   (Zeilen wie in deren Karte, Korrekturen eingerechnet); `bestellungen.py` ordnet Buchungen von Sammelhändlern
   (`SAMMELHAENDLER`) zu, `gesamt.bestellungen_anwenden` setzt die Kategorie (Quelle `bestellung`, nach `eigen`, vor

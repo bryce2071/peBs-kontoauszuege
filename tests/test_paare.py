@@ -187,3 +187,27 @@ def test_haushalt_bleibt_wie_bisher():
     # Spotify über PayPal: Zahlung und Abbuchung vom Girokonto verbunden, die Abbuchung war schon Umbuchung
     assert paare and all(b["_paar"]["herkunft"] == "finanzguru" for b in paare)
     assert {b["konto"] for b in paare} == {GIRO, PAYPAL}
+
+
+def test_empfaenger_bei_abbuchung_durch_paypal():
+    """Ab 1.27.0: Bucht PayPal bei Bank oder Karte ab, ist der Empfänger das PayPal-Konto – mit Paar wie ohne (fehlt
+    die Zahlung im PayPal-Konto, zählt die Abbuchung weiter selbst)."""
+    b, liste = _vorbereiten([
+        _b("2026-05-10", -12.99, "Musterversand", "", konto=PAYPAL, umsatzart="Sonstige", bid="P1"),
+        _b("2026-05-12", -12.99, "Musterversand", "2041/PP.2222.PP/. Musterversand GmbH, Ihr Einkauf bei Musterversand "
+           "GmbH", bid="G1"),
+        # ohne Zahlung im PayPal-Konto: Empfänger PayPal, zählt aber selbst (keine Umbuchung)
+        _b("2026-05-20", -7.5, "Musterhosting", "2042/PP.2222.PP/. Musterhosting UG, Ihr Einkauf bei Musterhosting UG",
+           bid="G2"),
+        # gewöhnliche Lastschrift: kein Empfänger extra
+        _b("2026-05-21", -30.0, "Stadtwerke Musterstadt", "Abschlag Strom", bid="G3"),
+    ])
+    assert b["G1"]["_umbuchung"] and b["G1"]["_empfaenger"] == f"PayPal ({PAYPAL})"
+    assert b["G1"]["_paypal_fuer"] == "Musterversand"
+    assert not b["G2"]["_umbuchung"] and b["G2"]["_empfaenger"] == f"PayPal ({PAYPAL})"
+    assert b["G2"]["_paypal_fuer"] == "Musterhosting UG"
+    assert "_empfaenger" not in b["G3"] and "_empfaenger" not in b["P1"]
+    r = _summe(liste, "musterhosting")
+    k = r["buchungen"][0]
+    assert k["empfaenger"] == f"PayPal ({PAYPAL})" and k["paypal_fuer"] == "Musterhosting UG" and not k["umbuchung"]
+    assert _summe(liste, "stadtwerke")["buchungen"][0]["empfaenger"] == ""

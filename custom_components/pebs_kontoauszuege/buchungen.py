@@ -332,6 +332,9 @@ def kurz(b: dict[str, Any]) -> dict[str, Any]:
             "kategorie_hinweis": b.get("_kat_hinweis") or "",
             # PayPal: dieselbe Zahlung im PayPal-Konto bzw. ihre Abbuchung bei Karte oder Bank (paare.py)
             "paar": dict(b["_paar"]) if b.get("_paar") else None,
+            # ab 1.27.0: wer das Geld wirklich bekommt, wenn es nicht die Gegenpartei ist (PayPal bucht bei Bank oder
+            # Karte ab – Empfänger ist das PayPal-Konto, paypal_fuer der Händler, der es von dort bekommt)
+            "empfaenger": b.get("_empfaenger") or "", "paypal_fuer": b.get("_paypal_fuer") or "",
             # Kassenzettel aus peBs Einkäufe (ab 1.26.0): Bon an der Kartenzahlung, Teile nach Kategorien
             "einkauf": dict(b["_einkauf"]) if b.get("_einkauf") else None,
             "bon_teil": dict(b["_bon_teil"]) if b.get("_bon_teil") else None,

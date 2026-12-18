@@ -162,6 +162,44 @@ def erkennen(buchungen: list[dict[str, Any]]) -> int:
     return neu
 
 
+_EINKAUF_BEI = re.compile(r"ihr einkauf bei\s+(.+?)\s*(?:,|$)", re.IGNORECASE)
+
+
+def _haendler_name(b: dict[str, Any]) -> str:
+    """Für wen PayPal das Geld abgebucht hat: der Händler der Zahlung im PayPal-Konto, sonst „Ihr Einkauf bei …“ aus dem
+    Verwendungszweck, sonst die Gegenpartei des Exports (wenn sie nicht nur PayPal selbst ist)."""
+    p = b.get("_paar") or {}
+    if p.get("rolle") == "abbuchung" and p.get("name"):
+        return str(p["name"])[:60]
+    if m := _EINKAUF_BEI.search(str(b.get("zweck") or "")):
+        return m.group(1).strip()[:60]
+    g = str(b.get("gegenpartei") or "")
+    return g[:60] if _woerter(g) else ""
+
+
+def empfaenger_setzen(buchungen: list[dict[str, Any]]) -> int:
+    """Ab 1.27.0: Wer das Geld einer Abbuchung wirklich bekommt. Bucht PayPal bei Bank oder Karte ab („PayPal“ im
+    Text oder verbunden mit einer Zahlung im PayPal-Konto), geht das Geld an das PayPal-Konto – der Händler, den der
+    Export oft als Gegenpartei nennt, bekommt es von dort. Setzt ``_empfaenger`` („PayPal (<PayPal-Konto>)“, bei
+    mehreren PayPal-Konten ohne Paar nur „PayPal“) und ``_paypal_fuer`` (der Händler). Die Zahlung im PayPal-Konto
+    behält ihre Gegenpartei als Empfänger. Rückgabe: Zahl der Abbuchungen mit Empfänger PayPal."""
+    konten = sorted({str(b.get("konto")) for b in buchungen if ist_paypal_konto(b) and b.get("konto")})
+    n = 0
+    for b in buchungen:
+        if ist_paypal_konto(b) or _quelle(b) is None or not b.get("betrag") or b["betrag"] >= 0:
+            continue
+        p = b.get("_paar") or {}
+        gepaart = p.get("rolle") == "abbuchung"
+        if not gepaart and not _paypal_text(b):
+            continue
+        konto = str(p.get("konto") or "") if gepaart else (konten[0] if len(konten) == 1 else "")
+        b["_empfaenger"] = f"PayPal ({konto})" if konto else "PayPal"
+        if fuer := _haendler_name(b):
+            b["_paypal_fuer"] = fuer
+        n += 1
+    return n
+
+
 def _per_paypal(g: dict[str, Any]) -> bool:
     """Wurde laut Google-Beleg mit PayPal bezahlt?"""
     return g.get("quelle") == "paypal" or "paypal" in text_norm(g.get("zahlung"))

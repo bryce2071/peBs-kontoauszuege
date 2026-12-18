@@ -248,6 +248,8 @@ def vorbereiten(liste: list[dict[str, Any]], anpassungen: dict[str, Any],
         google_anwenden(aus, google)
     # Abbuchungen zu Zahlungen an Google im PayPal-Konto: laut Beleg, ohne Beleg nur mit engem Abstand
     paare.google_paare(aus)
+    # ab 1.27.0: Empfänger einer Abbuchung durch PayPal ist das PayPal-Konto (der Händler bekommt es von dort)
+    paare.empfaenger_setzen(aus)
     if einkauf is not None:  # zuletzt: die Teile übernehmen die fertig eingeordnete Buchung
         einkaeufe_anwenden(aus, einkauf)
     return aus

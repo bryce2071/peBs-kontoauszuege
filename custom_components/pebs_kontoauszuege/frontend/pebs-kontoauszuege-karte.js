@@ -11,7 +11,7 @@
  */
 (() => {
   const TAG = "pebs-kontoauszuege-karte";
-  const VERSION = "1.26.0";
+  const VERSION = "1.27.0";
   if (customElements.get(TAG)) return;
   const DOMAIN = "pebs_kontoauszuege";
   const HERKUNFT = "peBs Kontoauszüge";
@@ -3514,6 +3514,7 @@
           "<b>Kurze Suchwörter (ab 1.19.1):</b> Wörter bis 4 Buchstaben findet die Suche nur am Wortanfang – „ing“ findet die ING, aber nicht „Leasing“ oder einen Ort wie „…ingen“ im Verwendungszweck einer Kartenzahlung. Längere Wörter finden auch Teile zusammengesetzter Wörter („versicherung“ findet „Hausratversicherung“), Zahlen und Beträge alles. Mit <b>*</b> davor sucht auch ein kurzes Wort mitten im Wort („*zins“ findet „Sollzinsen“), mit „-*wort“ schließt du es überall aus.",
           "<b>Summen in den Kacheln (ab 1.19.1):</b> Abbuchungen, Gutschriften, Saldo und die Balken je Kategorie zählen jede Zahlung einmal. Umbuchungen zwischen deinen eigenen Konten stehen mit der Marke „Umbuchung“ in der Liste, zählen aber nicht mit – etwa die Abbuchung von Bank oder Karte, mit der PayPal eine Zahlung bezahlt (die Zahlung selbst steht im PayPal-Konto), oder ein Übertrag aufs Tagesgeld. Wie viele es waren und wie viel, steht klein unter der Kachel („ohne 1 Umbuchung …“). Bei aufgeteilten Buchungen zählen die Teile statt des Originals. Unter 1.000 € stehen die Summen auf den Cent.",
           "<b>Umbuchungen zugeklappt (neu in 1.23):</b> Umbuchungen zwischen deinen eigenen Konten (z. B. die Abbuchung, mit der PayPal eine Zahlung bezahlt, oder ein Übertrag aufs Tagesgeld) sind in der Liste zugeklappt – über der Liste steht, wie viele es sind. „Aufklappen“ zeigt sie, „Zuklappen“ blendet sie wieder aus; „Filter zurücksetzen“ und jedes neue Öffnen der Karte klappen sie wieder zu. Aufgeklappt stehen sie blass auf grauem Grund, der Betrag in Klammern und ohne Farbe – sie zählen in keiner Summe. Die Kacheln bleiben beim Auf- und Zuklappen gleich; „Als CSV herunterladen“ nimmt nur, was in der Liste steht. Zeigt die Liste genau bestimmte Buchungen – aus einem Hinweis, „Beide zeigen“ oder die Zahlungen eines Vertrags –, stehen die Umbuchungen immer darin (grau), dann ohne Schalter.",
+          "<b>Empfänger bei PayPal (neu in 1.27):</b> Bucht PayPal bei der Bank oder Karte ab („PayPal“ im Text, z. B. „Ihr Einkauf bei …“), steht unter dem Namen „⇄ Empfänger: PayPal (dein PayPal-Konto) · für …“ – das Geld ging an dein PayPal-Konto, der Händler bekommt es von dort. Gehört die Abbuchung zu einer Zahlung im PayPal-Konto, ist sie eine Umbuchung; fehlt die Zahlung dort, zählt die Abbuchung selbst – aufgeklappt steht, warum. Andere peBs-Integrationen (z. B. der Assistent beim Abgleich der Rechnungen) zeigen denselben Empfänger.",
           "<b>PayPal – dieselbe Zahlung zweimal im Export (neu in 1.20):</b> Bezahlt PayPal mit der Kreditkarte oder per Lastschrift vom Girokonto, steht ein Einkauf zweimal da: als Zahlung im PayPal-Konto (z. B. „Google Play Store“) und als Abbuchung bei Karte oder Bank (z. B. mit dem Namen der App). Finanzguru markiert die Abbuchung meist als Umbuchung, aber nicht immer. Die Integration verbindet beide, wenn der Betrag gleich ist, sie höchstens ein paar Tage auseinanderliegen und es dafür einen Beleg gibt: derselbe Google-Beleg an beiden, „PayPal“ im Text der Abbuchung oder – bei der Kreditkarte – derselbe Händler. „Google“ allein genügt nur, wenn es zu keiner der beiden einen Beleg gibt und die Karte höchstens einen Tag neben der Zahlung im PayPal-Konto bucht – Käufe mit Karte und mit PayPal sehen sonst gleich aus; trägt eine der beiden einen Beleg, entscheidet der. Die Abbuchung bekommt dann die Marke „Umbuchung“ und zählt in Summen und Auswertungen nicht mit; gezählt wird die Zahlung im PayPal-Konto. Unter dem Namen steht ⇄ mit der jeweils anderen Buchung („Abbuchung für PayPal: …“ bzw. „bezahlt über …“), aufgeklappt woran es erkannt wurde, „Beide zeigen“ und „Abbuchung doch mitzählen“ – falls es doch zwei Einkäufe waren. „Wieder automatisch“ hebt das auf. Hat eine Zahlung im PayPal-Konto schon ihre Abbuchung, bekommt sie keine zweite.",
           "<b>✕ im Suchfeld:</b> Ein Tipp aufs ✕ rechts im Suchfeld leert die Suche und zeigt wieder alle Buchungen – ohne dass die Tastatur aufgeht. Name, Kategorie, Notiz und der Regeltext einer aufgeklappten Buchung haben ein ✕, solange du darin schreibst.",
           "<b>Aus einem Hinweis:</b> „Buchungen“ unter einem Hinweis (Prüfungen, Übersicht) stellt die Filter passend ein – z. B. Kategorie und Monat, der dann als „November 2026“ in der Zeitraum-Auswahl steht. Was zusätzlich eingrenzt (nur diese Buchungen, nur diese Verträge, nur Gebühren und Zinsen, ohne Umbuchungen), steht oben bei „Hinweis: …“; ein Tipp darauf oder „Filter zurücksetzen“ hebt alles auf.",
@@ -4009,9 +4010,10 @@
     // unter dem Namen kurz, mit wem die Buchung zusammengehört
     _paarZeile(b) {
       const p = b.paar;
-      if (!p) return "";
+      // ab 1.27: PayPal hat bei Bank oder Karte abgebucht – das Geld ging an das PayPal-Konto, nicht an den Händler
+      if (!p) return b.empfaenger ? `<div class="u best grau paar"><ha-icon icon="mdi:swap-horizontal"></ha-icon>${esc(`Empfänger: ${b.empfaenger}${b.paypal_fuer ? ` · für ${b.paypal_fuer}` : ""}`)}</div>` : "";
       const text = p.rolle === "abbuchung"
-        ? `Abbuchung für PayPal: ${p.name || "Zahlung"} (${datumK(p.datum)})${p.beide_zaehlen ? " · zählt trotzdem" : ""}`
+        ? `${b.empfaenger ? `Empfänger: ${b.empfaenger} · ` : ""}Abbuchung für PayPal: ${p.name || "Zahlung"} (${datumK(p.datum)})${p.beide_zaehlen ? " · zählt trotzdem" : ""}`
         : `bezahlt über ${p.konto} (${datumK(p.datum)})${p.beide_zaehlen ? " · Abbuchung zählt auch" : ""}`;
       return `<div class="u best grau paar"><ha-icon icon="mdi:swap-horizontal"></ha-icon>${esc(text)}</div>`;
     }
@@ -4019,6 +4021,9 @@
     // Aufgeklappt: was zusammengehört, woran es erkannt wurde, ob es zählt – mit „Beide zeigen“ und „Doch mitzählen“
     _paarHtml(b) {
       const p = b.paar;
+      if (!p && b.empfaenger) {
+        return `<div class="bestellung paarbox"><div class="klein"><ha-icon icon="mdi:swap-horizontal"></ha-icon> <b>Empfänger: ${esc(b.empfaenger)}</b></div><div class="klein">PayPal hat das Geld ${b.paypal_fuer ? `für „${esc(b.paypal_fuer)}“ ` : ""}hier abgebucht – es ging an dein PayPal-Konto, der Händler bekommt es von dort. Die Zahlung im PayPal-Konto dazu steht nicht in den Exporten (fehlt sie dort, oder ist das PayPal-Konto nicht dabei?) – deshalb zählt diese Abbuchung selbst als Ausgabe. Kommt die Zahlung im PayPal-Konto dazu, wird die Abbuchung zur Umbuchung.</div></div>`;
+      }
       if (!p) return "";
       const grund = { google: "derselbe Google-Beleg", google_ohne_beleg: "beide an Google (zu keiner gibt es einen Beleg im Postfach)", paypal: "„PayPal“ im Text der Abbuchung", haendler: "derselbe Händler" }[p.grund] || "";
       const t = Number(p.tage) || 0;
