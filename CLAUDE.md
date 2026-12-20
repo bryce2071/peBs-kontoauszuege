@@ -203,7 +203,7 @@
   `buchungen.kurz` liefert `bestellnr`, `bestellnr_fremd`, `beitrag`, `deutung`. Karte: `_hinweisDetailsHtml`
   (Kurzzeile „Details: …“, aufgeklappt `_offen` „hd:<id>“, Buchungen lazy über `_hdLaden` mit `_hinweisFilter`).
   Sprung `?pebs_hinweis=<id>` (Tab Prüfungen, Details offen) und `?pebs_vertrag=<id>` (Buchungen des Vertrags).
-- peBs-Verbund (ab 1.32.0, Zentrale im peBs Assistenten ab 1.68.0, Beschreibung dort in `docs/verbund.md`):
+- peBs-Verbund (ab 1.32.0, Zentrale im peBs Assistenten ab 1.69.0, Beschreibung dort in `docs/verbund.md`):
   `verbund.hinweis_bezuege` setzt je Hinweis `bezuege` („buchung:<uid>“, „vertrag:<id>“, „bestellnr:<Nr>“,
   schwach „haendler:…“, „konto:…“) und `schluessel` (= `PebsWeitergeben.schluessel` mit Quelle „peBs Kontoauszüge“ und
   id „hinweis:<id>“, `verbund.wg_schluessel`). Dienste: `verbund_eintraege` (Hinweise mit `status`
