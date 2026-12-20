@@ -243,6 +243,9 @@ def vorbereiten(liste: list[dict[str, Any]], anpassungen: dict[str, Any],
     # PayPal: Abbuchung bei Karte bzw. Bank zur Zahlung im PayPal-Konto, die Finanzguru nicht als Umbuchung markiert
     # hat – vor Bestellungen und Google-Belegen, damit sie die Abbuchung als Umbuchung derselben Zahlung sehen
     paare.erkennen(aus)
+    # ab 1.29.0: Abbuchung von PayPal, die Finanzguru als Umbuchung führt, ohne Zahlung im PayPal-Konto (dort nur die
+    # Aufladung) – der einzige Beleg des Einkaufs, zählt als Ausgabe; vor Bestellungen und Google wie eine echte Zahlung
+    paare.ausgaben_ohne_zahlung(aus)
     if bestell is not None:
         bestellungen_anwenden(aus, anpassungen, bestell)
     if google is not None:

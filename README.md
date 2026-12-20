@@ -43,6 +43,15 @@ vielen Auswertungen, Gegenprüfungen, Diagrammen und Vorschlägen.
   gebucht“:** Ist der Tag einer erwarteten Zahlung vorbei, steht sie aber noch nicht im Export, zeigt „Nächste
   Zahlungen“ sie orange mit „fällig …“ (Feld `nicht_gebucht` im Kalender) – als ausgeblieben gilt sie erst nach der
   Toleranz des Zyklus (monatlich gut eine Woche, jährlich gut ein Monat).
+  **Zahlung im PayPal-Konto fehlt (ab 1.29):** Finanzguru führt Abbuchungen von PayPal beim Girokonto als Umbuchung
+  ins PayPal-Konto. Steht dort aber nur die „Automatische Aufladung“ und keine Zahlung an den Händler, ist die
+  Abbuchung der einzige Beleg des Einkaufs – sie zählt dann als Ausgabe (Kategorie von Finanzguru, Bestellungen und
+  Google-Belege wie bei einer echten Zahlung, Verträge beim Girokonto). Umbuchung bleiben Raten und „Später bezahlen“
+  (die Abbuchung nennt PayPal selbst), Geld ohne Händler (z. B. an Personen) und Abbuchungen, zu denen im PayPal-Konto
+  eine Zahlung ohne eigene Abbuchung passt (gleicher Betrag oder derselbe Händler mit höchstens 5 % Unterschied, bis
+  45 Tage vorher) – sonst zählte ein Einkauf doppelt. Eine eigene Angabe (Umbuchung ja/nein) geht vor. Lastschriften
+  von PayPal erkennt die Integration auch ohne „PayPal“ im Text (Mandat von PayPal, „Ihr Einkauf bei …“); sie
+  bekommen den Empfänger „PayPal (…)“. Der Tab „Prüfungen“ zählt beide Gruppen mit Summe und „Diese zeigen“.
 - **Auswertungen:** Kontostand je Konto und gesamt, Einnahmen/Ausgaben/Sparen je Monat und Jahr, Sparquote,
   Fixkosten und frei verfügbares Geld, Kategorien mit Verlauf und Vergleich zum Schnitt, Händler, Wochentage,
   Ausgaben je Tag, Betragsstufen, Bargeld und Gebühren, Monatsauszüge mit laufendem Kontostand, Prognose des

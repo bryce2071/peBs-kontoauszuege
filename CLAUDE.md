@@ -99,6 +99,19 @@
   Reihen (`_takt`, `_abweichung`), `vertraege._fortsetzen` hängt bei halb-/ganzjährlichen Verträgen ohne Nummer die
   übrigen Zahlungen der Gruppe im Takt an (Betrag innerhalb `FORTSETZUNG_FAKTOR`), aber nur, wenn danach keine übrig
   bleibt. Tests: `tests/test_paypal_vertraege.py` (erfundene Daten).
+- Abbuchung ohne Zahlung im PayPal-Konto (ab 1.29.0, `paare.ausgaben_ohne_zahlung`, in `gesamt.vorbereiten` direkt nach
+  `paare.erkennen`, vor Bestellungen und Google): Finanzguru-Umbuchung bei Bank/Karte, PayPal-Lastschrift
+  (`paare._paypal_lastschrift`: „PayPal“ im Text, `_sammelmandat` oder „Ihr Einkauf bei“), ohne Paar, ohne eigene
+  Angabe, Händler genannt (`_haendler_name` ohne PayPal) und im PayPal-Konto keine freie Zahlung (ohne `_paar`) mit
+  gleichem Betrag bzw. gleichem Händlerwort und ≤ `AUSGABE_AEHNLICH` Abstand, `AUSGABE_NACHHER` Tage vor bis
+  `AUSGABE_VORHER` Tage nach der Abbuchung → `_umbuchung` False und `_paypal_ausgabe` (fuer, aufladung, konto – die
+  Aufladung mit demselben Betrag ±`AUFLADUNG_TAGE`). Sonst bleibt sie Umbuchung mit `_paypal_bleibt` (`grund` „paypal“:
+  PayPal selbst/leer = Raten, „Später bezahlen“, Geld an Personen; „zahlung“ mit id, datum, name, betrag, konto).
+  `verbinden` macht eine Abbuchung mit `_paypal_ausgabe` wieder zur Umbuchung (herkunft „finanzguru“). `empfaenger_setzen`
+  nimmt ab 1.29 auch `_sammelmandat`/`_paypal_ausgabe`/`_paypal_bleibt` (Konto aus der Aufladung). In `buchungen.kurz`
+  als `paypal_ausgabe`/`paypal_bleibt`, Übersicht in `paare.uebersicht` (`ausgabe`, `bleibt`, Summen, ids,
+  `bleibt_gruende`). Karte: `_paarZeile`, `_ohnePaarHtml` (Knöpfe über `paarzaehlen` ja/nein/auto), `_paypalPaare`,
+  `_a_paypalzeigen`. Tests: `tests/test_paypal_ausgaben.py` (erfundene Daten).
 - Ende eines Vertrags (ab 1.24, `vertraege._ende_anwenden`, aus `anpassen` mit `stand`): `anpassungen.vertraege[id].beendet`
   = Tag der letzten Zahlung beim Markieren (Dienst `vertrag` mit `beendet: true` – den Tag setzt
   `koordinator.async_vertrag` aus dem letzten Ergebnis) → Status „beendet“, `naechste` None, `beendet_eigen`; eine

@@ -24,11 +24,17 @@ wird dann nur angezeigt. Ohne Home Assistant testbar.
 Verträge (ab 1.28.0): Gegenbuchungen (``spiegel``) gehen nicht in die Erkennung – den Vertrag trägt die Zahlung im
 PayPal-Konto, die sich mit ``abbuchung_konto`` merkt, von welchem Konto PayPal abbucht. Das SEPA-Mandat von PayPal ist
 ein Sammelmandat (``ist_paypal_abbuchung``, sonst gesamt.sammelmandate_markieren): Es kennzeichnet keinen Vertrag.
+
+Fehlt die Zahlung im PayPal-Konto (ab 1.29.0, ``ausgaben_ohne_zahlung``): Finanzguru führt die Abbuchung als Umbuchung
+ins PayPal-Konto, dort steht aber nur die „Automatische Aufladung“ – dann ist die Abbuchung der einzige Beleg des
+Einkaufs und zählt als Ausgabe. Raten und „Später bezahlen“ (PayPal selbst als Empfänger) bleiben Umbuchung.
 """
 
 from __future__ import annotations
 
+import datetime as dt
 import re
+from bisect import bisect_left, bisect_right
 from typing import Any
 
 from .google import ist_google
@@ -37,6 +43,11 @@ from .kategorien import konto_typ, suchtext
 
 FENSTER = (-3, 5)  # Tage von der Zahlung im PayPal-Konto bis zur Abbuchung (Karten buchen oft einen Tag früher)
 GOOGLE_FENSTER = (-1, 1)  # ohne Beleg nur „Google“ auf beiden Seiten: enger, ein Kauf mit Karte sähe gleich aus
+# Ab 1.29.0 (ausgaben_ohne_zahlung): Zahlungen im PayPal-Konto, die zu einer Abbuchung ohne Paar gehören könnten
+AUSGABE_VORHER = 7  # so viele Tage darf die Abbuchung vor der Zahlung im PayPal-Konto liegen …
+AUSGABE_NACHHER = 45  # … und so viele danach („Später bezahlen“ bucht nach 30 Tagen ab)
+AUSGABE_AEHNLICH = 0.05  # derselbe Händler mit höchstens 5 % anderem Betrag (Umrechnung aus einer anderen Währung)
+AUFLADUNG_TAGE = 3  # „Automatische Aufladung“ im PayPal-Konto zur Abbuchung: höchstens so viele Tage auseinander
 QUELLEN = ("Kreditkarte", "Girokonto")  # womit PayPal bezahlt
 PAYPAL_TEXT = re.compile(r"paypal|\bpp\s?\*|\bpp\.\d")
 NICHT_PAYPAL = re.compile(r"zettle|izettle")  # Kartenzahlung an einem Kartenleser von PayPal – kein PayPal-Konto
@@ -141,10 +152,14 @@ def _name(b: dict[str, Any]) -> str:
 def verbinden(f: dict[str, Any], p: dict[str, Any], grund: str) -> None:
     """Abbuchung ``f`` und Zahlung ``p`` im PayPal-Konto als dieselbe Zahlung markieren; ``f`` wird Umbuchung, außer
     man hat selbst etwas anderes festgelegt. ``grund``: google, paypal oder haendler."""
+    f.pop("_paypal_bleibt", None)  # ab 1.29.0: mit Paar ist klar, wozu die Abbuchung gehört
     if f.get("_umbuchung_eigen"):
         herkunft = "eigen"  # eigene Angabe – das Paar wird nur angezeigt
-    elif f.get("_umbuchung"):
+    elif f.get("_umbuchung") or f.get("_paypal_ausgabe"):
         herkunft = "finanzguru"
+        if f.pop("_paypal_ausgabe", None):  # doch eine Zahlung im PayPal-Konto: wieder Umbuchung wie bei Finanzguru
+            f["_umbuchung"] = True
+            f.pop("_google_vertrag", None)
     else:
         herkunft = "erkannt"
         f["_umbuchung"] = True
@@ -225,9 +240,77 @@ def _haendler_name(b: dict[str, Any]) -> str:
     return g[:60] if _woerter(g) else ""
 
 
+_EINKAUF = re.compile(r"\bihr einkauf bei\b", re.IGNORECASE)  # so schreibt PayPal den Zweck seiner Lastschriften
+
+
+def _paypal_lastschrift(b: dict[str, Any]) -> bool:
+    """Abbuchung von PayPal bei Bank oder Karte: „PayPal“ im Text, das Sammelmandat von PayPal
+    (gesamt.sammelmandate_markieren) oder PayPals Zweck „…, Ihr Einkauf bei …“."""
+    return (not ist_paypal_konto(b) and _quelle(b) is not None
+            and (_paypal_text(b) or bool(b.get("_sammelmandat")) or bool(_EINKAUF.search(str(b.get("zweck") or "")))))
+
+
+def _tag(datum: str) -> int:
+    return dt.date.fromisoformat(str(datum)[:10]).toordinal()
+
+
+def ausgaben_ohne_zahlung(buchungen: list[dict[str, Any]]) -> int:
+    """Ab 1.29.0: Abbuchungen von PayPal bei Bank oder Karte, die Finanzguru als Umbuchung führt (das Geld geht ins
+    eigene PayPal-Konto), zu denen im PayPal-Konto aber keine Zahlung an den Händler steht – oft fehlt sie im Export,
+    nur die „Automatische Aufladung“ ist da. Dann ist die Abbuchung der einzige Beleg des Einkaufs und zählt als
+    Ausgabe: ``_umbuchung`` False, ``_paypal_ausgabe`` (fuer, aufladung, konto – die Aufladung mit demselben Betrag,
+    falls es sie gibt). Läuft nach ``erkennen`` und vor Bestellungen und Google-Belegen, damit diese die Abbuchung als
+    echte Zahlung sehen; findet ``google_paare`` später doch eine Zahlung, wird sie in ``verbinden`` wieder Umbuchung.
+
+    Umbuchung bleiben (``_paypal_bleibt`` mit ``grund``):
+    - ``paypal``: Die Abbuchung nennt keinen Händler oder PayPal selbst („Ihr Einkauf bei PayPal (Europe) …“, leer) –
+      so sehen Raten, „Später bezahlen“ und Geld an Personen aus. Den Einkauf trägt die Zahlung im PayPal-Konto;
+      zählten die Raten mit, wäre er doppelt.
+    - ``zahlung``: Im PayPal-Konto steht eine Zahlung ohne eigene Abbuchung (kein Paar) mit genau diesem Betrag – oder
+      beim selben Händler mit höchstens ``AUSGABE_AEHNLICH`` anderem Betrag (Währung) –, ``AUSGABE_NACHHER`` Tage vor
+      bis ``AUSGABE_VORHER`` Tage nach der Abbuchung: vermutlich derselbe Einkauf (mit id, datum, name, betrag, konto).
+    Eine eigene Angabe (Umbuchung ja oder nein) geht immer vor. Rückgabe: Zahl der Abbuchungen, die jetzt zählen."""
+    frei = sorted(((_tag(p["datum"]), p) for p in buchungen
+                   if ist_paypal_konto(p) and (p.get("betrag") or 0) < 0 and not p.get("split") and not p.get("_paar")),
+                  key=lambda x: (x[0], x[1]["uid"]))
+    frei_tage = [t for t, _ in frei]
+    aufladungen: dict[int, list[tuple[int, dict[str, Any]]]] = {}
+    for a in buchungen:
+        if ist_paypal_konto(a) and (a.get("betrag") or 0) > 0 and a.get("_umbuchung") and not a.get("split"):
+            aufladungen.setdefault(_cent(a), []).append((_tag(a["datum"]), a))
+    n = 0
+    for f in buchungen:
+        if (not f.get("_umbuchung") or f.get("_umbuchung_eigen") or f.get("_paar") or f.get("split")
+                or (f.get("betrag") or 0) >= 0 or not _paypal_lastschrift(f)):
+            continue
+        fuer = _haendler_name(f)
+        woerter = set() if PAYPAL_TEXT.search(text_norm(fuer)) else _woerter(fuer)
+        if not woerter:
+            f["_paypal_bleibt"] = {"grund": "paypal"}
+            continue
+        t, c = _tag(f["datum"]), _cent(f)
+        von, bis = bisect_left(frei_tage, t - AUSGABE_NACHHER), bisect_right(frei_tage, t + AUSGABE_VORHER)
+        passend = [(_cent(p) != c, abs(tp - t), p["uid"], p) for tp, p in frei[von:bis]
+                   if _cent(p) == c or (abs(_cent(p) - c) <= AUSGABE_AEHNLICH * _cent(p) and woerter
+                                        & _woerter(p.get("gegenpartei"), p.get("zweck"), p.get("_haendler")))]
+        if passend:
+            p = min(passend, key=lambda x: x[:3])[3]
+            f["_paypal_bleibt"] = {"grund": "zahlung", "id": p["uid"], "datum": p["datum"], "name": _name(p),
+                                   "betrag": p["betrag"], "konto": p["konto"]}
+            continue
+        auf = min(((abs(ta - t), a["uid"], a) for ta, a in aufladungen.get(c, []) if abs(ta - t) <= AUFLADUNG_TAGE),
+                  key=lambda x: x[:2], default=None)
+        f["_umbuchung"] = False
+        f["_paypal_ausgabe"] = {"fuer": fuer[:60], "aufladung": auf[2]["datum"] if auf else None,
+                                "konto": auf[2]["konto"] if auf else None}
+        n += 1
+    return n
+
+
 def empfaenger_setzen(buchungen: list[dict[str, Any]]) -> int:
     """Ab 1.27.0: Wer das Geld einer Abbuchung wirklich bekommt. Bucht PayPal bei Bank oder Karte ab („PayPal“ im
-    Text oder verbunden mit einer Zahlung im PayPal-Konto), geht das Geld an das PayPal-Konto – der Händler, den der
+    Text, verbunden mit einer Zahlung im PayPal-Konto, ab 1.29.0 auch über das Sammelmandat von PayPal oder als
+    Abbuchung aus ``ausgaben_ohne_zahlung``), geht das Geld an das PayPal-Konto – der Händler, den der
     Export oft als Gegenpartei nennt, bekommt es von dort. Setzt ``_empfaenger`` („PayPal (<PayPal-Konto>)“, bei
     mehreren PayPal-Konten ohne Paar nur „PayPal“) und ``_paypal_fuer`` (der Händler). Die Zahlung im PayPal-Konto
     behält ihre Gegenpartei als Empfänger. Rückgabe: Zahl der Abbuchungen mit Empfänger PayPal."""
@@ -238,11 +321,15 @@ def empfaenger_setzen(buchungen: list[dict[str, Any]]) -> int:
             continue
         p = b.get("_paar") or {}
         gepaart = p.get("rolle") == "abbuchung"
-        if not gepaart and not _paypal_text(b):
+        # ab 1.29.0 auch ohne „PayPal“ im Text: Sammelmandat von PayPal bzw. Abbuchung ohne Zahlung im PayPal-Konto
+        if not gepaart and not (_paypal_text(b) or b.get("_sammelmandat") or b.get("_paypal_ausgabe")
+                                or b.get("_paypal_bleibt")):
             continue
-        konto = str(p.get("konto") or "") if gepaart else (konten[0] if len(konten) == 1 else "")
+        aufladung = (b.get("_paypal_ausgabe") or {}).get("konto")  # das PayPal-Konto mit der Aufladung dazu
+        konto = str(p.get("konto") or "") if gepaart else (aufladung or (konten[0] if len(konten) == 1 else ""))
         b["_empfaenger"] = f"PayPal ({konto})" if konto else "PayPal"
-        if fuer := _haendler_name(b):
+        # ab 1.29.0 nicht „für PayPal (Europe) …“ – bei Raten und „Später bezahlen“ nennt PayPal sich selbst
+        if (fuer := _haendler_name(b)) and not PAYPAL_TEXT.search(text_norm(fuer)):
             b["_paypal_fuer"] = fuer
         n += 1
     return n
@@ -361,9 +448,22 @@ def google_paare(buchungen: list[dict[str, Any]]) -> int:
 
 def uebersicht(buchungen: list[dict[str, Any]]) -> dict[str, Any]:
     """Für den Tab „Prüfungen“: wie viele Abbuchungen zu Zahlungen im PayPal-Konto gehören – von Finanzguru markiert,
-    hier erkannt (mit Summe und Kennungen für „Zeigen“) oder laut eigener Angabe."""
-    aus: dict[str, Any] = {"finanzguru": 0, "erkannt": 0, "eigen": 0, "summe_erkannt": 0.0, "erkannt_ids": []}
-    for b in buchungen:
+    hier erkannt (mit Summe und Kennungen für „Zeigen“) oder laut eigener Angabe. Ab 1.29.0 dazu die Abbuchungen ohne
+    Zahlung im PayPal-Konto (``ausgaben_ohne_zahlung``): ``ausgabe`` (zählen jetzt) und ``bleibt`` (bleiben Umbuchung,
+    je Grund in ``bleibt_gruende``), mit Summen und Kennungen."""
+    aus: dict[str, Any] = {"finanzguru": 0, "erkannt": 0, "eigen": 0, "summe_erkannt": 0.0, "erkannt_ids": [],
+                           "ausgabe": 0, "summe_ausgabe": 0.0, "ausgabe_ids": [],
+                           "bleibt": 0, "summe_bleibt": 0.0, "bleibt_ids": [], "bleibt_gruende": {}}
+    for b in sorted(buchungen, key=lambda x: (x["datum"], x["uid"])):
+        if b.get("_paypal_ausgabe"):
+            aus["ausgabe"] += 1
+            aus["summe_ausgabe"] += abs(b["betrag"])
+            aus["ausgabe_ids"].append(b["uid"])
+        elif (bleibt := b.get("_paypal_bleibt")) and b.get("_umbuchung"):
+            aus["bleibt"] += 1
+            aus["summe_bleibt"] += abs(b["betrag"])
+            aus["bleibt_ids"].append(b["uid"])
+            aus["bleibt_gruende"][bleibt["grund"]] = aus["bleibt_gruende"].get(bleibt["grund"], 0) + 1
         p = b.get("_paar")
         if not p or p.get("rolle") != "abbuchung":
             continue
@@ -371,8 +471,9 @@ def uebersicht(buchungen: list[dict[str, Any]]) -> dict[str, Any]:
         if p["herkunft"] == "erkannt":
             aus["summe_erkannt"] += abs(b["betrag"])
             aus["erkannt_ids"].append(b["uid"])
-    aus["summe_erkannt"] = round(aus["summe_erkannt"], 2)
-    aus["erkannt_ids"] = aus["erkannt_ids"][-500:]
+    for k in ("erkannt", "ausgabe", "bleibt"):
+        aus[f"summe_{k}"] = round(aus[f"summe_{k}"], 2)
+        aus[f"{k}_ids"] = aus[f"{k}_ids"][-500:]
     return aus
 
 

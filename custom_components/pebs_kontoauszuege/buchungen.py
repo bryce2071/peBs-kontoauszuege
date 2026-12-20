@@ -335,6 +335,10 @@ def kurz(b: dict[str, Any]) -> dict[str, Any]:
             # ab 1.27.0: wer das Geld wirklich bekommt, wenn es nicht die Gegenpartei ist (PayPal bucht bei Bank oder
             # Karte ab – Empfänger ist das PayPal-Konto, paypal_fuer der Händler, der es von dort bekommt)
             "empfaenger": b.get("_empfaenger") or "", "paypal_fuer": b.get("_paypal_fuer") or "",
+            # ab 1.29.0: Abbuchung von PayPal, die Finanzguru als Umbuchung führt, ohne Zahlung im PayPal-Konto –
+            # zählt als Ausgabe (paypal_ausgabe) bzw. bleibt Umbuchung mit Grund (paypal_bleibt, paare.py)
+            "paypal_ausgabe": dict(b["_paypal_ausgabe"]) if b.get("_paypal_ausgabe") else None,
+            "paypal_bleibt": dict(b["_paypal_bleibt"]) if b.get("_paypal_bleibt") else None,
             # Kassenzettel aus peBs Einkäufe (ab 1.26.0): Bon an der Kartenzahlung, Teile nach Kategorien
             "einkauf": dict(b["_einkauf"]) if b.get("_einkauf") else None,
             "bon_teil": dict(b["_bon_teil"]) if b.get("_bon_teil") else None,
