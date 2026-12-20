@@ -11,7 +11,7 @@
  */
 (() => {
   const TAG = "pebs-kontoauszuege-karte";
-  const VERSION = "1.36.0";
+  const VERSION = "1.36.1";
   if (customElements.get(TAG)) return;
   const DOMAIN = "pebs_kontoauszuege";
   const HERKUNFT = "peBs Kontoauszüge";
@@ -57,7 +57,14 @@
   const eurK = (v) => (!ok(v) ? "–" : Math.abs(v) >= 10000 ? `${zahlF(v / 1000, 0)} T€` : Math.abs(v) >= 1000 ? `${zahlF(v / 1000, 1)} T€` : `${zahlF(v, 0)} €`);
   const pct = (v, d = 0) => (ok(v) ? `${zahlF(v * 100, d)} %` : "–");
   const datum = (iso) => (iso ? `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}` : "–");
-  const datumK = (iso) => (iso ? `${iso.slice(8, 10)}.${iso.slice(5, 7)}.` : "–");
+  // Kurz ohne Jahr nur im laufenden Jahr: ein Datum ohne Jahr liest man als dieses Jahr (ab 1.36.1, vorher immer ohne)
+  const datumK = (iso) => (!iso ? "–" : iso.slice(0, 4) === String(new Date().getFullYear()) ? `${iso.slice(8, 10)}.${iso.slice(5, 7)}.` : datum(iso));
+  // Tage unter einem Diagramm: alle aus diesem Jahr „TT.MM.“, sonst alle mit Jahr „TT.MM.JJ“ (ab 1.36.1)
+  const tageAchse = (isos) => {
+    const jahr = String(new Date().getFullYear());
+    const mitJahr = isos.some((iso) => iso && iso.slice(0, 4) !== jahr);
+    return isos.map((iso) => (iso ? `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${mitJahr ? iso.slice(2, 4) : ""}` : "–"));
+  };
   // Rechnung bzw. Beleg, den eine andere peBs-Integration (peBs Assistent) einer Buchung zugeordnet hat
   const belegArt = (x) => (/rechnung|mahnung|zahlungserinnerung/i.test(x?.art || "") || !x?.art ? "Rechnung" : String(x.art));
   const belegText = (x) => [`${x.art || "Rechnung"} „${x.titel || "ohne Titel"}“`, x.datum ? `vom ${datum(x.datum)}` : "", ok(x.betrag) ? `über ${eur(x.betrag, 2)}` : "", x.hinweis ? `– ${x.hinweis}` : ""].filter(Boolean).join(" ");
@@ -203,7 +210,9 @@
       s += `<text x="${L - 5}" y="${(Y(t) + 3.5).toFixed(1)}" class="achse" text-anchor="end">${esc(yFmt(t))}</text>`;
     }
     s += `<line x1="${L}" x2="${B - R}" y1="${Y(0).toFixed(1)}" y2="${Y(0).toFixed(1)}" class="null"/>`;
-    const jedes = Math.max(1, Math.ceil(n / Math.max(1, Math.floor((B - L - R) / 44))));
+    // Platz je Beschriftung: mindestens 44 px, längere (z. B. „29.01.25“) mehr, damit sie sich nicht überlappen (ab 1.36.1)
+    const platz = Math.max(44, Math.max(...o.labels.map((l) => String(l).length)) * 5.8 + 6);
+    const jedes = Math.max(1, Math.ceil(n / Math.max(1, Math.floor((B - L - R) / platz))));
     for (let i = 0; i < n; i++) {
       const x0 = L + slot * i + (slot - bw * anzahl) / 2;
       let pos = 0;
@@ -292,10 +301,13 @@
     if (sk.lo < 0 && sk.hi > 0) s += `<line x1="${L}" x2="${B - R}" y1="${Y(0).toFixed(1)}" y2="${Y(0).toFixed(1)}" class="null"/>`;
     const nX = Math.max(2, Math.min(6, Math.floor((B - L - R) / 80)));
     const spanne = tmax - tmin;
+    // Tage mit Jahr, sobald ein Teil nicht in diesem Jahr liegt (z. B. Prognose über Neujahr) – ab 1.36.1
+    const jahrJetzt = new Date().getFullYear();
+    const mitJahr = new Date(tmin).getFullYear() !== jahrJetzt || new Date(tmax).getFullYear() !== jahrJetzt;
     for (let i = 0; i <= nX; i++) {
       const x = tmin + (spanne * i) / nX;
       const d = new Date(x);
-      const txt = spanne > 120 * 864e5 ? `${MONATE[d.getMonth()]} ${String(d.getFullYear()).slice(2)}` : `${String(d.getDate()).padStart(2, "0")}.${String(d.getMonth() + 1).padStart(2, "0")}.`;
+      const txt = spanne > 120 * 864e5 ? `${MONATE[d.getMonth()]} ${String(d.getFullYear()).slice(2)}` : `${String(d.getDate()).padStart(2, "0")}.${String(d.getMonth() + 1).padStart(2, "0")}.${mitJahr ? String(d.getFullYear()).slice(2) : ""}`;
       s += `<text x="${X(x).toFixed(1)}" y="${H - 5}" class="achse" text-anchor="${i === 0 ? "start" : i === nX ? "end" : "middle"}">${txt}</text>`;
     }
     for (const h of o.hlinien || []) {
@@ -407,7 +419,9 @@
           s += `<rect x="${26 + w * (z + 2)}" y="${16 + wt * (z + 2)}" width="${z}" height="${z}" rx="2" style="fill:${v > 0 ? `rgba(229,57,53,${st.toFixed(2)})` : "var(--divider-color)"}" data-tip="${esc(`<b>${datum(iso)}</b><br>${v > 0 ? eur(v) : "keine Ausgaben"}`)}"/>`;
           if (wt === 0 && d.getMonth() !== letzterMonat) {
             letzterMonat = d.getMonth();
-            s += `<text x="${26 + w * (z + 2)}" y="10" class="achse">${MONATE[letzterMonat]}</text>`;
+            // Geht der Kalender über Neujahr, trägt der Januar das Jahr (ab 1.36.1)
+            const jahrDran = letzterMonat === 0 && String(von).slice(0, 4) !== String(bis).slice(0, 4);
+            s += `<text x="${26 + w * (z + 2)}" y="10" class="achse">${MONATE[letzterMonat]}${jahrDran ? ` ${String(d.getFullYear()).slice(2)}` : ""}</text>`;
           }
         }
         d.setDate(d.getDate() + 1);
@@ -3934,6 +3948,7 @@
         "<b>Mitgliedsbeiträge und fremde Bestellungen (neu in 1.32):</b> Amazon zieht Prime-Beitrag und Bestellungen über dasselbe Lastschrift-Mandat ein. Der Beitrag („… AMZNPrime DE …“) bekommt jetzt nie mehr einen Artikel aus der Bestellliste, der zufällig gleich viel kostet, und eine Bestellnummer im Buchungstext gilt allein – steht sie nicht in deiner Bestellliste, wird die Buchung keinem anderen Artikel über den Betrag zugeordnet. Verträge trennt die Erkennung bei Amazon &amp; Co. nach der Art laut Buchungstext; wechselt ein Vertrag das Konto bzw. Mandat (gleicher Betrag, nahtlos), bleibt er ein Vertrag mit Kontowechsel – statt „Neu erkannt“ steht dann der Hinweis „Anderes Konto: …“.",
         "<b>Einkäufe sind keine Verträge (neu in 1.34):</b> Zahlungen für lauter verschiedene Bestellungen gelten nicht mehr als Vertrag, auch wenn Betrag und Abstand zufällig passen – etwa fünf Amazon-Käufe zu je rund 17 € alle zwei Monate (laut Bestellliste jedes Mal andere Artikel) oder Lastschriften mit jedes Mal neuer Bestellnummer und verschiedenen Beträgen. Das Lastschrift-Mandat des Händlers allein macht bei Bestellungen keinen Vertrag mehr. Ein Spar-Abo mit immer demselben Artikel und Mitgliedsbeiträge wie Prime bleiben Verträge.",
         "<b>Claude antworten und abhaken lassen (neu in 1.33):</b> Unter der letzten Antwort von Claude steht <b>Antworten</b> – das Feld öffnet sich genau dort, du musst nirgends hinspringen. Schreibst du bei einem offenen Hinweis, dass die Sache für dich erledigt oder in Ordnung ist („passt so“, „hab ich gesehen“), hakt Claude den Hinweis selbst ab, dazu offene Hinweise derselben Art mit genau demselben Titel (z. B. zwei Abos, die beide gleich teurer wurden). Unter der Antwort steht dann „… als erledigt markiert – von Claude“ mit <b>Rückgängig</b>, der Hinweis steht unter „Erledigt und ignoriert“ mit der Marke „erledigt · von Claude“, und die Rückfrage gilt auch im peBs Assistenten als gelesen. Ist eine Frage offen oder etwas unklar, hakt Claude nichts ab. Braucht peBs Assistent ab 1.68.0; mit der Zentrale (peBs-Verbund) gilt das Abhaken auch dort, wo dieselbe Sache steht.",
+        "<b>Datum mit Jahr (neu in 1.36.1):</b> Ein Datum ohne Jahr ist immer aus diesem Jahr. Liegt es in einem anderen Jahr, steht das Jahr dabei – an den Verträgen („beendet · zuletzt 15.11.2025“, „nächste 03.01.2027“, „gekündigt zum …“), bei „Nächste Abbuchung“, „tiefster Stand“ und an PayPal-Zahlungen; unter den Diagrammen kurz („12.03.25“), im Kalender trägt der Januar das Jahr. Bisher fehlte es immer, und ein Tag aus dem Vorjahr sah aus wie einer von diesem Jahr.",
         "<b>Ansicht bleibt stehen (neu in 1.25):</b> Was du antippst, bleibt an seiner Stelle auf dem Bildschirm – auch wenn die Karte neu zeichnet oder kurz lädt. Verschwindet es (etwa weil es erledigt ist), rückt das Nächste an seinen Platz. Aufgeklapptes rollt nur so weit ins Bild, dass sein Anfang zu sehen ist – nie mehr von selbst ganz nach oben. Sobald du selbst rollst, hält die Karte nichts mehr fest.",
       ]);
     }
@@ -3986,6 +4001,7 @@
           "<b>So werden Verträge erkannt (ab 1.16.0):</b> zuerst an der Nummer im Verwendungszweck – Vertrags-, Versicherungs-, Kunden- oder Ratenplannummer, die in mehreren Buchungen steht. Das klappt über alle Formate der Exporte hinweg (alte Buchungstexte mit SEPA-Angaben, Monate ohne Mandat) und auch, wenn die Nummer am Wort hängt. Steht „neu (bisher: alt)“ im Text, läuft der Vertrag unter der neuen Nummer weiter. Läuft unter einer Kundennummer ein Ratenplan mit eigener Nummer neben den Rechnungen (z. B. fürs Handy), ist er ein eigener Vertrag – Rechnungen mit ähnlichem Betrag kommen nicht hinein. Viele Versicherer ziehen alle Verträge eines Kunden mit derselben Gläubiger-ID und demselben Mandat ein: Verschiedene Nummern bleiben deshalb verschiedene Verträge (z. B. Kfz- und Zusatz-Krankenversicherung), und ein neuer Betrag zählt nur als Preisänderung, wenn die Nummer gleich ist – ohne Nummer, wenn Gläubiger und Art (Unterkategorie) passen. Jährliche Beiträge mit wechselnder Höhe (z. B. Kfz) stehen samt Vorgeschichte in einem Vertrag; ein Gehalt mit Urlaubs- und Weihnachtsgeld ist ein Vertrag mit schwankendem Betrag. Heißen mehrere Verträge gleich (z. B. nur nach dem Versicherer), hängen Art und Nummer aus dem Verwendungszweck daran, etwa „… Kfz-Versicherung 12345678“. Ohne Nummer zählen wie bisher Mandat bzw. Gegenpartei. Telefonnummern, Mandats-, End-to-End- und Bestellnummern zählen nie als Vertragsnummer.",
           "Antippen zum Umbenennen, Einordnen, Ignorieren oder als beendet bzw. gekündigt markieren. Darunter die Zahlungen der nächsten Wochen.",
           "<b>Beendet und gekündigt (neu in 1.24):</b> „Beendet“ heißt: ab der letzten Zahlung keine mehr erwarten – per Knopf an einer ausgebliebenen Zahlung (hier unter „Zahlungen der nächsten Wochen“, auf der Übersicht unter „Nächste Zahlungen“ und an den Hinweisen) oder mit dem Haken „beendet“ im aufgeklappten Vertrag und „Speichern“. Der Vertrag steht dann unter „Beendet“ mit „(von dir)“ und zählt nicht mehr bei Fixkosten, Prognose, nächsten Zahlungen und im Kalender. Kommt danach doch wieder eine Zahlung, läuft er weiter (Marke „wieder gebucht“, Hinweis mit „Trotzdem beendet“, falls es nur eine letzte Abrechnung war). <b>„Gekündigt zum“ wirkt jetzt auch:</b> Nach diesem Tag erwartet die Integration keine Zahlung mehr; ist er erreicht, steht der Vertrag unter „Beendet“. Bis dahin läuft er ohne weitere Zahlung. Eine Zahlung bis etwa einen halben Zyklus nach dem Tag (monatlich gut drei Wochen) zählt noch als letzte, etwa eine Abrechnung im Nachhinein; bucht es später weiter ab, gilt die Kündigung nicht – Marke „trotz Kündigung gebucht“ und ein wichtiger Hinweis.",
+          "<b>„beendet · zuletzt …“ (neu in 1.36.1):</b> Die Marke an einem beendeten Vertrag nennt den Tag seiner letzten Zahlung – mit Jahr, wenn er nicht aus diesem Jahr ist (vorher stand dort nur „beendet 15.11.“, auch bei einem Vertrag, der schon im Vorjahr endete).",
           "<b>Farben der Beträge (neu in 1.22):</b> Unter „Zahlungen der nächsten Wochen“ stehen Gutschriften <span class=\"plus\">grün</span>, Abbuchungen ab 100 € <span style=\"color:" + ORANGE + "\">orange</span> und ab 1.000 € <span class=\"minus\">rot</span> – wie bei den Buchungen. In der Liste der Verträge bleibt es wie bisher: Einnahmen grün, Ausgaben in der normalen Schriftfarbe.",
           "<b>Abos über PayPal (neu in 1.28):</b> Der Vertrag hängt an der Zahlung beim Händler im PayPal-Konto. Die Abbuchung von PayPal beim Girokonto ist nur die Gegenbuchung derselben Zahlung (⇄ in den Buchungen) und wird kein eigener Vertrag mehr – bisher stand ein Abo über PayPal deshalb oft zwei- oder dreimal unter „Zahlungen der nächsten Wochen“. Aufgeklappt steht beim Konto „bezahlt über …“: das Konto, von dem PayPal zuletzt abgebucht hat; dort rechnet auch die Prognose des Girokontos mit. Fehlt im Export einmal die Zahlung im PayPal-Konto, zählt die Abbuchung vom Girokonto als Zahlung des Vertrags. Das SEPA-Mandat von PayPal gilt für alle Einkäufe mit PayPal; es macht deshalb aus Abbuchungen keinen Vertrag – es zählt der Händler.",
           "<b>Zwei Abos beim selben Händler (neu in 1.28):</b> Laufen zwei gleiche Abos nebeneinander (z. B. jedes Jahr am 3. und am 10. März), bekommt jedes seine Zahlungen nach seinem Takt – auch wenn in einem Jahr eine Zahlung fehlt. Beide heißen wie der Händler; mit einem eigenen Namen (aufklappen, Name eintragen, Speichern) kannst du sie auseinanderhalten.",
@@ -4165,7 +4181,7 @@
         for (const el of this.shadowRoot.querySelectorAll('.chart[data-chart="vertragdetail"]')) {
           const v = (d.vertraege || []).find((x) => x.id === el.dataset.id);
           if (!v) continue;
-          el.innerHTML = saeulen({ breite: Math.max(260, el.clientWidth || 300), hoehe: 140, labels: v.verlauf.map((p) => datumK(p[0])), tipLabel: (i) => datum(v.verlauf[i][0]), gruppen: [{ name: "Betrag", farbe: v.richtung === "einnahme" ? "#43a047" : "#5e35b1", werte: v.verlauf.map((p) => p[1]) }] });
+          el.innerHTML = saeulen({ breite: Math.max(260, el.clientWidth || 300), hoehe: 140, labels: tageAchse(v.verlauf.map((p) => p[0])), tipLabel: (i) => datum(v.verlauf[i][0]), gruppen: [{ name: "Betrag", farbe: v.richtung === "einnahme" ? "#43a047" : "#5e35b1", werte: v.verlauf.map((p) => p[1]) }] });
         }
       }
     }
@@ -4861,7 +4877,7 @@
       const id = `v:${v.id}`;
       const auf = this._offen.has(id);
       const pa = (v.preisaenderungen || []).slice(-1)[0];
-      const status = v.status === "aktiv" ? "" : v.status === "überfällig" ? `<span class="marke rot">ausgeblieben</span>` : `<span class="marke grau">beendet ${datumK(v.letzte)}${v.beendet_eigen ? " (von dir)" : ""}</span>`;
+      const status = v.status === "aktiv" ? "" : v.status === "überfällig" ? `<span class="marke rot">ausgeblieben</span>` : `<span class="marke grau">beendet${v.beendet_eigen ? " (von dir)" : ""}${v.letzte ? ` · zuletzt ${datumK(v.letzte)}` : ""}</span>`;
       const marken = [
         status,
         v.gekuendigt ? `<span class="marke grau">gekündigt zum ${datumK(v.gekuendigt)}</span>` : "",
