@@ -40,7 +40,11 @@ SAMMELHAENDLER: tuple[tuple[str, str, re.Pattern[str]], ...] = (
 )
 # Kein Einkauf, obwohl der Händlername vorkommt: Abrechnung der Amazon-Kreditkarte, Auszahlungen an Verkäufer
 NICHT_EINKAUF = re.compile(r"visa|kreditkart|mastercard|\blbb\b|auszahlung|seller central|verkaeufer")
-AMAZON_NR = re.compile(r"\b(\d{3}-\d{7}-\d{7})\b")
+# Bestellnummer im Verwendungszweck: Artikel „302-…“, digitale Bestellungen und Beiträge „D01-…“ (ab 1.32.0)
+AMAZON_NR = re.compile(r"\b((?:\d{3}|[Dd]\d{2})-\d{7}-\d{7})\b")
+# Mitgliedsbeitrag statt Einkauf (Lastschrift „… AMZNPrime DE …“, Kreditkarte „Amazon Prim* …“): nie über den Betrag
+# einem Artikel zuordnen – sonst bekam ein Beitrag über 8,99 € einen Artikel, der zufällig 8,99 € kostete (ab 1.32.0)
+MITGLIEDSBEITRAG = re.compile(r"amznprime|amazon prim(?:e)?\s*\*")
 AUFLADUNG = re.compile(r"aufladung|top.?up|guthaben ?aufladung")
 
 FENSTER_ABBUCHUNG = (-3, 45)  # Tage nach dem Bestelldatum (Amazon bucht beim Versand ab)
@@ -263,11 +267,27 @@ def _info(zeilen: list[dict[str, Any]] | tuple[dict[str, Any], ...], art: str, e
 
 # ---------------------------------------------------------------- Zuordnung
 
+def nummern_im_text(b: dict[str, Any]) -> list[str]:
+    """Bestellnummern (Amazon) im Verwendungszweck bzw. in der Gegenpartei einer Buchung, D01-… groß geschrieben."""
+    return [nr.upper() for nr in AMAZON_NR.findall(b.get("zweck") or "") + AMAZON_NR.findall(b.get("gegenpartei") or "")]
+
+
+def ist_beitrag(b: dict[str, Any]) -> bool:
+    """Mitgliedsbeitrag laut Buchungstext (kein Einkauf)."""
+    return bool(MITGLIEDSBEITRAG.search(text_norm(f"{b.get('gegenpartei') or ''} {b.get('zweck') or ''}")))
+
+
 def zuordnen(buchungen: list[dict[str, Any]], zeilen: list[dict[str, Any]] | None,
-             eigene: list[dict[str, Any]] | None = None) -> dict[str, dict[str, Any]]:
+             eigene: list[dict[str, Any]] | None = None,
+             unbekannt: dict[str, str] | None = None) -> dict[str, dict[str, Any]]:
     """uid → Zuordnung {haendler, shop, nr, datum, artikel, mehr, art, zeilen, posten} für Buchungen von
     Sammelhändlern und ihre Umbuchungen. ``buchungen`` sind vorbereitete Buchungen (uid, datum, betrag, konto,
-    gegenpartei, zweck, _umbuchung); ``eigene`` die eigene Zuordnung der Warengruppen (für mehrdeutige Fälle)."""
+    gegenpartei, zweck, _umbuchung); ``eigene`` die eigene Zuordnung der Warengruppen (für mehrdeutige Fälle).
+
+    Ab 1.32.0: Steht eine Bestellnummer im Verwendungszweck, gilt nur sie – fehlt sie in der Bestellliste (z. B. eine
+    Bestellung aus einem anderen Amazon-Konto), wird die Buchung nicht über Betrag und Datum einem fremden Artikel
+    zugeordnet; ``unbekannt`` (falls übergeben) bekommt dann uid → Nummer. Mitgliedsbeiträge (``ist_beitrag``) bekommen
+    nie einen Artikel."""
     liste = zeilen_lesen(zeilen)
     if not liste:
         return {}
@@ -302,9 +322,14 @@ def zuordnen(buchungen: list[dict[str, Any]], zeilen: list[dict[str, Any]] | Non
         (benutzt_ab if b["betrag"] < 0 else benutzt_er).update(z["id"] for z in gewaehlt)
 
     # 1. Bestellnummer im Verwendungszweck
+    nur_nummer: set[str] = set()  # Buchungen mit Nummer oder Beitrag: nicht über den Betrag zuordnen (ab 1.32.0)
     for b, h, text in kandidaten:
         if h == "amazon":
-            nummern = AMAZON_NR.findall(b.get("zweck") or "") + AMAZON_NR.findall(b.get("gegenpartei") or "")
+            nummern = nummern_im_text(b)
+            if nummern or ist_beitrag(b):
+                nur_nummer.add(b["uid"])
+            if nummern and not any(nach_nr.get((h, nr)) for nr in nummern) and unbekannt is not None:
+                unbekannt[b["uid"]] = nummern[0]
         else:
             nummern = [nr for nr in nummern_je_haendler.get(h, []) if text_norm(nr) in text]
         for nr in nummern:
@@ -326,7 +351,7 @@ def zuordnen(buchungen: list[dict[str, Any]], zeilen: list[dict[str, Any]] | Non
 
     # 2. Betrag und Datum (Kreditkarte, PayPal, Lastschrift ohne Nummer) – nur echte Zahlungen
     for b, h, _text in kandidaten:
-        if b["uid"] in aus or b.get("_umbuchung"):
+        if b["uid"] in aus or b.get("_umbuchung") or b["uid"] in nur_nummer:
             continue
         abbuchung = b["betrag"] < 0
         von, bis = FENSTER_ABBUCHUNG if abbuchung else FENSTER_ERSTATTUNG

@@ -10,6 +10,7 @@ from typing import Any
 
 from .finanzguru import ohne_iban
 from .hilfen import kurz_id, monat, monate_zwischen, r2, text_norm
+from .verbund import deutung
 
 # Felder, die eine Buchung im Speicher hat (alles andere aus dem Export wird nicht gespeichert)
 FELDER = ("datum", "betrag", "konto", "kontostand", "gegenpartei", "zweck", "glaeubiger", "haupt", "unter", "vertrag",
@@ -404,7 +405,10 @@ def kurz(b: dict[str, Any]) -> dict[str, Any]:
             # Kassenzettel aus peBs Einkäufe (ab 1.26.0): Bon an der Kartenzahlung, Teile nach Kategorien
             "einkauf": dict(b["_einkauf"]) if b.get("_einkauf") else None,
             "bon_teil": dict(b["_bon_teil"]) if b.get("_bon_teil") else None,
-            "umbuchung_eigen": bool(b.get("_umbuchung_eigen"))}
+            "umbuchung_eigen": bool(b.get("_umbuchung_eigen")),
+            # ab 1.32.0: Bestellnummer im Buchungstext (fremd = nicht in der Bestellliste), Mitgliedsbeitrag, Deutung
+            "bestellnr": b.get("_bestellnr") or "", "bestellnr_fremd": bool(b.get("_bestellnr_fremd")),
+            "beitrag": bool(b.get("_beitrag")), "deutung": deutung(b) or ""}
 
 
 # ---------------------------------------------------------------- Belege anderer Integrationen

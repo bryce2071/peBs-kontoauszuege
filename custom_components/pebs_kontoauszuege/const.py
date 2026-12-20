@@ -6,7 +6,7 @@ from typing import Any
 
 DOMAIN = "pebs_kontoauszuege"
 NAME = "peBs Kontoauszüge"
-VERSION = "1.31.0"
+VERSION = "1.32.0"
 REPO = "https://github.com/bryce2071/peBs-kontoauszuege"
 
 # Ändert sich das Lesen des Exports so, dass alte Ergebnisse falsch wären: erhöhen → alle Exporte neu lesen
@@ -88,6 +88,13 @@ DIENST_UMBENENNEN = "umbenennen"
 DIENST_ANTWORT = "antwort"
 ANTWORTEN = ("erledigt", "ignorieren", "spaeter", "notiz", "zuruecksetzen")
 DIENST_EINSTELLUNGEN = "einstellungen"
+# peBs-Verbund (ab 1.32.0): Einträge an die Zentrale im peBs Assistenten, Status von dort, Suche nach Bezügen
+DIENST_VERBUND_EINTRAEGE = "verbund_eintraege"
+DIENST_VERBUND_STATUS = "verbund_status"
+DIENST_VERBUND_SUCHEN = "verbund_suchen"
+VERBUND_STATUS = ("offen", "erledigt", "ignoriert", "spaeter")
+VERBUND_EREIGNIS = "pebs_verbund_geaendert"  # nach jeder Auswertung: die Zentrale holt die Einträge neu
+VERBUND_ZENTRALE = ("pebs_assistent", "verbund_status")  # eigene Antworten dorthin melden
 DIENST_GOOGLE = "google_holen"  # Google-Belege aus dem Postfach holen (über den peBs Assistenten)
 
 # Ansicht der Karte: Einträge pro Seite in der Buchungsliste (Standard, wenn nichts gespeichert ist)

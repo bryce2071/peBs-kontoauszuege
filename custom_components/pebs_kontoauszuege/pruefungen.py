@@ -201,6 +201,25 @@ def vertragshinweise(vertraege: list[dict[str, Any]], stand: str) -> list[dict[s
                           f"{eur(mehr)} mehr im Jahr. Angebote vergleichen; bei Preiserhöhungen gibt es oft ein "
                           "Sonderkündigungsrecht.", datum=p["datum"], betrag=mehr, vertrag=v["id"],
                           q="sonderkuendigung"))
+        # anderes Konto bzw. neues Mandat, gleicher Vertrag (vertraege._nachfolger_zusammen, ab 1.32.0) – statt
+        # „Neu erkannt“ für den neuen und „keine Abbuchung mehr“ für den alten Teil
+        w = (v.get("kontowechsel") or [None])[-1]
+        if w and v["status"] != "beendet" and tage(w["datum"], stand) <= 180 and not v["sparen"]:
+            einnahme = v["richtung"] == "einnahme"
+            verb = "gutgeschrieben" if einnahme else "abgebucht"
+            anderes = w.get("von") != w.get("nach")
+            titel = f"{'Anderes Konto' if anderes else 'Neues Lastschrift-Mandat'}: {v['name']}"
+            if anderes:
+                text = (f"{v['name']} ({eur(v['betrag'])} {v['zyklus']}) wird seit {d(w['datum'])} "
+                        f"{'auf' if einnahme else 'vom'} Konto „{w.get('nach')}“ {verb}, bis {d(w['bis'])} "
+                        f"{'auf' if einnahme else 'von'} „{w.get('von')}“. Der Vertrag läuft weiter, nur das Konto ist "
+                        "neu. Hast du das nicht selbst umgestellt, beim Empfänger nachfragen.")
+            else:
+                text = (f"{v['name']} ({eur(v['betrag'])} {v['zyklus']}) wird seit {d(w['datum'])} mit einem neuen "
+                        f"Lastschrift-Mandat {verb} (Konto „{w.get('nach')}“). Der Vertrag läuft weiter. Hast du "
+                        "nichts geändert, beim Empfänger nachfragen.")
+            aus.append(_h("kontowechsel", (v["id"], w["datum"]), "info", "Verträge", titel, text, datum=w["datum"],
+                          betrag=v["betrag"], vertrag=v["id"]))
         if v["status"] != "beendet" and tage(v["erste"], stand) <= 90 and v["richtung"] == "ausgabe" \
                 and not v["sparen"] and v["sicherheit"] != "niedrig":
             aus.append(_h("neu", v["id"], "info", "Verträge", f"Neu erkannt: {v['name']}",

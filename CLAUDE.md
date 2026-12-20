@@ -173,6 +173,31 @@
   `tests/test_einkaeufe.py` (erfundene Daten). peBs Kostenaufstellung (ab 1.7.0) liest `einkauf` und `bon_teil` der
   Buchungen (Kassenzettel und Beleg derselben Zahlung zählen dort einmal) und bildet `einkaeufe.teile_berechnen` nach
   (`logik._anteil_buchung`: Teil = Artikel seiner Kategorie, „“ = Kategorie der Buchung) – ändert sich das, dort mitziehen.
+- Mitgliedsbeiträge, fremde Bestellungen, Kontowechsel (ab 1.32.0): `bestellungen.zuordnen` – eine Bestellnummer im
+  Verwendungszweck (`AMAZON_NR`, auch digitale „D01-…“) gilt allein; fehlt sie in der Bestellliste, keine Zuordnung
+  über Betrag und Datum (Parameter `unbekannt` bekommt uid → Nummer). `MITGLIEDSBEITRAG` („AMZNPrime“, „Amazon Prim*“)
+  bekommt nie einen Artikel. `gesamt.bestellungen_anwenden` setzt `_bestellnr`, `_bestellnr_fremd`, `_beitrag`; gemerkt in
+  `daten["bestellungen"]` (`unbekannt`, `ab` = erste Bestellung der Bestellliste). `vertraege.zweck_art` (Verwendungszweck
+  ohne Wörter mit Ziffern) teilt bei Sammelhändlern die Gruppe (`…|za:<art>`, Familie bleibt) – Beitrag und Bestellungen
+  über dasselbe Mandat vermischen sich nicht mehr. `_nachfolger_zusammen`: gleicher Preis (±1 %) = keine Preisänderung;
+  anderes Konto bzw. andere Gruppe = `kontowechsel` [{datum, bis, von, nach, mandat}] am Vertrag; „online & handel“
+  (allgemeine Kategorie der Sammelhändler) zählt in `_gleiche_art` als allgemein. Hinweis `kontowechsel` („Anderes
+  Konto: …“ bzw. „Neues Lastschrift-Mandat: …“, 180 Tage) statt „Neu erkannt“. Tests: `tests/test_kontowechsel.py`.
+- Details unter Hinweisen (ab 1.32.0): `verbund.vertrag_extras` setzt am Vertrag `deutung` (Tabelle `verbund.DEUTUNG`:
+  was ein Buchungstext bei Sammelhändlern/PayPal bedeutet), `zweck_letzter`, `bestellkonto` (je Gläubiger+Mandat:
+  Bestellungen mit Nummer seit `ab` bekannt/unbekannt → eigenes oder vermutlich anderes Konto beim Händler).
+  `buchungen.kurz` liefert `bestellnr`, `bestellnr_fremd`, `beitrag`, `deutung`. Karte: `_hinweisDetailsHtml`
+  (Kurzzeile „Details: …“, aufgeklappt `_offen` „hd:<id>“, Buchungen lazy über `_hdLaden` mit `_hinweisFilter`).
+  Sprung `?pebs_hinweis=<id>` (Tab Prüfungen, Details offen) und `?pebs_vertrag=<id>` (Buchungen des Vertrags).
+- peBs-Verbund (ab 1.32.0, Zentrale im peBs Assistenten ab 1.68.0, Beschreibung dort in `docs/verbund.md`):
+  `verbund.hinweis_bezuege` setzt je Hinweis `bezuege` („buchung:<uid>“, „vertrag:<id>“, „bestellnr:<Nr>“,
+  schwach „haendler:…“, „konto:…“) und `schluessel` (= `PebsWeitergeben.schluessel` mit Quelle „peBs Kontoauszüge“ und
+  id „hinweis:<id>“, `verbund.wg_schluessel`). Dienste: `verbund_eintraege` (Hinweise mit `status`
+  offen|erledigt|ignoriert|spaeter, `thema` = Art, `link` {karte, parameter}), `verbund_status` (aus der Zentrale – setzt
+  die Antwort mit `verbund` {von, von_name, status, zeit}, meldet nicht zurück), `verbund_suchen` (`verbund.suchen`:
+  Buchungen/Verträge zu Bezügen). Eigene Antworten meldet `koordinator._verbund_melden` an `pebs_assistent.verbund_status`;
+  nach jeder Auswertung Ereignis `pebs_verbund_geaendert`. Karte: gemeinsamer Baustein `PebsVerbund` (gleich in allen
+  peBs-Karten, nach „Weitergeben“) unter jedem Hinweis; Marke „erledigt in … am …“ aus `antwort.verbund`.
 
 ## Position halten (gemeinsamer Baustein)
 

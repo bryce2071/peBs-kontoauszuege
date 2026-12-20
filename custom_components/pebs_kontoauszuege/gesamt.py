@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from . import auswertung, bestellungen, einkaeufe, google as google_belege, paare, pruefungen, vertraege, wissen
+from . import auswertung, bestellungen, einkaeufe, google as google_belege, paare, pruefungen, verbund, vertraege, wissen
 from .buchungen import aktiv, auszuege_liste, echt, empfaenger_namen, fuer_analyse, salden
 from .hilfen import name_norm, plus_tage, r2, tage, text_norm
 from .kategorien import (
@@ -39,17 +39,32 @@ def bestellungen_anwenden(aus: list[dict[str, Any]], anpassungen: dict[str, Any]
     None) und alt (letzte Zuordnung, falls die Bestellliste gerade nicht erreichbar ist). Schreibt neu, kategorien
     und unzuverlaessig zurück."""
     eigene_wg = anpassungen.get("warengruppen") or []
+    vorhanden = {b["uid"] for b in aus}
+    unbekannt: dict[str, str] = {}
     if bestell.get("zeilen") is not None:
-        zuordnung = bestellungen.zuordnen(aus, bestell["zeilen"], eigene_wg)
+        zuordnung = bestellungen.zuordnen(aus, bestell["zeilen"], eigene_wg, unbekannt)
+        # ab wann die Bestellliste Bestellungen kennt – davor fehlen Nummern zwangsläufig (für „wessen Konto?“)
+        daten = [z["datum"] for z in bestellungen.zeilen_lesen(bestell["zeilen"])]
+        bestell["ab_neu"] = min(daten) if daten else None
     else:
-        vorhanden = {b["uid"] for b in aus}
         zuordnung = {u: i for u, i in (bestell.get("alt") or {}).items() if u in vorhanden and isinstance(i, dict)}
+        unbekannt = {u: n for u, n in (bestell.get("alt_unbekannt") or {}).items()
+                     if u in vorhanden and isinstance(n, str)}
+        bestell["ab_neu"] = bestell.get("alt_ab")
     bestell["neu"] = zuordnung
+    bestell["unbekannt_neu"] = unbekannt
     kategorien: dict[str, str | None] = {}
     for b in aus:
         h = bestellungen.haendler_buchung(b)
         if h:
             b["_shop"] = h
+            nummern = bestellungen.nummern_im_text(b) if h == "amazon" else []
+            if nummern:
+                b["_bestellnr"] = nummern[0]
+            if b["uid"] in unbekannt:
+                b["_bestellnr_fremd"] = unbekannt[b["uid"]]
+            if bestellungen.ist_beitrag(b):
+                b["_beitrag"] = True
         info = zuordnung.get(b["uid"])
         if not info:
             continue
@@ -346,6 +361,9 @@ def berechnen(bestand: dict[str, dict[str, Any]], kontext: dict[str, Any]) -> di
                 + pruefungen.ausreisser(kat, buchungen, stand))
     pruefungen.antworten_anwenden(hinweise, kontext.get("antworten") or {}, heute)
     hinweise = pruefungen.sortieren(hinweise)
+    # peBs-Verbund (ab 1.32.0): Angaben unter dem Hinweis (Deutung, wessen Konto) und Bezüge für die Zentrale
+    verbund.vertrag_extras(liste, buchungen, bestell.get("ab_neu") if bestell is not None else None)
+    verbund.hinweis_bezuege(hinweise, liste, buchungen)
 
     # Kennzahlen
     laufend = monate[-1] if monate else {}
@@ -436,6 +454,8 @@ def berechnen(bestand: dict[str, dict[str, Any]], kontext: dict[str, Any]) -> di
         "_einkauf_zuordnung": einkauf.get("neu") if einkauf is not None else None,
         "_bekannte_vertraege": bekannt,
         "_bestell_zuordnung": bestell.get("neu") if bestell is not None else None,
+        "_bestell_unbekannt": bestell.get("unbekannt_neu") if bestell is not None else None,
+        "_bestell_ab": bestell.get("ab_neu") if bestell is not None else None,
         "_buchungen": buchungen,
     }
 

@@ -38,12 +38,16 @@ from .const import (
     DIENST_REGEL,
     DIENST_WARENGRUPPE,
     DIENST_UMBENENNEN,
+    DIENST_VERBUND_EINTRAEGE,
+    DIENST_VERBUND_STATUS,
+    DIENST_VERBUND_SUCHEN,
     DIENST_VERTRAG,
     DOMAIN,
     KARTE_URL,
     PRO_SEITE_MAX,
     PRO_SEITE_MIN,
     STATIC_URL,
+    VERBUND_STATUS,
 )
 from .koordinator import Kontoauszuege
 
@@ -121,6 +125,14 @@ SCHEMA_GOOGLE = vol.Schema({vol.Optional("neu", default=False): cv.boolean,
                             vol.Optional("warten", default=False): cv.boolean})
 SCHEMA_ANTWORT = vol.Schema({vol.Required("hinweis_id"): cv.string, vol.Required("antwort"): vol.In(ANTWORTEN),
                              vol.Optional("notiz"): cv.string})
+# peBs-Verbund (ab 1.32.0): Aufrufe der Zentrale im peBs Assistenten
+SCHEMA_VERBUND_STATUS = vol.Schema({
+    vol.Required("id"): cv.string, vol.Required("status"): vol.In(VERBUND_STATUS),
+    vol.Required("von"): cv.string, vol.Optional("von_name"): cv.string, vol.Optional("notiz"): cv.string,
+}, extra=vol.REMOVE_EXTRA)
+SCHEMA_VERBUND_SUCHEN = vol.Schema({
+    vol.Required("bezuege"): vol.All(cv.ensure_list, vol.Length(max=300), [cv.string]),
+}, extra=vol.REMOVE_EXTRA)
 
 
 def _ka(hass: HomeAssistant) -> Kontoauszuege:
@@ -223,6 +235,16 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     async def _einstellungen(call: ServiceCall) -> ServiceResponse:
         return await _ka(hass).async_einstellungen(dict(call.data))
 
+    async def _verbund_eintraege(call: ServiceCall) -> ServiceResponse:
+        return _ka(hass).verbund_eintraege()
+
+    async def _verbund_status(call: ServiceCall) -> ServiceResponse:
+        d = call.data
+        return await _ka(hass).async_verbund_status(d["id"], d["status"], d["von"], d.get("von_name"), d.get("notiz"))
+
+    async def _verbund_suchen(call: ServiceCall) -> ServiceResponse:
+        return _ka(hass).verbund_suchen(list(call.data["bezuege"]))
+
     def anmelden(name: str, funktion: Any, schema: vol.Schema | None, antwort: SupportsResponse) -> None:
         hass.services.async_register(DOMAIN, name, funktion, schema=schema, supports_response=antwort)
 
@@ -242,6 +264,9 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     anmelden(DIENST_ANTWORT, _antwort, SCHEMA_ANTWORT, optional)
     anmelden(DIENST_EINSTELLUNGEN, _einstellungen, SCHEMA_EINSTELLUNGEN, optional)
     anmelden(DIENST_GOOGLE, _google, SCHEMA_GOOGLE, optional)
+    anmelden(DIENST_VERBUND_EINTRAEGE, _verbund_eintraege, None, nur)
+    anmelden(DIENST_VERBUND_STATUS, _verbund_status, SCHEMA_VERBUND_STATUS, optional)
+    anmelden(DIENST_VERBUND_SUCHEN, _verbund_suchen, SCHEMA_VERBUND_SUCHEN, nur)
     return True
 
 

@@ -11,7 +11,7 @@
  */
 (() => {
   const TAG = "pebs-kontoauszuege-karte";
-  const VERSION = "1.31.0";
+  const VERSION = "1.32.0";
   if (customElements.get(TAG)) return;
   const DOMAIN = "pebs_kontoauszuege";
   const HERKUNFT = "peBs Kontoauszüge";
@@ -527,6 +527,18 @@
     .hinweis.hoch { border-color:${ROT}; } .hinweis.mittel { border-color:#fb8c00; } .hinweis.zu { opacity:.55; }
     .hinweis .ht { font-weight:600; font-size:.9rem; }
     .hinweis .hx { font-size:.84rem; margin:3px 0; }
+    .h-details { margin:6px 0 0; font-size:.84rem; }
+    .h-details .h-dkopf { display:flex; align-items:flex-start; gap:6px; padding:5px 8px; border-radius:8px; cursor:pointer; border:1px solid var(--divider-color); background:var(--card-background-color); }
+    .h-details .h-dkopf ha-icon { --mdc-icon-size:18px; flex:none; color:var(--primary-color); }
+    .h-details .h-dkopf span { flex:1; min-width:0; overflow-wrap:anywhere; }
+    .h-details .h-dinhalt { margin:6px 0 0 10px; padding-left:10px; border-left:2px solid var(--divider-color); display:flex; flex-direction:column; gap:6px; }
+    .h-details .h-fakten { display:grid; grid-template-columns:minmax(110px, max-content) 1fr; gap:3px 10px; }
+    .h-details .h-fakten > div:nth-child(odd) { color:var(--secondary-text-color); }
+    .h-details .h-fakten > div { overflow-wrap:anywhere; }
+    .h-details .h-buchung { padding:5px 0; border-top:1px dashed var(--divider-color); }
+    .h-details .h-buchung .h-text { font-family:var(--code-font-family, monospace); font-size:.78rem; overflow-wrap:anywhere; margin:2px 0; }
+    .h-details .h-buchung .warn { color:#fb8c00; }
+    @media (max-width: 520px) { .h-details .h-fakten { grid-template-columns:1fr; } .h-details .h-fakten > div:nth-child(odd) { margin-top:4px; } }
     .knoepfe { display:flex; gap:6px; flex-wrap:wrap; margin-top:4px; }
     button.k, .knoepfe button { font:inherit; font-size:.8rem; border:1px solid var(--divider-color); background:var(--card-background-color); color:var(--primary-text-color); border-radius:14px; padding:4px 10px; cursor:pointer; }
     button.k.haupt { background:var(--primary-color); color:var(--text-primary-color, #fff); border-color:var(--primary-color); }
@@ -2719,6 +2731,230 @@
     @media print { .pebs-wg { display:none !important; } }`;
   // ------------------------------------------------------------------ Ende „Weitergeben“
 
+  // ------------------------------------------------------------------ Verbund (gleich in allen peBs-Karten)
+  // peBs-Verbund: Unter jedem Eintrag (Meldung, Hinweis, Aufgabe, Frage …) steht eingeklappt eine Kurzzeile „Dazu in
+  // anderen Integrationen: …“ – was die Zentrale im peBs Assistenten (Dienst zusammenhang, ab Assistent 1.68.0) zu
+  // diesem Eintrag in den anderen peBs-Integrationen findet: dieselbe Sache dort (mit Stand), Buchungen, Bestellungen,
+  // Dokumente, Mails, Claude-Fragen und Aufgaben. Antippen klappt alles auf, „Öffnen“ springt zum Eintrag. Wurde
+  // dieselbe Sache woanders erledigt, steht darunter „Erledigt in … am …“. Ohne die Zentrale fehlt die Zeile; findet
+  // sie nichts, auch.
+  // Karte: PebsVerbund.html(karte, { herkunft, id, schluessel, bezuege }) gibt die Zeile als HTML zurück – herkunft =
+  // Domain der Integration, id = Kennung des Eintrags dort, schluessel = Schlüssel aus „Weitergeben“
+  // (PebsWeitergeben.schluessel, daran hängen Claude-Fragen und Aufgaben), bezuege = Liste „art:wert“ (buchung:…,
+  // vertrag:…, bestellnr:…, vertragsnr:…, paperless:…, mail:…; Beschreibung in docs/verbund.md im Repo
+  // peBs-Assistent). Die Kurzzeilen aller gezeigten Einträge holt der Baustein gesammelt mit einem Aufruf kurz nach
+  // dem Zeichnen (gemerkt PebsVerbund.MERKEN_MS), das Aufgeklappte beim Antippen. Er zeichnet nur seine eigene Zeile
+  // neu – die Karte muss dafür nichts tun. Klicks fängt er an this.shadowRoot ab (Erfassungsphase).
+  class PebsVerbund {
+    static html(karte, e) {
+      if (!karte || !e || !e.herkunft || !e.id || !PebsVerbund.da(karte)) return "";
+      const k = PebsVerbund.schluessel(e);
+      PebsVerbund.eintraege.set(k, {
+        herkunft: String(e.herkunft), id: String(e.id), schluessel: e.schluessel ? String(e.schluessel) : "",
+        bezuege: (Array.isArray(e.bezuege) ? e.bezuege : []).map(String).slice(0, 80),
+      });
+      PebsVerbund.binden(karte);
+      PebsVerbund.planen(karte, k);
+      return `<div class="pebs-vb" data-pebs-vb="${k}">${PebsVerbund.zeile(k)}</div>`;
+    }
+
+    static da(karte) {
+      const s = karte && karte._hass && karte._hass.services;
+      return !!(s && s.pebs_assistent && s.pebs_assistent.zusammenhang);
+    }
+
+    static schluessel(e) {
+      const s = `${e.herkunft}|${e.id}`;
+      let h = 0x811c9dc5;
+      for (let i = 0; i < s.length; i += 1) {
+        h ^= s.charCodeAt(i);
+        h = Math.imul(h, 0x01000193) >>> 0;
+      }
+      return `v${h.toString(36)}`;
+    }
+
+    // Kurzzeile (zugeklappt) bzw. alles (aufgeklappt)
+    static zeile(k) {
+      const esc = PebsVerbund.esc;
+      const r = PebsVerbund.cache.get(k);
+      if (!r || !r.daten) return "";
+      const d = r.daten;
+      const erledigt = d.erledigt && d.erledigt.text
+        ? `<div class="pebs-vb-erledigt"><ha-icon icon="mdi:check-circle-outline"></ha-icon><span>${esc(d.erledigt.text)}</span></div>` : "";
+      if (!d.anzahl) return erledigt;
+      const auf = PebsVerbund.offen.has(k);
+      const kopf = `<div class="pebs-vb-kopf" data-pebs-vb-auf="${k}" role="button" tabindex="0" title="${auf ? "Zuklappen" : "Alles zeigen, was die anderen peBs-Integrationen dazu wissen"}">`
+        + `<ha-icon icon="mdi:link-variant"></ha-icon><span><b>Dazu in anderen Integrationen:</b> ${esc(d.kurz || `${d.anzahl} Treffer`)}</span>`
+        + `<ha-icon class="pebs-vb-pfeil" icon="mdi:chevron-${auf ? "up" : "down"}"></ha-icon></div>`;
+      return kopf + erledigt + (auf ? `<div class="pebs-vb-inhalt">${PebsVerbund.voll(k)}</div>` : "");
+    }
+
+    static voll(k) {
+      const esc = PebsVerbund.esc;
+      const r = PebsVerbund.cache.get(k);
+      const v = r && r.voll;
+      if (!v) return `<div class="pebs-vb-klein">${r && r.vollFehler ? esc(r.vollFehler) : "Wird geladen …"}</div>`;
+      const gruppen = v.gruppen || [];
+      if (!gruppen.length) return `<div class="pebs-vb-klein">Nichts mehr gefunden.</div>`;
+      return gruppen.map((g) => `<div class="pebs-vb-gruppe"><div class="pebs-vb-gname">${g.icon ? `<ha-icon icon="${esc(g.icon)}"></ha-icon>` : ""}${esc(g.name || g.domain || "")}</div>`
+        + (g.treffer || []).map((t) => {
+          const stand = t.status_text ? `<span class="pebs-vb-stand${t.status && t.status !== "offen" ? " zu" : ""}">${esc(t.status_text)}</span>` : "";
+          const link = t.link && t.link.pfad ? `<a href="#" data-pebs-vb-link="${esc(t.link.pfad)}" title="Dort öffnen">Öffnen</a>` : "";
+          return `<div class="pebs-vb-treffer"><div class="pebs-vb-titel">${esc(t.titel || "")}${stand}${link}</div>${t.text ? `<div class="pebs-vb-text">${esc(t.text)}</div>` : ""}</div>`;
+        }).join("") + "</div>").join("");
+    }
+
+    // Kurzzeilen gesammelt holen: alle Einträge der Karte ohne frische Antwort mit einem Aufruf
+    static planen(karte, k) {
+      const r = PebsVerbund.cache.get(k);
+      if (r && (r.laedt || Date.now() - r.zeit < PebsVerbund.MERKEN_MS)) return;
+      PebsVerbund.wartend.add(k);
+      PebsVerbund.karteZuletzt = karte;
+      clearTimeout(PebsVerbund.uhr);
+      PebsVerbund.uhr = setTimeout(() => PebsVerbund.laden(), 80);
+    }
+
+    static async laden() {
+      const karte = PebsVerbund.karteZuletzt;
+      const hass = karte && karte._hass;
+      const keys = [...PebsVerbund.wartend].slice(0, 120);
+      PebsVerbund.wartend.clear();
+      if (!hass || typeof hass.callWS !== "function" || !keys.length) return;
+      const liste = keys.map((k) => ({ ref: k, ...PebsVerbund.eintraege.get(k) })).filter((e) => e.herkunft);
+      keys.forEach((k) => PebsVerbund.cache.set(k, { ...(PebsVerbund.cache.get(k) || {}), laedt: true, zeit: Date.now() }));
+      let antwort = null;
+      try {
+        const w = await hass.callWS({ type: "call_service", domain: "pebs_assistent", service: "zusammenhang", service_data: { eintraege: liste }, return_response: true });
+        antwort = (w && w.response && w.response.eintraege) || {};
+      } catch (x) {
+        antwort = {};
+      }
+      keys.forEach((k) => {
+        const alt = PebsVerbund.cache.get(k) || {};
+        PebsVerbund.cache.set(k, { ...alt, laedt: false, zeit: Date.now(), daten: antwort[k] || { anzahl: 0 }, voll: alt.voll && antwort[k] ? alt.voll : null });
+        PebsVerbund.zeichnen(k);
+      });
+    }
+
+    static async vollLaden(karte, k) {
+      const hass = karte && karte._hass;
+      const e = PebsVerbund.eintraege.get(k);
+      if (!hass || !e) return;
+      try {
+        const w = await hass.callWS({ type: "call_service", domain: "pebs_assistent", service: "zusammenhang", service_data: { eintraege: [{ ref: k, ...e }], voll: true }, return_response: true });
+        const d = w && w.response && w.response.eintraege && w.response.eintraege[k];
+        const alt = PebsVerbund.cache.get(k) || {};
+        PebsVerbund.cache.set(k, { ...alt, daten: d || alt.daten, voll: d || { gruppen: [] }, vollFehler: "", zeit: Date.now() });
+      } catch (x) {
+        const alt = PebsVerbund.cache.get(k) || {};
+        PebsVerbund.cache.set(k, { ...alt, vollFehler: `Nicht geladen: ${x.message || x}` });
+      }
+      PebsVerbund.zeichnen(k);
+    }
+
+    // nur die eigene Zeile neu zeichnen – in allen Karten, die sie zeigen
+    static zeichnen(k) {
+      for (const karte of PebsVerbund.karten) {
+        const w = karte.shadowRoot;
+        if (!w || typeof w.querySelectorAll !== "function") continue;
+        w.querySelectorAll(`[data-pebs-vb="${k}"]`).forEach((el) => { el.innerHTML = PebsVerbund.zeile(k); });
+      }
+    }
+
+    static binden(karte) {
+      PebsVerbund.karten.add(karte);
+      const w = karte.shadowRoot;
+      if (!w || typeof w.addEventListener !== "function") return;
+      if (!w.__pebsVbBlatt) {
+        try {
+          w.__pebsVbBlatt = new CSSStyleSheet();
+          w.__pebsVbBlatt.replaceSync(PebsVerbund.STIL);
+        } catch (x) {
+          w.__pebsVbBlatt = "ohne";
+        }
+      }
+      if (w.__pebsVbBlatt !== "ohne" && Array.isArray(w.adoptedStyleSheets) && !w.adoptedStyleSheets.includes(w.__pebsVbBlatt)) {
+        try {
+          w.adoptedStyleSheets = [...w.adoptedStyleSheets, w.__pebsVbBlatt];
+        } catch (x) {
+          /* ohne eigenen Stil */
+        }
+      }
+      if (w.__pebsVbAn) return;
+      w.__pebsVbAn = true;
+      const handeln = (ev) => {
+        const t = ev.target && ev.target.closest ? ev.target : null;
+        if (!t) return;
+        const link = t.closest("[data-pebs-vb-link]");
+        const auf = link ? null : t.closest("[data-pebs-vb-auf]");
+        if (!link && !auf) return;
+        if (ev.type === "keydown" && ev.key !== "Enter" && ev.key !== " ") return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        if (link) {
+          PebsVerbund.navigieren(link.dataset.pebsVbLink);
+          return;
+        }
+        const k = auf.dataset.pebsVbAuf;
+        if (PebsVerbund.offen.has(k)) PebsVerbund.offen.delete(k);
+        else {
+          PebsVerbund.offen.add(k);
+          const r = PebsVerbund.cache.get(k);
+          if (!r || !r.voll) PebsVerbund.vollLaden(karte, k);
+        }
+        PebsVerbund.zeichnen(k);
+      };
+      w.addEventListener("click", handeln, true);
+      w.addEventListener("keydown", handeln, true);
+    }
+
+    static navigieren(pfad) {
+      if (!pfad) return;
+      window.history.pushState(null, "", pfad);
+      window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
+    }
+
+    // nach einer eigenen Antwort (Erledigt, Ignorieren …): Kurzzeilen neu holen
+    static vergessen() {
+      PebsVerbund.cache.clear();
+    }
+
+    static esc(s) {
+      return String(s === null || s === undefined ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    }
+  }
+  PebsVerbund.MERKEN_MS = 120000;
+  PebsVerbund.eintraege = new Map(); // Schlüssel → { herkunft, id, schluessel, bezuege }
+  PebsVerbund.cache = new Map(); // Schlüssel → { zeit, laedt, daten, voll, vollFehler }
+  PebsVerbund.offen = new Set();
+  PebsVerbund.wartend = new Set();
+  PebsVerbund.karten = new Set();
+  PebsVerbund.karteZuletzt = null;
+  PebsVerbund.uhr = null;
+  PebsVerbund.STIL = `.pebs-vb { margin:6px 0 0; font-size:.85rem; line-height:1.35; }
+    .pebs-vb:empty { display:none; }
+    .pebs-vb .pebs-vb-kopf { display:flex; align-items:flex-start; gap:6px; padding:5px 8px; border-radius:8px; cursor:pointer;
+      border:1px dashed var(--divider-color, #ddd); color:var(--secondary-text-color, #727272); -webkit-user-select:none; user-select:none; }
+    .pebs-vb .pebs-vb-kopf:hover { background:rgba(var(--rgb-primary-color, 3, 169, 244), .06); }
+    .pebs-vb .pebs-vb-kopf:focus-visible { outline:2px solid var(--primary-color, #03a9f4); outline-offset:1px; }
+    .pebs-vb .pebs-vb-kopf b { color:var(--primary-text-color, #212121); font-weight:600; }
+    .pebs-vb .pebs-vb-kopf > span { flex:1; min-width:0; overflow-wrap:anywhere; }
+    .pebs-vb ha-icon { --mdc-icon-size:16px; width:16px; height:16px; display:inline-flex; flex:none; margin:1px 0 0; }
+    .pebs-vb .pebs-vb-kopf > ha-icon:first-child { color:var(--primary-color, #03a9f4); }
+    .pebs-vb .pebs-vb-erledigt { display:flex; align-items:center; gap:6px; margin:4px 2px 0; color:var(--success-color, #43a047); font-size:.82rem; }
+    .pebs-vb .pebs-vb-inhalt { margin:4px 0 0 10px; padding-left:10px; border-left:2px solid var(--divider-color, #ddd); display:flex; flex-direction:column; gap:8px; }
+    .pebs-vb .pebs-vb-gname { display:flex; align-items:center; gap:5px; font-weight:600; font-size:.8rem; color:var(--secondary-text-color, #727272);
+      text-transform:none; margin-bottom:2px; }
+    .pebs-vb .pebs-vb-treffer { padding:3px 0; }
+    .pebs-vb .pebs-vb-titel { display:flex; flex-wrap:wrap; align-items:baseline; gap:6px; color:var(--primary-text-color, #212121); overflow-wrap:anywhere; }
+    .pebs-vb .pebs-vb-titel a { color:var(--primary-color, #03a9f4); text-decoration:none; font-size:.8rem; cursor:pointer; }
+    .pebs-vb .pebs-vb-text { font-size:.8rem; color:var(--secondary-text-color, #727272); white-space:pre-line; overflow-wrap:anywhere; }
+    .pebs-vb .pebs-vb-stand { font-size:.72rem; padding:0 6px; border-radius:8px; border:1px solid var(--warning-color, #ffa600); color:var(--warning-color, #ffa600); }
+    .pebs-vb .pebs-vb-stand.zu { border-color:var(--success-color, #43a047); color:var(--success-color, #43a047); }
+    .pebs-vb .pebs-vb-klein { font-size:.8rem; color:var(--secondary-text-color, #727272); }
+    @media print { .pebs-vb { display:none !important; } }`;
+  // ------------------------------------------------------------------ Ende „Verbund“
+
   // ------------------------------------------------------------------ Karte
   class KontoauszuegeKarte extends HTMLElement {
     constructor() {
@@ -2820,6 +3056,27 @@
        würde jedes Neuladen der Daten die eigene Suche wieder überschreiben. */
     _sprungLesen(zeichnen = true) {
       const q = new URLSearchParams(location.search);
+      // ab 1.32.0 (peBs-Verbund): ?pebs_hinweis=… öffnet den Hinweis im Tab „Prüfungen“ mit Details, ?pebs_vertrag=…
+      // zeigt die Buchungen eines Vertrags
+      const hid = (q.get("pebs_hinweis") || "").trim().slice(0, 80);
+      const vid = (q.get("pebs_vertrag") || "").trim().slice(0, 40);
+      if ((hid || vid) && location.pathname + location.search !== this._sprungZuletzt) {
+        this._sprungZuletzt = location.pathname + location.search;
+        if (hid) {
+          this._tab = "pruefungen";
+          this._offen.add(`hd:${hid}`);
+          const h = (this._d?.hinweise || []).find((x) => x.id === hid);
+          if (h) this._hdLaden(h);
+          else this._hdWartet = hid;
+          if (zeichnen && this._d) this._neuZeichnen();
+          requestAnimationFrame(() => PebsPosition.zeigen(this.shadowRoot.querySelector(`[data-hinweis="${CSS.escape(hid)}"]`), { oben: true }));
+        } else {
+          this._filterSetzen({ vertrag: vid, zeitraum: "alle" });
+          this._tab = "buchungen";
+          if (zeichnen && this._d) this._neuZeichnen();
+        }
+        return;
+      }
       const suche = (q.get("pebs_suche") || "").trim().slice(0, 120);
       const schluessel = suche ? location.pathname + location.search : "";
       if (!suche || schluessel === this._sprungZuletzt) return;
@@ -2851,6 +3108,14 @@
         this._fehler = `Daten nicht lesbar: ${e.message || e}`;
       }
       if (!hintergrund) this._sprungLesen(false);
+      if (this._hdWartet && this._d) {
+        const h = (this._d.hinweise || []).find((x) => x.id === this._hdWartet);
+        this._hdWartet = null;
+        if (h) {
+          this._hdLaden(h);
+          requestAnimationFrame(() => PebsPosition.zeigen(this.shadowRoot.querySelector(`[data-hinweis="${CSS.escape(h.id)}"]`), { oben: true }));
+        }
+      }
       if (hintergrund && this._d && this._beschaeftigt()) {
         this._nachholen(true);
         return;
@@ -3178,6 +3443,7 @@
     async _a_antwort(hid, antwort) {
       try {
         await this._dienst("antwort", { hinweis_id: hid, antwort });
+        PebsVerbund.vergessen(); // die Zentrale erledigt dasselbe in den anderen Integrationen
         await this._laden();
       } catch (e) {
         this._meldung(`Speichern fehlgeschlagen: ${e.message || e}`);
@@ -3604,6 +3870,9 @@
         "<b>Kassenzettel (neu in 1.26):</b> Mit peBs Einkäufe hängt an der Kartenzahlung der Kassenzettel mit den Artikeln (Marke „Kassenzettel“, aufgeklappt Laden, Artikel, Aufteilung und Sprung nach peBs Einkäufe), und für die Auswertung zählt die Buchung nach den Kategorien der Artikel aufgeteilt. Die Suche findet auch Artikel vom Bon („milch“). Einzelheiten im Tab „Kategorien“ unter „So funktioniert's“.",
         "<b>Rechnungen:</b> Der peBs Assistent gleicht jede hochgeladene Rechnung mit den Buchungen hier ab – auch Lastschriften und Zahlungen mit abweichendem Betrag (Mahngebühr, Skonto, Teilzahlungen), wenn die Rechnungsnummer im Verwendungszweck steht. Gefundene Zahlungen tragen hinter dem Namen „Rechnung“ und zeigen aufgeklappt das Dokument mit Link (Dienst <code>belege</code>).",
         "<b>Weitergeben und fragen:</b> Unter jeder aufgeklappten Buchung (auch im Auszug), jedem Vertrag, jedem Hinweis und jeder Steuer-Art stehen <b>Kopieren</b>, <b>Teilen</b> (an eine App, z. B. WhatsApp oder E-Mail – in der Android-App von Home Assistant erscheint „Teilen mit …“, dort „Nur einmal“ wählen), <b>Als Aufgabe</b> (Formular „Neue Aufgabe“ von peBs Familienaufgaben, vorausgefüllt über dieser Seite) und <b>Claude fragen</b> (die Frage geht samt Eintrag an den peBs Assistenten; die Antwort steht darunter – mit Token sofort, sonst beim nächsten Lauf).",
+        "<b>Details unter jedem Hinweis (neu in 1.32):</b> Unter einem Hinweis steht zugeklappt eine Zeile „Details: …“ – beim Vertrag schon dort, was der Buchungstext bedeutet (z. B. „Amazon-Prime-Mitgliedsbeitrag“), Betrag, Konto und seit wann. Aufgeklappt: der Buchungstext, Konto, Zahlart, ein Kontowechsel, ob Bestellungen über dasselbe Lastschrift-Mandat in deiner Bestellliste stehen (sonst vermutlich ein anderes Konto beim Händler, z. B. von jemandem im Haushalt), alle Zahlungen und darunter jede Buchung mit ganzem Buchungstext, Mandat, Gläubiger-ID, Bestellung und Belegen.",
+        "<b>Dazu in anderen Integrationen (neu in 1.32):</b> Darunter steht zugeklappt „Dazu in anderen Integrationen: …“, wenn die Zentrale im peBs Assistenten (ab 1.68) in deinen anderen peBs-Integrationen etwas dazu findet – dieselbe Buchung, Bestellung, dasselbe Dokument, eine Mail, Claude-Fragen oder Aufgaben. Antippen zeigt alles, „Öffnen“ springt hin. Erledigst, ignorierst oder öffnest du einen Hinweis wieder, gilt das über die Zentrale auch dort, wo dieselbe Sache steht (dort mit „erledigt in peBs Kontoauszüge am …“) – und umgekehrt: Was woanders erledigt wurde, steht hier unter „Erledigt und ignoriert“ mit „erledigt in … am …“ und „Wieder zeigen“.",
+        "<b>Mitgliedsbeiträge und fremde Bestellungen (neu in 1.32):</b> Amazon zieht Prime-Beitrag und Bestellungen über dasselbe Lastschrift-Mandat ein. Der Beitrag („… AMZNPrime DE …“) bekommt jetzt nie mehr einen Artikel aus der Bestellliste, der zufällig gleich viel kostet, und eine Bestellnummer im Buchungstext gilt allein – steht sie nicht in deiner Bestellliste, wird die Buchung keinem anderen Artikel über den Betrag zugeordnet. Verträge trennt die Erkennung bei Amazon &amp; Co. nach der Art laut Buchungstext; wechselt ein Vertrag das Konto bzw. Mandat (gleicher Betrag, nahtlos), bleibt er ein Vertrag mit Kontowechsel – statt „Neu erkannt“ steht dann der Hinweis „Anderes Konto: …“.",
         "<b>Ansicht bleibt stehen (neu in 1.25):</b> Was du antippst, bleibt an seiner Stelle auf dem Bildschirm – auch wenn die Karte neu zeichnet oder kurz lädt. Verschwindet es (etwa weil es erledigt ist), rückt das Nächste an seinen Platz. Aufgeklapptes rollt nur so weit ins Bild, dass sein Anfang zu sehen ist – nie mehr von selbst ganz nach oben. Sobald du selbst rollst, hält die Karte nichts mehr fest.",
       ]);
     }
@@ -3677,6 +3946,9 @@
         pruefungen: [
           "Unter jedem Hinweis (auch auf der Übersicht): <b>Kopieren</b>, <b>Teilen</b>, <b>Als Aufgabe</b> und <b>Claude fragen</b> – mit Text, Quelle und deiner Antwort; als Aufgabe mit Titel = Hinweis und Tag #Finanzen. Danach steht dort „Als Aufgabe angelegt: …“ mit Link – auf jedem Gerät (die Aufgabe merkt sich in peBs Familienaufgaben ab 1.13.0, aus welchem Eintrag sie kommt; erledigt mit „erledigt“ dahinter, gelöscht ohne Hinweis; vorher angelegte nur auf dem Gerät, mit dem sie angelegt wurden).",
           "Hinweise und Vorschläge: Lücken im Export (Kontostand passt nicht), doppelte Abbuchungen, Rücklastschriften, ausgebliebene Gehälter oder Beiträge, Preiserhöhungen, neue oder kleine Abos, doppelte Verträge, Gebühren und Dispo, knapper Kontostand, große Ausgaben.",
+          "<b>Details (neu in 1.32):</b> Unter jedem Hinweis mit Vertrag oder Buchungen steht zugeklappt „Details: …“ mit den wichtigsten Angaben schon in der Zeile; aufgeklappt alles zum Vertrag und jede Buchung mit ganzem Buchungstext, Mandat und Bestellung.",
+          "<b>Dazu in anderen Integrationen (neu in 1.32):</b> Was deine anderen peBs-Integrationen zum Hinweis wissen (über die Zentrale im peBs Assistenten). Erledigt an einer Stelle heißt erledigt überall – mit „erledigt in … am …“ und „Wieder zeigen“.",
+          "<b>Anderes Konto (neu in 1.32):</b> Läuft ein Vertrag mit gleichem Betrag nahtlos über ein anderes Konto bzw. ein neues Lastschrift-Mandat weiter, bleibt er ein Vertrag; der Hinweis nennt altes und neues Konto.",
           "Je Hinweis: „Erledigt“, „Später“ oder „Ignorieren“; „Wieder zeigen“ holt ihn zurück. Bei ausgebliebenen Zahlungen und „keine Abbuchung mehr“ steht davor <b>Beendet</b> (neu in 1.24): Der Vertrag gilt dann als beendet, und der Hinweis verschwindet.",
           "<b>Buchungen zum Hinweis:</b> „Buchungen“ unter einem Hinweis öffnet den Tab „Buchungen“ mit genau den Buchungen dazu; oben steht dann „Hinweis: …“ – ein Tipp darauf zeigt wieder alle Buchungen.<ul><li>Verträge: alle Zahlungen des Vertrags.</li><li>„Mehr als sonst“: die Kategorie im genannten Monat, gezählt wie im Hinweis (ohne Umbuchungen, z. B. PayPal-Aufladungen) – Abbuchungen minus Gutschriften ergeben genau seinen Betrag.</li><li>„Doppelt abgebucht?“ und „Große Ausgabe“: genau diese Buchungen.</li><li>Rücklastschrift: alle Zahlungen der Gegenpartei.</li><li>„Lücke im Export“ (neu in 1.18): die vorhandenen Buchungen des Kontos vom letzten passenden Tag bis zur Lücke.</li><li>„Im Minus“ (neu in 1.18): die Buchungen des Kontos in den 30 Tagen bis zum tiefsten Stand – was es so weit ins Minus zog. „12 Monate“ in der Zeitraum-Auswahl zeigt das ganze Jahr des Kontos.</li><li>„Bankgebühren“ (neu in 1.18): alle Buchungen mit Entgelt oder Zinsen der 12 Monate. Bei einer Abhebung am Automaten mit Entgelt steht die ganze Abhebung da; die Kachel „Entgelte und Zinsen“ zählt davon nur das Entgelt und ergibt genau den Betrag des Hinweises.</li><li>„kleine Abos“ und „Mehrfach“ (neu in 1.18): die Zahlungen dieser Verträge der letzten 12 Monate. Der Hinweis rechnet mit dem heutigen Preis aufs Jahr – hat sich ein Preis geändert, weicht die Summe etwas ab.</li></ul>Keinen Knopf haben nur Hinweise ohne eigene Buchungen (Prognose, Rücklage, viel Geld auf dem Girokonto, Export).",
           "<b>PayPal: Zahlung und Abbuchung (neu in 1.20):</b> Wie viele Abbuchungen bei Karte oder Bank zu einer Zahlung im PayPal-Konto gehören – von Finanzguru als Umbuchung markiert oder von der Integration selbst erkannt (diese zählten vorher doppelt; „Diese zeigen“ listet sie). Woran sie erkannt wurden, steht an der aufgeklappten Buchung; dort lässt sich eine auch wieder mitzählen.",
@@ -3862,12 +4134,105 @@
 
     _hinweisHtml(h) {
       const q = h.q && this._d.quellen && this._d.quellen[h.q];
-      return `<div class="hinweis ${h.schwere} ${h.offen ? "" : "zu"}"><div class="ht">${esc(h.titel)}${h.offen ? "" : ` <span class="marke grau">${esc(h.antwort?.art || "erledigt")}</span>`}</div>
+      // ab 1.32.0: in einer anderen peBs-Integration erledigt (über die Zentrale im peBs Assistenten)
+      const vb = h.antwort?.verbund;
+      const marke = h.offen ? "" : vb ? `${vb.status === "ignoriert" ? "ignoriert" : "erledigt"} in ${vb.von_name || vb.von}${vb.zeit ? ` am ${datum(String(vb.zeit).slice(0, 10))}` : ""}` : (h.antwort?.art || "erledigt");
+      return `<div class="hinweis ${h.schwere} ${h.offen ? "" : "zu"}" data-hinweis="${esc(h.id)}"><div class="ht">${esc(h.titel)}${marke ? ` <span class="marke grau">${esc(marke)}</span>` : ""}</div>
         <div class="hx">${esc(h.text)}</div>
         ${q ? `<div class="klein">Quelle: ${q.url ? `<a href="${esc(q.url)}" target="_blank" rel="noreferrer">${esc(q.titel)}</a>` : esc(q.titel)} (${esc(q.stand)})</div>` : ""}
+        ${this._hinweisDetailsHtml(h)}
+        ${PebsVerbund.html(this, { herkunft: DOMAIN, id: h.id, schluessel: h.schluessel, bezuege: h.bezuege })}
         ${this._hinweisWg(h, q)}
         <div class="knoepfe">${h.offen && h.vertrag && BEENDEN_HINWEISE[h.art] ? `<button data-aktion="vertragbeendet|${esc(h.vertrag)}" title="Keine Zahlung mehr erwarten – fällt aus „Nächste Zahlungen“, Prognose und Fixkosten">${BEENDEN_HINWEISE[h.art]}</button>` : ""}${h.offen ? `<button data-aktion="antwort|${esc(h.id)}|erledigt">Erledigt</button><button data-aktion="antwort|${esc(h.id)}|spaeter">Später</button><button data-aktion="antwort|${esc(h.id)}|ignorieren">Ignorieren</button>` : `<button data-aktion="antwort|${esc(h.id)}|zuruecksetzen">Wieder zeigen</button>`}
         ${h.vertrag ? `<button data-aktion="filtervertrag|${esc(h.vertrag)}">Buchungen</button>` : h.filter || h.buchungen?.length ? `<button data-aktion="hinweisbuchungen|${esc(h.id)}">Buchungen</button>` : ""}</div></div>`;
+    }
+
+    /* Details unter einem Hinweis (ab 1.32.0): eingeklappt mit einer Kurzzeile – beim Vertrag was der Buchungstext
+       bedeutet (Deutung), Betrag, Konto und seit wann; aufgeklappt alle Angaben zum Vertrag (auch Kontowechsel und ob
+       die Bestellungen über dasselbe Mandat in der Bestellliste stehen) und jede Buchung dazu mit ganzem Buchungstext,
+       Mandat und Bestellung. Die Buchungen holt die Karte erst beim Aufklappen (Dienst „buchungen“). */
+    _hinweisDetailsHtml(h) {
+      const v = h.vertrag ? (this._d.vertraege || []).find((x) => x.id === h.vertrag) : null;
+      const fi = this._hinweisFilter(h);
+      if (!v && !fi) return "";
+      const key = `hd:${h.id}`;
+      const auf = this._offen.has(key);
+      const kurz = v
+        ? [v.deutung, `${eur(v.betrag)} ${v.zyklus}`, v.konto, `${v.anzahl} Zahlung${v.anzahl === 1 ? "" : "en"} seit ${datum(v.erste)}`, v.bestellkonto && v.bestellkonto.eigen === false ? "vermutlich anderes Konto beim Händler" : ""]
+        : ["die Buchungen dazu mit ganzem Buchungstext"];
+      let inhalt = "";
+      if (auf) {
+        const zeilen = [];
+        const z = (name, wert) => { if (wert) zeilen.push(`<div>${esc(name)}</div><div>${wert}</div>`); };
+        if (v) {
+          z("Laut Buchungstext", v.deutung ? esc(v.deutung) : "");
+          z("Buchungstext (zuletzt)", v.zweck_letzter ? esc(v.zweck_letzter) : "");
+          z("Konto", esc(v.konto || ""));
+          z("Zahlart", esc(v.zahlart || ""));
+          (v.kontowechsel || []).forEach((w) => z("Kontowechsel", w.von === w.nach ? `${datum(w.datum)}: neues Lastschrift-Mandat (${esc(w.nach)})` : `${datum(w.datum)}: ${esc(w.von)} → ${esc(w.nach)} (letzte Zahlung vorher ${datum(w.bis)})`));
+          z("Wessen Konto?", v.bestellkonto ? esc(v.bestellkonto.text) : "");
+          z("Zahlungen", `${v.anzahl} seit ${datum(v.erste)}, zuletzt ${datum(v.letzte)}${v.naechste ? `, nächste um den ${datum(v.naechste)}` : ""} – zusammen ${eur(v.summe)}`);
+          z("Kategorie", esc(`${v.kategorie}${v.unterkategorie && v.unterkategorie !== v.kategorie ? ` / ${v.unterkategorie}` : ""}`));
+          z("Erkannt von", esc({ beide: "Finanzguru und peBs", finanzguru: "Finanzguru", peBs: "peBs" }[v.quelle] || v.quelle || ""));
+          if ((v.zusatz || []).length) z("Dazu gezählt", esc(v.zusatz.map((x) => `${datum(x[0])} ${eur(x[1])}`).join(", ")));
+        }
+        const st = this._hDet?.get(h.id);
+        let buch = "";
+        if (!st || st.laedt) buch = `<div class="klein">Buchungen werden geladen …</div>`;
+        else if (st.fehler) buch = `<div class="klein">${esc(st.fehler)}</div>`;
+        else {
+          buch = (st.liste || []).map((b) => {
+            const sepa = this._sepaTeile(b).map(([n, w]) => `${n}: ${esc(w)}`).join(" · ");
+            const best = b.bestellung && (b.bestellung.artikel || []).length ? `<div class="klein">Bestellung: ${esc(b.bestellung.artikel.join(", "))}${b.bestellung.nr ? ` (${esc(b.bestellung.nr)})` : ""}</div>` : "";
+            const nr = b.bestellnr && b.bestellnr_fremd ? `<div class="klein warn">Bestellnummer ${esc(b.bestellnr)} steht nicht in deiner Bestellliste</div>` : "";
+            const belege = (b.belege || []).map((x) => `<div class="klein">Beleg: ${esc(x.titel || x.art || "Dokument")}</div>`).join("");
+            return `<div class="h-buchung"><div><b>${datum(b.datum)}</b> · ${esc(b.konto)} · <b class="${b.betrag < 0 ? "minus" : "plus"}">${eur(b.betrag)}</b>${b.deutung ? ` · ${esc(b.deutung)}` : ""}</div>${b.zweck ? `<div class="h-text">${esc(b.zweck)}</div>` : ""}${sepa ? `<div class="klein">${sepa}</div>` : ""}${nr}${best}${belege}</div>`;
+          }).join("") || `<div class="klein">Keine Buchungen gefunden.</div>`;
+          if (st.anzahl > (st.liste || []).length) buch += `<div class="klein">… und ${st.anzahl - st.liste.length} weitere – „Buchungen“ zeigt alle.</div>`;
+        }
+        inhalt = `<div class="h-dinhalt">${zeilen.length ? `<div class="h-fakten">${zeilen.join("")}</div>` : ""}${buch}</div>`;
+      }
+      return `<div class="h-details${auf ? " auf" : ""}"><div class="h-dkopf" data-aktion="hdetails|${esc(h.id)}" title="${auf ? "Zuklappen" : "Alles dazu zeigen"}"><ha-icon icon="mdi:chevron-${auf ? "up" : "down"}"></ha-icon><span><b>Details:</b> ${esc(kurz.filter(Boolean).join(" · "))}</span></div>${inhalt}</div>`;
+    }
+
+    // Filter für den Dienst „buchungen“: genau die Buchungen eines Hinweises (wie „Buchungen“ darunter)
+    _hinweisFilter(h) {
+      if (h.vertrag) return { vertraege: [h.vertrag] };
+      const fi = h.filter || (h.buchungen?.length ? { ids: h.buchungen } : null);
+      if (!fi) return null;
+      const aus = {};
+      ["suche", "konto", "kategorie", "richtung", "von", "bis"].forEach((f) => { if (fi[f]) aus[f] = fi[f]; });
+      if (Array.isArray(fi.ids)) aus.ids = fi.ids;
+      if (Array.isArray(fi.vertraege)) aus.vertraege = fi.vertraege;
+      if (fi.vertrag) aus.vertraege = [fi.vertrag];
+      if (fi.gebuehren) aus.gebuehren = true;
+      if (fi.auswertung) aus.auswertung = true;
+      return aus;
+    }
+
+    _a_hdetails(hid) {
+      const key = `hd:${hid}`;
+      if (this._offen.has(key)) this._offen.delete(key);
+      else {
+        this._offen.add(key);
+        const h = (this._d?.hinweise || []).find((x) => x.id === hid);
+        if (h) this._hdLaden(h);
+      }
+      this._darstellen(false);
+    }
+
+    async _hdLaden(h) {
+      if (!this._hDet) this._hDet = new Map();
+      const fi = this._hinweisFilter(h);
+      if (!fi) return;
+      this._hDet.set(h.id, { laedt: true });
+      try {
+        const r = await this._dienst("buchungen", { ...fi, umbuchungen: true, sortierung: "datum_ab", pro_seite: 60 });
+        this._hDet.set(h.id, { liste: (r && r.buchungen) || [], anzahl: (r && r.anzahl) || 0 });
+      } catch (e) {
+        this._hDet.set(h.id, { fehler: `Buchungen nicht geladen: ${e.message || e}` });
+      }
+      if (this._offen.has(`hd:${h.id}`)) this._darstellen(false);
     }
 
     _tab_uebersicht() {

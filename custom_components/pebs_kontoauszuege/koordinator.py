@@ -20,7 +20,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from . import buchungen as bu
-from . import ablageorte, bestellungen, finanzguru, gesamt, google, hilfen, quellen
+from . import ablageorte, bestellungen, finanzguru, gesamt, google, hilfen, quellen, verbund
 from . import kategorien as kat
 from .const import (
     ORDNER_THEMEN,
@@ -61,6 +61,8 @@ from .const import (
     PRO_SEITE_STANDARD,
     REPO,
     SIGNAL_NEU,
+    VERBUND_EREIGNIS,
+    VERBUND_ZENTRALE,
     SPEICHER_VERSION,
     STANDARD,
     START_VERZOEGERUNG_S,
@@ -573,6 +575,7 @@ class Kontoauszuege:
         if bestell is not None or gemerkt.get("zuordnung"):
             abgleich = {"zeilen": bestell["bestellungen"] if bestell else None,
                         "alt": gemerkt.get("zuordnung") or {},
+                        "alt_unbekannt": gemerkt.get("unbekannt") or {}, "alt_ab": gemerkt.get("ab"),
                         "quelle": (bestell or gemerkt).get("quelle"),
                         "zeit": self._jetzt() if bestell else gemerkt.get("zeit")}
         belege = list(((self.daten.get("google") or {}).get("belege") or {}).values())
@@ -608,9 +611,12 @@ class Kontoauszuege:
             if bons is not None and e_zuordnung is not None:
                 self.daten["einkaeufe"] = {"zeit": self._jetzt(), "zuordnung": e_zuordnung}
             zuordnung = erg.pop("_bestell_zuordnung", None)
+            unbekannt = erg.pop("_bestell_unbekannt", None)
+            bestell_ab = erg.pop("_bestell_ab", None)
             if bestell is not None and zuordnung is not None:
                 self.daten["bestellungen"] = {"zeit": self._jetzt(), "quelle": bestell.get("quelle"),
-                                              "daten": bestell.get("daten"), "zuordnung": zuordnung}
+                                              "daten": bestell.get("daten"), "zuordnung": zuordnung,
+                                              "unbekannt": unbekannt or {}, "ab": bestell_ab}
             if self.status.get("zustand") in ("startet", "prüft", "rechnet", "fehler"):
                 self.status["zustand"] = "ok"
             self.status["letzte_auswertung"] = self._jetzt()
@@ -630,6 +636,8 @@ class Kontoauszuege:
             if speichern:
                 self._speichern_spaeter()
         async_dispatcher_send(self.hass, SIGNAL_NEU)
+        # peBs-Verbund: die Zentrale im peBs Assistenten holt die Hinweise neu (ab 1.32.0)
+        self.hass.bus.async_fire(VERBUND_EREIGNIS, {"herkunft": DOMAIN})
         kz = erg["kennzahlen"]
         return {"status": self.status["zustand"], "buchungen": kz["buchungen"], "vertraege": kz["vertraege_aktiv"],
                 "hinweise_offen": kz["hinweise_offen"]}
@@ -732,7 +740,10 @@ class Kontoauszuege:
         await self.async_berechnen("Regel geändert")
         return {"regeln": regeln}
 
-    async def async_antwort(self, hid: str, antwort: str, notiz: str | None) -> dict[str, Any]:
+    async def async_antwort(self, hid: str, antwort: str, notiz: str | None,
+                            verbund_von: dict[str, Any] | None = None) -> dict[str, Any]:
+        """Antwort auf einen Hinweis. ``verbund_von`` = kommt aus einer anderen Integration über die Zentrale
+        (peBs-Verbund, ab 1.32.0) – dann nicht wieder an die Zentrale melden."""
         antworten = self.daten["antworten"]
         if antwort == "zuruecksetzen":
             antworten.pop(hid, None)
@@ -740,8 +751,56 @@ class Kontoauszuege:
             alt = antworten.get(hid) or {}
             antworten[hid] = {"art": antwort if antwort != "notiz" else (alt.get("art") or "notiz"),
                               "notiz": notiz if notiz is not None else alt.get("notiz", ""), "zeit": self._jetzt()}
+            if verbund_von:
+                antworten[hid]["verbund"] = verbund_von
         await self.async_berechnen(f"Antwort {antwort}")
+        if not verbund_von and antwort != "notiz":
+            self.hass.async_create_task(self._verbund_melden(hid))
         return {"hinweis": hid, "antwort": antworten.get(hid)}
+
+    # ------------------------------------------------------------------ peBs-Verbund (ab 1.32.0)
+
+    def _hinweis(self, hid: str) -> dict[str, Any] | None:
+        return next((h for h in (self.ergebnis or {}).get("hinweise") or [] if h.get("id") == hid), None)
+
+    def verbund_eintraege(self) -> dict[str, Any]:
+        return {"ok": True, "name": verbund.QUELLE_NAME, "karte": verbund.KARTE,
+                "eintraege": verbund.eintraege((self.ergebnis or {}).get("hinweise") or [])}
+
+    def verbund_suchen(self, bezuege: list[str]) -> dict[str, Any]:
+        return {"ok": True, "name": verbund.QUELLE_NAME, "karte": verbund.KARTE,
+                "treffer": verbund.suchen(self.vorbereitet, (self.ergebnis or {}).get("vertraege") or [], bezuege)}
+
+    async def async_verbund_status(self, hid: str, status: str, von: str, von_name: str | None,
+                                   notiz: str | None) -> dict[str, Any]:
+        """Status aus der Zentrale: in einer anderen Integration erledigt, ignoriert oder wieder geöffnet."""
+        h = self._hinweis(hid)
+        if not h:
+            return {"ok": False, "fehler": "Hinweis nicht gefunden"}
+        if verbund.status(h) == status:
+            return {"ok": True, "unveraendert": True}
+        antwort = {"erledigt": "erledigt", "ignoriert": "ignorieren", "spaeter": "spaeter"}.get(status, "zuruecksetzen")
+        name = von_name or von
+        text = notiz or (f"In {name} erledigt" if status == "erledigt" else
+                         f"In {name} ignoriert" if status == "ignoriert" else "")
+        erg = await self.async_antwort(hid, antwort, text if antwort != "zuruecksetzen" else None,
+                                       verbund_von={"von": von, "von_name": name, "status": status,
+                                                    "zeit": self._jetzt()})
+        return {"ok": True, **erg}
+
+    async def _verbund_melden(self, hid: str) -> None:
+        """Eigene Antwort an die Zentrale (peBs Assistent) – die erledigt dasselbe in den anderen Integrationen."""
+        domain, dienst = VERBUND_ZENTRALE
+        h = self._hinweis(hid)
+        if not h or not self.hass.services.has_service(domain, dienst):
+            return
+        try:
+            await self.hass.services.async_call(domain, dienst, {
+                "herkunft": DOMAIN, "id": hid, "status": verbund.status(h), "titel": str(h.get("titel") or "")[:200],
+                "schluessel": h.get("schluessel") or "", "bezuege": list(h.get("bezuege") or [])[:60]},
+                blocking=True)
+        except Exception as err:  # noqa: BLE001 – die Zentrale darf hier nichts kaputt machen
+            _LOGGER.debug("peBs-Verbund: Melden an die Zentrale fehlgeschlagen: %s", err)
 
     def einstellungen(self) -> dict[str, Any]:
         """Gespeicherte Ansicht-Einstellungen der Karte, mit Standardwerten ergänzt."""

@@ -307,3 +307,38 @@ google_holen:
       default: false
       selector:
         boolean:
+
+verbund_eintraege:
+
+verbund_status:
+  fields:
+    id:
+      required: true
+      selector:
+        text:
+    status:
+      required: true
+      selector:
+        select:
+          options:
+            - "offen"
+            - "erledigt"
+            - "ignoriert"
+            - "spaeter"
+    von:
+      required: true
+      selector:
+        text:
+    von_name:
+      selector:
+        text:
+    notiz:
+      selector:
+        text:
+
+verbund_suchen:
+  fields:
+    bezuege:
+      required: true
+      selector:
+        object:

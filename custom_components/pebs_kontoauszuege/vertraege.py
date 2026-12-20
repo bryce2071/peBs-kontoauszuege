@@ -27,6 +27,7 @@ import re
 from collections import Counter
 from typing import Any
 
+from . import bestellungen
 from .finanzguru import TURNUS
 from .hilfen import kurz_id, median, plus_monate, plus_tage, r2, tag, tage, text_norm, zweck_norm
 
@@ -49,7 +50,9 @@ NUMMER_SPANNE = 25  # Tage: so weit liegen zwei Buchungen mit derselben Nummer m
 SIGNATUR_ANTEIL = 0.8  # eine Nummer gehört zum Vertrag, wenn sie in so vielen seiner Buchungen steht
 VERLAENGERN_FAKTOR = 2.0  # Vorgeschichte/Fortsetzung: Betrag höchstens doppelt bzw. halb so hoch wie der Nachbar
 FORTSETZUNG_FAKTOR = 1.5  # ohne Nummer (ab 1.28.0): neuer Preis höchstens anderthalbmal bzw. zwei Drittel des alten
-_ALLGEMEIN = ("", "sonstiges", "sonstige", "none")
+# Unterkategorien, die nichts über die Art sagen – ab 1.32.0 auch die allgemeine Kategorie von Sammelhändlern
+# („Online & Handel“, bestellungen.UNBEKANNT): Finanzguru nennt denselben Mitgliedsbeitrag mal so, mal genauer
+_ALLGEMEIN = ("", "sonstiges", "sonstige", "none", text_norm(bestellungen.UNBEKANNT.partition("/")[2]))
 
 
 def _mandat(b: dict[str, Any]) -> bool:
@@ -65,7 +68,8 @@ _SEPA_FELD = re.compile(r"(SVWZ|EREF|MREF|CRED|KREF|ABWA|ABWE|PURP|IBAN|BIC|DEBT
 _REFERENZ = re.compile(r"\b(?:end-?to-?end-?ref\w*|e-?ref|mandats?-?ref\w*|mandat|gl(?:ae|ä)ubiger-?id|"
                        r"cred(?:itor)?-?id|iban|bic|blz)\s*[.:+]?\s*[\w/\-.]+", re.IGNORECASE)
 _DATUM = re.compile(r"\b\d{1,2}\.\s?\d{1,2}\.\s?(?:\d{4}|\d{2})\b|\b\d{4}-\d{2}-\d{2}\b")
-_BESTELLUNG = re.compile(r"\b\d{3}-\d{7}-\d{7}\b")  # Bestellnummern (z. B. Amazon): je Einkauf neu
+# Bestellnummern (z. B. Amazon): je Einkauf neu – ab 1.32.0 auch digitale Bestellungen und Beiträge „D01-…“
+_BESTELLUNG = re.compile(r"\b(?:\d{3}|[Dd]\d{2})-\d{7}-\d{7}\b")
 _VERDECKT = re.compile(r"\b[A-Za-z]{2}…\d{4}\b")  # IBAN, wie finanzguru.ohne_iban sie verdeckt
 # Telefonnummern des Anbieters (stehen in jeder Buchung, egal welcher Vertrag)
 _TELEFON = re.compile(r"\+\d{2}[\s\-/]*(?:\(0\)[\s\-/]*)?\d{2,5}[\s\-/]*\d{3,}(?:[\s\-]\d+)*|"
@@ -79,6 +83,14 @@ _FUELLWORT = re.compile(r"^(?:othr|sonstige|zahlung|umsatz|basislastschrift|last
                         r"vers|versnr|kd|kdnr|kunde|kundennr|kundennummer|kundenkonto|rechnung|re|chnung|rg|"
                         r"abbuchung|vertrag|vertragsnr|vertragsnummer|versicherungsnr|ihr|ihre|referenz)$",
                         re.IGNORECASE)
+
+
+def zweck_art(zweck: Any) -> str:
+    """Art einer Zahlung laut Verwendungszweck – ohne Wörter mit Ziffern (Bestell-, End-to-End-Nummern, Codes).
+    Bei Sammelhändlern laufen Mitgliedsbeitrag („D01-… AMZNPrime DE …“) und Bestellungen („302-… AMZN Mktp DE …“,
+    „302-… Amazon.de …“) über dasselbe Mandat; getrennt nach dieser Art findet die Vertragserkennung den Beitrag, statt
+    ihn mit Bestellungen ähnlichen Betrags zu vermischen (ab 1.32.0)."""
+    return zweck_norm(" ".join(w for w in str(zweck or "").split() if not re.search(r"\d", w)), 3)
 
 
 def _ohne_referenzen(zweck: Any) -> str:
@@ -531,11 +543,19 @@ def _nachfolger_zusammen(kandidaten: list[dict[str, Any]]) -> list[dict[str, Any
                            and _derselbe_vertrag_moeglich(a, v)), None)
         if vorgaenger and not vorgaenger.get("variabel") and not v.get("variabel"):
             ab, neu = _neuer_preis(v)
+            # gleicher Preis: keine Preisänderung – ein neues Konto bzw. Mandat ist ein Kontowechsel (ab 1.32.0)
+            gleich = abs(neu - vorgaenger["betrag"]) <= max(0.01, vorgaenger["betrag"] * 0.01)
             aenderung = {"datum": ab, "alt": vorgaenger["betrag"], "neu": neu,
                          "prozent": round((neu / vorgaenger["betrag"] - 1) * 100, 1) if vorgaenger["betrag"] else None,
                          "jahr_mehr": r2((neu - vorgaenger["betrag"]) * v["je_jahr"])}
-            v["preisaenderungen"] = [*vorgaenger["preisaenderungen"], aenderung,
+            v["preisaenderungen"] = [*vorgaenger["preisaenderungen"], *([] if gleich else [aenderung]),
                                      *(p for p in v["preisaenderungen"] if p["datum"] > ab)]
+            wechsel = list(vorgaenger.get("kontowechsel") or [])
+            if vorgaenger.get("konto") != v.get("konto") or vorgaenger.get("schluessel") != v.get("schluessel"):
+                wechsel.append({"datum": v["erste"], "bis": vorgaenger["letzte"], "von": vorgaenger.get("konto"),
+                                "nach": v.get("konto"), "mandat": bool(v.get("mandat"))})
+            if wechsel:
+                v["kontowechsel"] = wechsel
             v["erste"] = vorgaenger["erste"]
             v["anzahl"] += vorgaenger["anzahl"]
             v["summe"] = r2(v["summe"] + vorgaenger["summe"])
@@ -826,7 +846,11 @@ def erkennen(buchungen: list[dict[str, Any]], kontext: dict[str, Any]) -> list[d
         if abs(b["betrag"]) < KLEINSTBETRAG or b.get("_bargeld"):
             continue
         n = je_uid.get(b["uid"])
-        basis_von[b["uid"]] = basis = _gruppenschluessel(b, None)
+        basis = _gruppenschluessel(b, None)
+        # Sammelhändler (Amazon & Co.): je Art laut Verwendungszweck eine eigene Gruppe, Familie bleibt (ab 1.32.0)
+        if basis and not b.get("_google_vertrag") and bestellungen.haendler_buchung(b):
+            basis = (f"{basis[0]}|za:{zweck_art(b.get('zweck'))}", basis[1])
+        basis_von[b["uid"]] = basis
         s = _gruppenschluessel(b, n[0]) if n else basis
         if s:
             dazu(s, b)

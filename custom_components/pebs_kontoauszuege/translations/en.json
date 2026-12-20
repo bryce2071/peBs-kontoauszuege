@@ -372,6 +372,46 @@
           "description": "Answer only when fetching is done (otherwise it continues in the background)."
         }
       }
+    },
+    "verbund_eintraege": {
+      "name": "Network: hints for the hub",
+      "description": "All hints with status and references (booking, contract, order number) – for the hub in peBs Assistent."
+    },
+    "verbund_status": {
+      "name": "Network: status from another integration",
+      "description": "A hint was done, ignored or reopened in another peBs integration – set it the same here.",
+      "fields": {
+        "id": {
+          "name": "Hint",
+          "description": "ID of the hint."
+        },
+        "status": {
+          "name": "Status",
+          "description": "offen, erledigt, ignoriert or spaeter."
+        },
+        "von": {
+          "name": "From",
+          "description": "Domain of the integration where it was done."
+        },
+        "von_name": {
+          "name": "From (name)",
+          "description": "Display name of that integration."
+        },
+        "notiz": {
+          "name": "Note",
+          "description": "Text shown at the hint."
+        }
+      }
+    },
+    "verbund_suchen": {
+      "name": "Network: search by references",
+      "description": "Bookings and contracts for references of other integrations, e.g. buchung:…, bestellnr:…, vertragsnr:…",
+      "fields": {
+        "bezuege": {
+          "name": "References",
+          "description": "List of texts like art:wert."
+        }
+      }
     }
   }
 }

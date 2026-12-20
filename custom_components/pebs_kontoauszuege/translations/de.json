@@ -372,6 +372,46 @@
           "description": "Erst antworten, wenn der Abruf fertig ist (sonst läuft er im Hintergrund weiter)."
         }
       }
+    },
+    "verbund_eintraege": {
+      "name": "Verbund: Hinweise für die Zentrale",
+      "description": "Alle Hinweise mit Stand und Bezügen (Buchung, Vertrag, Bestellnummer) – für die Zentrale im peBs Assistenten."
+    },
+    "verbund_status": {
+      "name": "Verbund: Stand aus anderer Integration",
+      "description": "Ein Hinweis wurde in einer anderen peBs-Integration erledigt, ignoriert oder wieder geöffnet – hier genauso setzen.",
+      "fields": {
+        "id": {
+          "name": "Hinweis",
+          "description": "Kennung des Hinweises."
+        },
+        "status": {
+          "name": "Stand",
+          "description": "offen, erledigt, ignoriert oder spaeter."
+        },
+        "von": {
+          "name": "Von",
+          "description": "Domain der Integration, in der es erledigt wurde."
+        },
+        "von_name": {
+          "name": "Von (Name)",
+          "description": "Name dieser Integration für die Anzeige."
+        },
+        "notiz": {
+          "name": "Notiz",
+          "description": "Text, der am Hinweis steht."
+        }
+      }
+    },
+    "verbund_suchen": {
+      "name": "Verbund: nach Bezügen suchen",
+      "description": "Buchungen und Verträge zu Bezügen anderer Integrationen, z. B. buchung:…, bestellnr:…, vertragsnr:…",
+      "fields": {
+        "bezuege": {
+          "name": "Bezüge",
+          "description": "Liste von Texten der Form art:wert."
+        }
+      }
     }
   }
 }
