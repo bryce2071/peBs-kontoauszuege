@@ -34,6 +34,11 @@
   `const.ORDNER_THEMEN`, gemeinsame Bereiche zuerst), aber nur dort, wo `quellen.finanzguru_in` einen Unterordner mit
   „finanzguru“ oder einen Export findet; sonst der gesuchte (`finanzguru_suchen`); gibt es nirgends einen, wird der
   Konten-Ordner die Ablage (`daten["ordner"]["quelle"] = "ordnerstruktur"`, in `ablage()` als `quelle`).
+- Buchungstext (ab 1.31.0): `buchungen.kurz` gibt `mandatsreferenz`, `glaeubiger_id`, `eref` nur, wenn vorhanden
+  (`sepa_angaben`: IBANs verdeckt, Platzhalter wie „NOTPROVIDED“ weg; `mandat` bleibt bool für andere Integrationen).
+  Karte: `_textZeile` (zugeklappt unter Datum/Kategorie, zwei Zeilen per `-webkit-line-clamp`, bei eigenem Namen die
+  Gegenpartei aus dem Export davor; aufgeklappt nicht – dann steht der Zweck oben im Detail), `_sepaTeile` im Detail,
+  in `_buchungText` (Kopieren) und als letzte drei CSV-Spalten. Test: `tests/test_buchungstext.py`.
 - Andere Integrationen nutzen `pebs_kontoauszuege.buchungen` (Suche, Zeitraum, Richtung, Betrag, `empfaenger`, `beleg`, `bestellung`, `ids`, `vertraege`, `gebuehren`, `auswertung`) mit `return_response`.
 - Eigener Zeitraum (ab 1.30.0): In der Karte ist „Eigener Zeitraum …“ (`zeitraum: "eigen"`) immer wählbar; darunter
   `_eigenHtml` mit Von/Bis (vorbelegt aus `_zeitraumGrenzen` des bisherigen Zeitraums), Betrag ± Abweichung

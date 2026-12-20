@@ -8,6 +8,7 @@ import re
 from collections import Counter
 from typing import Any
 
+from .finanzguru import ohne_iban
 from .hilfen import kurz_id, monat, monate_zwischen, r2, text_norm
 
 # Felder, die eine Buchung im Speicher hat (alles andere aus dem Export wird nicht gespeichert)
@@ -351,6 +352,24 @@ def _passt(b: dict[str, Any], f: dict[str, Any], woerter: list[tuple[bool, str, 
     return True
 
 
+# Platzhalter der Banken für eine fehlende Referenz (klein, nur Buchstaben)
+_OHNE_REFERENZ = {"notprovided", "nichtangegeben", "keineangabe", "keine", "none"}
+
+
+def sepa_angaben(b: dict[str, Any]) -> dict[str, str]:
+    """Mandatsreferenz, Gläubiger-ID und End-to-End-Referenz zum Anzeigen – nur die vorhandenen (ab 1.31.0).
+
+    Sie gehören zum Buchungstext, wie ihn die Bank zeigt; Finanzguru führt sie in eigenen Spalten statt im
+    Verwendungszweck. IBANs darin werden verdeckt wie im Verwendungszweck.
+    """
+    aus: dict[str, str] = {}
+    for feld, name in (("mandat", "mandatsreferenz"), ("glaeubiger", "glaeubiger_id"), ("eref", "eref")):
+        wert = ohne_iban(str(b.get(feld) or "").strip())
+        if wert and re.sub(r"[^a-z]", "", wert.lower()) not in _OHNE_REFERENZ:
+            aus[name] = wert
+    return aus
+
+
 def kurz(b: dict[str, Any]) -> dict[str, Any]:
     """Buchung für Karte und andere Integrationen (ohne Kennungen)."""
     return {"id": b["uid"], "datum": b["datum"], "konto": b["konto"], "betrag": b["betrag"],
@@ -363,6 +382,8 @@ def kurz(b: dict[str, Any]) -> dict[str, Any]:
             "vertrag_name": b.get("_vertrag_name"),
             "steuer": b.get("_steuer"), "notiz": b.get("_notiz") or b.get("notiz") or "", "split": b.get("split") or "",
             "mandat": bool(b.get("mandat")), "waehrung": b.get("waehrung") or "EUR",
+            # ab 1.31.0: mandatsreferenz, glaeubiger_id, eref – nur, wenn die Bank sie mitgibt (Lastschriften u. Ä.)
+            **sepa_angaben(b),
             # Rechnungen bzw. Belege, die andere peBs-Integrationen dieser Buchung zugeordnet haben (peBs Assistent)
             "belege": [dict(x) for x in b.get("_belege") or []],
             # Amazon & Co.: zugeordnete Bestellung aus peBs Bestellliste (Artikel, Warengruppe, Kategorie daraus)

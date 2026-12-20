@@ -11,7 +11,7 @@
  */
 (() => {
   const TAG = "pebs-kontoauszuege-karte";
-  const VERSION = "1.30.0";
+  const VERSION = "1.31.0";
   if (customElements.get(TAG)) return;
   const DOMAIN = "pebs_kontoauszuege";
   const HERKUNFT = "peBs Kontoauszüge";
@@ -485,6 +485,8 @@
     .umbleiste .t { flex:1; min-width:0; }
     .umbleiste .r { display:flex; align-items:center; gap:2px; color:var(--primary-color); font-weight:500; white-space:nowrap; }
     .zeile .bu { text-align:right; font-size:.76rem; color:var(--secondary-text-color); white-space:nowrap; }
+    .zeile .u.zt { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; white-space:normal; word-break:break-word; margin-top:1px; }
+    .zeile .det .sepa { word-break:break-word; }
     .zeile .det { grid-column:1/-1; font-size:.82rem; background:var(--secondary-background-color, rgba(127,127,127,.06)); border-radius:10px; padding:8px 10px; margin-top:4px; cursor:default; }
     /* Home Assistant sperrt im Dashboard das Markieren (hui-root: user-select:none) – Texte der Karte wieder markierbar */
     ha-card { -webkit-user-select:text; user-select:text; -webkit-touch-callout:default; }
@@ -3346,9 +3348,9 @@
             if (seite >= r.seiten) break;
           }
         }
-        const kopf = ["Datum", "Konto", "Betrag", "Gegenpartei", "Eigener Name", "Verwendungszweck", "Kategorie", "Unterkategorie", "Vertrag", "Kontostand", "Notiz", "Rechnung", "Google-Beleg"];
+        const kopf = ["Datum", "Konto", "Betrag", "Gegenpartei", "Eigener Name", "Verwendungszweck", "Kategorie", "Unterkategorie", "Vertrag", "Kontostand", "Notiz", "Rechnung", "Google-Beleg", "Mandatsreferenz", "Gläubiger-ID", "End-to-End-Referenz"];
         const zelle = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
-        const text = [kopf.join(";"), ...zeilen.map((b) => [b.datum, b.konto, String(b.betrag).replace(".", ","), b.gegenpartei, b.name_eigen || "", b.zweck, b.kategorie, b.unterkategorie, b.vertrag_name || "", b.stand ?? b.kontostand ?? "", b.notiz, (b.belege || []).map(belegText).join(" | "), b.google ? [b.google.produkt, GOOGLE_ART[b.google.art], b.google.nr, b.google.code].filter(Boolean).join(" · ") : ""].map(zelle).join(";"))].join("\r\n");
+        const text = [kopf.join(";"), ...zeilen.map((b) => [b.datum, b.konto, String(b.betrag).replace(".", ","), b.gegenpartei, b.name_eigen || "", b.zweck, b.kategorie, b.unterkategorie, b.vertrag_name || "", b.stand ?? b.kontostand ?? "", b.notiz, (b.belege || []).map(belegText).join(" | "), b.google ? [b.google.produkt, GOOGLE_ART[b.google.art], b.google.nr, b.google.code].filter(Boolean).join(" · ") : "", b.mandatsreferenz || "", b.glaeubiger_id || "", b.eref || ""].map(zelle).join(";"))].join("\r\n");
         const blob = new Blob([`﻿${text}`], { type: "text/csv;charset=utf-8" });
         const url = URL.createObjectURL(blob);
         const link = document.createElement("a");
@@ -3618,6 +3620,7 @@
           "Diagramme: Einnahmen und Ausgaben je Monat, Kontostände im Verlauf, Ausgaben diesen Monat und die Prognose des Girokontos für 90 Tage aus den erwarteten Buchungen. Ein Tipp auf einen Balken, Punkt oder Ring zeigt die Werte in einem Zettel zum Markieren und Kopieren.",
         ],
         buchungen: [
+          "<b>Buchungstext gleich sichtbar (neu in 1.31):</b> Unter Datum und Kategorie steht bei jeder Buchung der Originaltext aus dem Kontoauszug – Verwendungszweck bzw. Buchungstext, so wie ihn Bank und Finanzguru liefern (IBANs verdeckt). Hat die Buchung einen eigenen Namen, steht der Name aus dem Export davor. Zugeklappt sind es höchstens zwei Zeilen (am Rechner zeigt das Darüberfahren den ganzen Text), aufgeklappt steht der ganze Text oben in der Buchung mit Kopier-Symbol – bei Lastschriften darunter Mandatsreferenz, Gläubiger-ID und End-to-End-Referenz, die Finanzguru getrennt vom Verwendungszweck liefert. „Kopieren“ und „Als CSV herunterladen“ nehmen diese Angaben mit. Das gilt auch im Tab „Auszug“.",
           "Die Suche findet Händler, eigene Namen, Verwendungszweck, Beträge und den Titel zugeordneter Rechnungen; mit -wort schließt du etwas aus. „In den Kontoauszügen ansehen“ im peBs Assistenten springt hierher und sucht die Zahlung gleich (alle Zeiträume). Filter nach Konto, Kategorie, Einnahmen oder Ausgaben und Zeitraum, dazu die Sortierung; „Filter zurücksetzen“ hebt sie auf.",
           "<b>Eigener Zeitraum mit Betrag und Empfänger (neu in 1.30):</b> In der Zeitraum-Auswahl ganz unten „Eigener Zeitraum …“ wählen. Darunter stehen dann <b>Von</b> und <b>Bis</b> – zuerst mit dem bisher gewählten Zeitraum bis heute, die Liste bleibt also gleich, bis du ein Datum änderst – und, wenn du willst, <b>Betrag</b>, <b>± Abweichung</b> und <b>Empfänger</b>. Leere Felder grenzen nichts ein; ohne Von und Bis sucht die Karte in allen Buchungen. Liegt Von nach Bis, werden beide getauscht.<ul><li><b>Betrag</b> ohne Vorzeichen, für Abbuchungen und Gutschriften (mit „nur Abbuchungen“ eingrenzen): 49,90 mit ± 5 findet alles von 44,90 € bis 54,90 €, ohne Abweichung genau 49,90 €. Komma oder Punkt gehen beide, „1.500“ sind 1.500 €.</li><li><b>Empfänger</b> sucht nur im Namen – Gegenpartei, eigener Name und bei PayPal der Händler –, nicht im Verwendungszweck (dafür ist die Suche oben da). Bei Gutschriften ist es der Absender. Beim Tippen schlägt die Karte Namen aus deinen Buchungen vor (die häufigsten zuerst); Wörter gelten wie in der Suche – kurze nur am Wortanfang, mit -wort ausschließen. Zahlungen über PayPal findest du auf beiden Seiten: die Zahlung im PayPal-Konto und die Abbuchung bei Bank oder Karte dafür (unter „Umbuchungen“, zugeklappt).</li><li>Die Zeile darunter zeigt, wonach gerade gesucht wird – ein unlesbarer Betrag steht dort rot, das Feld ist rot umrandet.</li><li>Betrag und Empfänger gelten nur, solange „Eigener Zeitraum“ gewählt ist. Wählst du zwischendurch einen anderen Zeitraum, bleiben die Angaben gemerkt und kommen mit „Eigener Zeitraum“ zurück; „Filter zurücksetzen“ löscht sie.</li></ul>",
           "<b>Farben der Beträge (neu in 1.21):</b> Gutschriften (+) stehen <span class=\"plus\">grün</span>, Abbuchungen ab 100 € <span style=\"color:" + ORANGE + "\">orange</span> und ab 1.000 € <span class=\"minus\">rot</span> – kleinere Abbuchungen in der normalen Schriftfarbe. Das gilt in der Liste, im Tab „Auszug“ und bei den Buchungen zu einem Hinweis – nur Umbuchungen stehen grau in Klammern (ab 1.23, siehe „Umbuchungen zugeklappt“).",
@@ -3640,6 +3643,7 @@
         ],
         auszug: [
           "Der Monatsauszug eines Kontos mit laufendem Kontostand – wie ein Kontoauszug der Bank.",
+          "<b>Buchungstext (neu in 1.31):</b> Unter jeder Buchung steht der Originaltext aus dem Kontoauszug (Verwendungszweck bzw. Buchungstext) auf höchstens zwei Zeilen; aufgeklappt ganz, bei Lastschriften mit Mandatsreferenz, Gläubiger-ID und End-to-End-Referenz.",
           "Konto und Monat wählst du oben; „Als CSV herunterladen“ speichert den Auszug.",
           "<b>Farben der Beträge (neu in 1.21):</b> wie unter „Buchungen“ – Gutschriften <span class=\"plus\">grün</span>, Abbuchungen ab 100 € <span style=\"color:" + ORANGE + "\">orange</span>, ab 1.000 € <span class=\"minus\">rot</span>.",
           "<b>Umbuchungen (neu in 1.23):</b> Im Auszug stehen sie immer – wie bei der Bank, damit der laufende Kontostand nachvollziehbar bleibt –, aber blass auf grauem Grund, der Betrag in Klammern und ohne Farbe.",
@@ -4059,6 +4063,23 @@
       return b.gegenpartei || (b.zweck || "").slice(0, 50) || "Buchung";
     }
 
+    // Original-Buchungstext aus dem Kontoauszug (ab 1.31): zugeklappt unter Datum und Kategorie, auf zwei Zeilen
+    // gekürzt (ganz im Tooltip und beim Markieren); aufgeklappt steht er ganz oben in der Buchung mit Kopier-Symbol.
+    // Bei eigenem Namen steht der Name aus dem Export davor – so wie die Bank Empfänger und Verwendungszweck zeigt.
+    _textZeile(b) {
+      const zweck = String(b.zweck || "").trim();
+      const gp = String(b.gegenpartei || "").trim();
+      // ohne Gegenpartei ist der Anfang des Verwendungszwecks schon die Überschrift (_originalName)
+      if (!gp && !b.name_eigen && zweck.length <= 50) return "";
+      const text = [b.name_eigen && gp && b.name_eigen !== gp ? gp : "", zweck].filter(Boolean).join(" · ");
+      return text ? `<div class="u zt" title="${esc(text)}">${esc(text)}</div>` : "";
+    }
+
+    // SEPA-Angaben der Bank (ab 1.31) – gehören zum Buchungstext, Finanzguru führt sie in eigenen Spalten
+    _sepaTeile(b) {
+      return [["Mandatsreferenz", b?.mandatsreferenz], ["Gläubiger-ID", b?.glaeubiger_id], ["End-to-End-Referenz", b?.eref]].filter(([, w]) => w);
+    }
+
     _buchungZeile(b, mitStand) {
       const id = `b:${b.id}`;
       const auf = this._offen.has(id);
@@ -4081,11 +4102,12 @@
       // Umbuchung (ab 1.23): Zeile grau und blass, Betrag in Klammern ohne Farbe – zählt in keiner Summe
       const umb = !!b.umbuchung;
       return `<div class="zeile klickbar${umb ? " umb" : ""}" data-aktion="umschalten|${esc(id)}">
-        <div><div class="n">${esc(name)}${b.name_eigen ? `<ha-icon class="eigen" icon="mdi:pencil-outline" title="${esc(`Eigener Name – im Export: ${original}`)}"></ha-icon>` : ""}${marken}</div><div class="u">${datum(b.datum)} · ${esc(b.kategorie)}${b.unterkategorie && b.unterkategorie !== b.kategorie ? ` / ${esc(b.unterkategorie)}` : ""} · ${esc(b.konto)}</div>${b.bestellung && (b.bestellung.artikel || []).length ? `<div class="u best"><ha-icon icon="mdi:cart-outline"></ha-icon>${esc(b.bestellung.artikel[0])}${b.bestellung.artikel.length + (b.bestellung.mehr || 0) > 1 ? ` <span class="klein">+${b.bestellung.artikel.length + (b.bestellung.mehr || 0) - 1}</span>` : ""}</div>` : ""}${b.google ? `<div class="u best"><ha-icon icon="${googleSymbol(b.google)}"></ha-icon>${esc(b.google.produkt || "Google")}${googleKurz(b.google) ? ` <span class="klein">· ${esc(googleKurz(b.google))}</span>` : ""}</div>` : b.google_ohne_beleg && !b.umbuchung ? `<div class="u best grau"><ha-icon icon="mdi:google"></ha-icon>kein Beleg im Postfach</div>` : ""}${this._paarZeile(b)}${b.einkauf && (b.einkauf.artikel || []).length ? `<div class="u best"><ha-icon icon="mdi:receipt-text-outline"></ha-icon>${esc(b.einkauf.artikel[0])}${(b.einkauf.anzahl || 0) > 1 ? ` <span class="klein">+${b.einkauf.anzahl - 1}</span>` : ""}</div>` : ""}${b.bon_teil ? `<div class="u best grau"><ha-icon icon="mdi:call-split"></ha-icon>Teil ${esc(b.bon_teil.nr)} von ${esc(b.bon_teil.anzahl)} · Kassenzettel ${esc(b.bon_teil.haendler || "")}</div>` : ""}</div>
+        <div><div class="n">${esc(name)}${b.name_eigen ? `<ha-icon class="eigen" icon="mdi:pencil-outline" title="${esc(`Eigener Name – im Export: ${original}`)}"></ha-icon>` : ""}${marken}</div><div class="u">${datum(b.datum)} · ${esc(b.kategorie)}${b.unterkategorie && b.unterkategorie !== b.kategorie ? ` / ${esc(b.unterkategorie)}` : ""} · ${esc(b.konto)}</div>${auf ? "" : this._textZeile(b)}${b.bestellung && (b.bestellung.artikel || []).length ? `<div class="u best"><ha-icon icon="mdi:cart-outline"></ha-icon>${esc(b.bestellung.artikel[0])}${b.bestellung.artikel.length + (b.bestellung.mehr || 0) > 1 ? ` <span class="klein">+${b.bestellung.artikel.length + (b.bestellung.mehr || 0) - 1}</span>` : ""}</div>` : ""}${b.google ? `<div class="u best"><ha-icon icon="${googleSymbol(b.google)}"></ha-icon>${esc(b.google.produkt || "Google")}${googleKurz(b.google) ? ` <span class="klein">· ${esc(googleKurz(b.google))}</span>` : ""}</div>` : b.google_ohne_beleg && !b.umbuchung ? `<div class="u best grau"><ha-icon icon="mdi:google"></ha-icon>kein Beleg im Postfach</div>` : ""}${this._paarZeile(b)}${b.einkauf && (b.einkauf.artikel || []).length ? `<div class="u best"><ha-icon icon="mdi:receipt-text-outline"></ha-icon>${esc(b.einkauf.artikel[0])}${(b.einkauf.anzahl || 0) > 1 ? ` <span class="klein">+${b.einkauf.anzahl - 1}</span>` : ""}</div>` : ""}${b.bon_teil ? `<div class="u best grau"><ha-icon icon="mdi:call-split"></ha-icon>Teil ${esc(b.bon_teil.nr)} von ${esc(b.bon_teil.anzahl)} · Kassenzettel ${esc(b.bon_teil.haendler || "")}</div>` : ""}</div>
         <div><div class="b ${umb ? "umbb" : betragFarbe(b.betrag)}" ${umb ? `title="Umbuchung zwischen deinen Konten – zählt nicht mit"` : ""}>${umb ? `(${eurVz(b.betrag)})` : eurVz(b.betrag)}</div><div class="bu">${mitStand && ok(b.stand) ? `Stand ${eur(b.stand)}` : esc(b.umsatzart || "")}</div></div>
         ${auf ? `<div class="det" data-aktion="nichts">
           <div class="zweck"><span>${esc(b.zweck || "–")}</span>${b.zweck ? `<button class="kopie" data-aktion="kopieren|zweck|${esc(b.id)}" title="Verwendungszweck kopieren"><ha-icon icon="mdi:content-copy"></ha-icon></button>` : ""}</div>
           ${b.name_eigen ? `<div class="klein">Im Export: ${esc(original)}${fuerAlle ? " · eigener Name gilt für alle Buchungen davon" : ""}</div>` : ""}
+          ${this._sepaTeile(b).length ? `<div class="klein sepa">${this._sepaTeile(b).map(([n, w]) => `${n}: ${esc(w)}`).join(" · ")}</div>` : ""}
           ${b.vertrag_name ? `<div class="klein">Vertrag: <a href="#" data-aktion="filtervertrag|${esc(b.vertrag)}">${esc(b.vertrag_name)}</a></div>` : ""}
           ${this._belegeHtml(b)}
           ${this._einkaufHtml(b)}
@@ -4120,6 +4142,7 @@
       return [
         [datum(b.datum), b.name_eigen || original, betrag].filter(Boolean).join(" · "),
         b.zweck || "",
+        this._sepaTeile(b).map(([n, w]) => `${n}: ${w}`).join(" · "),
         b.name_eigen && b.name_eigen !== original ? `Im Export: ${original}` : "",
         [b.konto, kat, b.vertrag_name ? `Vertrag: ${b.vertrag_name}` : ""].filter(Boolean).join(" · "),
         b.notiz ? `Notiz: ${b.notiz}` : "",
