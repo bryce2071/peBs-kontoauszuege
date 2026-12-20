@@ -183,8 +183,8 @@ def test_raten_ohne_zahlung_im_paypal_konto_bleiben():
     for i, (_z, abbuchung) in enumerate(_monatlich(3, 11, 22)):
         roh += [
             _aufladung(abbuchung, 86.40, f"A{i}"),
-            _b(abbuchung, -86.40, "PayPal Musteraquaristik",
-               f"10400001{i:05d} PP.1234.PP . PayPal (Europe) S.a r.l. et Cie, ", "Haustiere", "Aquaristik",
+            _b(abbuchung, -86.40, "PayPal Mustermöbel",
+               f"10400001{i:05d} PP.1234.PP . PayPal (Europe) S.a r.l. et Cie, ", "Wohnen", "Möbel",
                umsatzart="SEPA-Lastschrift", mandat="MD-PAYPAL-1", gl=GL_PAYPAL, umbuchung=True, bid=f"G{i}"),
         ]
     erg = _lauf(roh, heute="2026-11-25", stand="2026-11-25")
@@ -194,9 +194,11 @@ def test_raten_ohne_zahlung_im_paypal_konto_bleiben():
 
 
 def test_sammelmandat_trennt_nach_haendler():
-    """Unter einem Mandat mit vielen Händlern (PayPal ohne „PayPal“ im Text) zählt der Händler: Das Monatsabo bei
-    „Musterplay“ wird ein Vertrag nur aus seinen Zahlungen – ähnliche Beträge anderer Händler mischen nicht mit."""
-    roh = []
+    """Unter dem Mandat von PayPal zählt der Händler – auch bei Lastschriften ohne „PayPal“ im Text, wenn dasselbe
+    Mandat sonst mit „PayPal“ abbucht: Das Monatsabo bei „Musterplay“ wird ein Vertrag nur aus seinen Zahlungen,
+    ähnliche Beträge anderer Händler mischen nicht mit."""
+    roh = [_b("2026-01-05", -12.0, "Musterkino", "10530000000001/PP.1234.PP/. Musterkino, Ihr Einkauf bei Musterkino",
+              "Freizeit", "Kino", umsatzart="SEPA-Lastschrift", mandat="MD-PAYPAL-1", gl=GL_PAYPAL, bid="K0")]
     r = random.Random(5)
     for i, (_z, abbuchung) in enumerate(_monatlich(2, 11, 26)):
         roh.append(_b(abbuchung, -17.49, "Musterplay", f"10537{i:08d}/. MUSTERPLAY APP, Ihr Einkauf bei MUSTERPLAY",
@@ -212,3 +214,51 @@ def test_sammelmandat_trennt_nach_haendler():
     assert len(play) == 1 and play[0]["anzahl"] == 10 and not play[0]["mandat"]
     assert {x[1] for x in play[0]["verlauf"]} == {17.49}
     assert [v["name"] for v in erg["vertraege"]] == [play[0]["name"]]  # die Einzelkäufe werden kein Vertrag
+
+
+def test_versicherer_mit_vielen_namen_bleibt_beim_mandat():
+    """Ein Versicherer zieht alle Verträge über ein Mandat ein, und der Export nennt sie je Vertrag verschieden: Das
+    ist kein Sammelmandat wie bei PayPal – der jährliche Kfz-Beitrag mit wechselnder Höhe bleibt ein Vertrag."""
+    gl, md = "DE00ZZZ00000000042", "MD-MUSTERVERS-1"
+    roh = []
+    for j in range(2023, 2027):
+        for k, (name, betrag) in enumerate((("KV", 61.20), ("Leben", 48.00), ("RV", 52.00), ("Hausrat", 9.80),
+                                            ("Unfall", 21.30))):
+            for m in range(1, 13):
+                roh.append(_b(f"{j}-{m:02d}-01", -betrag, f"Musterversicherung {name} 77{k}00{k}",
+                              f"Beitrag {name} 77{k}00{k}", "Versicherungen", name, mandat=md, gl=gl,
+                              bid=f"V{j}{k}{m}"))
+        kfz = {2023: 412.50, 2024: 498.10, 2025: 455.20, 2026: 455.20}[j]
+        roh.append(_b(f"{j}-11-14", -kfz, "Musterversicherung",
+                      f"Kfz-Versicherung 75330000777 MU-XY 1 BTR. 11/{j % 100}", "Versicherungen",
+                      "Kfz-Versicherung", mandat=md, gl=gl, bid=f"KFZ{j}"))
+    erg = _lauf(roh, heute="2026-12-01", stand="2026-12-01")
+    assert not any(x["_sammelmandat"] for x in erg["_buchungen"])
+    kfz = [v for v in erg["vertraege"] if v["unterkategorie"] == "Kfz-Versicherung"]
+    assert [(v["zyklus"], v["anzahl"], v["status"], v["naechste"]) for v in kfz] == [("jährlich", 4, "aktiv",
+                                                                                      "2027-11-14")]
+
+
+def test_lastschrift_ohne_zahlung_im_paypal_konto_gehoert_zum_vertrag():
+    """Ein Jahresabo über PayPal: 2025 fehlt die Zahlung im PayPal-Konto, die Lastschrift beim Girokonto nennt den
+    Händler kürzer („Musterwolke“ statt „Musterwolke Inc, Cloud-Abo“). Sie gehört trotzdem zum Vertrag – sonst fehlte
+    ihm ein Jahr, und aus der Lastschrift würde ein eigener Vertrag."""
+    def pp(d, bid):
+        return _b(d, -75.0, "Musterwolke Inc, Cloud-Abo", "", "Software", "Cloud", konto=PAYPAL, umsatzart="Sonstige",
+                  bid=bid)
+
+    def giro(d, bid, umbuchung, vid=""):
+        return _b(d, -75.0, "Musterwolke", f"10420000000{bid[-1]}/PP.1234.PP/. Musterwolke Inc., Ihr Einkauf bei "
+                  "Musterwolke Inc.", "Software", "Cloud", umsatzart="SEPA-Lastschrift", mandat="MD-PAYPAL-1",
+                  gl=GL_PAYPAL, umbuchung=umbuchung, vertrag=bool(vid), turnus="jährlich" if vid else "", vid=vid,
+                  bid=bid)
+    roh = [pp("2023-05-09", "P1"), _karte("2023-05-09", 75.0, "K1"),
+           pp("2024-05-09", "P2"), giro("2024-05-13", "G2", True),
+           giro("2025-05-13", "G3", False, "FG-WOLKE"),
+           pp("2026-05-09", "P4"), giro("2026-05-12", "G4", True)]
+    erg = _lauf(roh, heute="2026-12-01", stand="2026-12-01")
+    b = {x["uid"]: x for x in erg["_buchungen"]}
+    assert b["fg:G3"]["_vertrag_haendler"] == b["fg:P1"]["_haendler"]
+    (v,) = [v for v in erg["vertraege"] if "Musterwolke" in v["name"]]
+    assert [x[0] for x in v["verlauf"]] == ["2023-05-09", "2024-05-09", "2025-05-13", "2026-05-09"]
+    assert (v["konto"], v["status"], v["naechste"], v["quelle"]) == (PAYPAL, "aktiv", "2027-05-09", "beide")

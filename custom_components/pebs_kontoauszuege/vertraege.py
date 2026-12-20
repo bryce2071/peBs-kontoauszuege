@@ -711,12 +711,14 @@ def _gruppenschluessel(b: dict[str, Any], nummer: str | None) -> tuple[str, str]
     g = b.get("_google_vertrag")
     if g:
         return (f"n|{g[0]}|{richtung}", f"n|{g[0]}|{richtung}")
-    # PayPal zieht alle Einkäufe über ein Mandat ein: dort zählt der Händler (ab 1.28.0)
+    # PayPal zieht alle Einkäufe über ein Mandat ein (Sammelmandat): dort zählt der Händler – bei einer Lastschrift ohne
+    # Zahlung im PayPal-Konto der Händler wie dort (paare.haendler_angleichen); beides ab 1.28.0
+    haendler = b.get("_vertrag_haendler") or b.get("_haendler")
     if _mandat(b) and b.get("glaeubiger"):
         basis: tuple[str, str] | None = (f"m|{b['glaeubiger']}|{b['mandat']}|{richtung}",
                                          f"g|{b['glaeubiger']}|{richtung}")
-    elif b.get("_haendler"):
-        basis = (f"n|{b['_haendler']}|{richtung}", f"n|{b['_haendler']}|{richtung}")
+    elif haendler:
+        basis = (f"n|{haendler}|{richtung}", f"n|{haendler}|{richtung}")
     else:
         basis = None
     if nummer:

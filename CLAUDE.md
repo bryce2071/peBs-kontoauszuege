@@ -84,9 +84,12 @@
   (Raten, fehlende Zahlung im PayPal-Konto) bleiben. `gesamt.abbuchungskonten` setzt `abbuchung_konto` bei Verträgen im
   PayPal-Konto (`paare.abbuchung_konto`); `auswertung.prognose` rechnet sie dort ein, `kalender_termine` gibt es als
   `ueber` weiter, dazu `nicht_gebucht` (Tag vor `stand`, Vertrag noch „aktiv“) – Karte `_terminZeile`.
-  `gesamt.sammelmandate_markieren` setzt `_sammelmandat` (PayPal im Text oder ≥ `SAMMEL_HAENDLER` Händler unter einem
-  Mandat); `vertraege._mandat` ignoriert solche Mandate (Gruppe nach Händler, keine Glaubwürdigkeit, keine
-  „Lastschrift“). `paare.erkennen`: Girokonto ohne „PayPal“ im Text nur als Umbuchung und mit demselben Händler; eine
+  `gesamt.sammelmandate_markieren` setzt `_sammelmandat` (PayPal im Text oder dasselbe Mandat wie eine solche
+  Lastschrift – nicht nach der Zahl der Namen: Versicherer ziehen alle Verträge über ein Mandat ein, und Finanzguru nennt
+  sie je Vertrag verschieden, 1.28.1); `vertraege._mandat` ignoriert solche Mandate (Gruppe nach Händler, keine
+  Glaubwürdigkeit, keine „Lastschrift“). `paare.haendler_angleichen` gibt Lastschriften von PayPal ohne Zahlung im
+  PayPal-Konto (kein Paar, keine Umbuchung) den Händler von dort (`_vertrag_haendler`, gleiches Wort und genau derselbe
+  Betrag), `vertraege._gruppenschluessel` nimmt ihn vor `_haendler` (1.28.1). `paare.erkennen`: Girokonto ohne „PayPal“ im Text nur als Umbuchung und mit demselben Händler; eine
   Abbuchung vor der Zahlung kommt beim Girokonto nach den anderen Kanten. `vertraege._ketten` ordnet nach dem Takt der
   Reihen (`_takt`, `_abweichung`), `vertraege._fortsetzen` hängt bei halb-/ganzjährlichen Verträgen ohne Nummer die
   übrigen Zahlungen der Gruppe im Takt an (Betrag innerhalb `FORTSETZUNG_FAKTOR`), aber nur, wenn danach keine übrig

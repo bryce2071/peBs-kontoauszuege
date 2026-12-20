@@ -251,28 +251,24 @@ def vorbereiten(liste: list[dict[str, Any]], anpassungen: dict[str, Any],
     paare.google_paare(aus)
     # ab 1.27.0: Empfänger einer Abbuchung durch PayPal ist das PayPal-Konto (der Händler bekommt es von dort)
     paare.empfaenger_setzen(aus)
+    # ab 1.28.0: Lastschrift von PayPal ohne Zahlung im PayPal-Konto → für Verträge der Händler aus dem PayPal-Konto
+    paare.haendler_angleichen(aus)
     if einkauf is not None:  # zuletzt: die Teile übernehmen die fertig eingeordnete Buchung
         einkaeufe_anwenden(aus, einkauf)
     return aus
 
 
-SAMMEL_HAENDLER = 5  # so viele verschiedene Händler unter einem SEPA-Mandat: Sammelmandat (PayPal & Co.)
-
-
 def sammelmandate_markieren(buchungen: list[dict[str, Any]]) -> None:
-    """Ab 1.28.0: ``_sammelmandat`` für Lastschriften, deren SEPA-Mandat für viele Einkäufe gilt – PayPal (im Text)
-    oder ein Mandat mit mindestens ``SAMMEL_HAENDLER`` verschiedenen Händlern (Finanzguru nennt bei PayPal den Händler,
-    der Text dann oft nur „…/. HÄNDLER, Ihr Einkauf bei HÄNDLER“). So ein Mandat kennzeichnet keinen Vertrag: Die
-    Erkennung gruppiert dort nach Händler (vertraege._mandat). Ein Versicherer mit Sammelmandat bleibt beim Mandat – er
-    heißt in allen Buchungen gleich."""
-    je_mandat: dict[tuple[str, str], set[str]] = {}
-    for b in buchungen:
-        if b.get("mandat") and b.get("glaeubiger"):
-            je_mandat.setdefault((str(b["glaeubiger"]), str(b["mandat"])), set()).add(b.get("_haendler") or "")
-    sammel = {k for k, h in je_mandat.items() if len(h) >= SAMMEL_HAENDLER}
+    """Ab 1.28.0: ``_sammelmandat`` für Lastschriften über das SEPA-Mandat von PayPal, das für alle Einkäufe mit PayPal
+    gilt: „PayPal“ im Text – oder dasselbe Mandat wie solche Lastschriften (Finanzguru nennt bei PayPal den Händler, der
+    Text heißt dann oft nur „…/. HÄNDLER, Ihr Einkauf bei HÄNDLER“). So ein Mandat kennzeichnet keinen Vertrag: Die
+    Erkennung gruppiert dort nach Händler (vertraege._mandat). Viele Namen unter einem Mandat genügen nicht – ein
+    Versicherer zieht alle Verträge über ein Mandat ein, und Finanzguru nennt sie oft je Vertrag verschieden."""
+    paypal = {(str(b["glaeubiger"]), str(b["mandat"])) for b in buchungen
+              if b.get("mandat") and b.get("glaeubiger") and paare.ist_paypal_abbuchung(b)}
     for b in buchungen:
         b["_sammelmandat"] = bool(b.get("mandat")) and (
-            paare.ist_paypal_abbuchung(b) or (str(b.get("glaeubiger")), str(b.get("mandat"))) in sammel)
+            paare.ist_paypal_abbuchung(b) or (str(b.get("glaeubiger")), str(b.get("mandat"))) in paypal)
 
 
 def abbuchungskonten(liste: list[dict[str, Any]], bank: list[dict[str, Any]]) -> None:

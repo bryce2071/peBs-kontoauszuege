@@ -248,6 +248,36 @@ def empfaenger_setzen(buchungen: list[dict[str, Any]]) -> int:
     return n
 
 
+def haendler_angleichen(buchungen: list[dict[str, Any]]) -> int:
+    """Ab 1.28.0: Lastschriften von PayPal bei Bank oder Karte ohne Zahlung im PayPal-Konto (keine Gegenbuchung, keine
+    Umbuchung – die Zahlung im PayPal-Konto fehlt im Export) bekommen für die Vertragserkennung den Händler der
+    Zahlungen im PayPal-Konto (``_vertrag_haendler``): wenn sie ihn nennen (Wörter ab vier Zeichen, auch „Ihr Einkauf
+    bei …“) und dort genau derselbe Betrag vorkommt. Der Export schreibt den Händler auf beiden Seiten oft verschieden
+    („Musterwolke“ bzw. „Musterwolke Inc, Cloud-Abo“) – sonst fehlte dem Vertrag diese Zahlung. Rückgabe: Zahl der
+    angeglichenen Lastschriften."""
+    je_wort: dict[str, set[str]] = {}
+    betraege: dict[str, set[int]] = {}
+    for p in buchungen:
+        if not ist_paypal_konto(p) or p.get("_umbuchung") or not p.get("betrag") or not p.get("_haendler"):
+            continue
+        h = str(p["_haendler"])
+        betraege.setdefault(h, set()).add(_cent(p) if p["betrag"] > 0 else -_cent(p))
+        for w in _woerter(p.get("gegenpartei"), h):
+            je_wort.setdefault(w, set()).add(h)
+    n = 0
+    for b in buchungen:
+        if (ist_paypal_konto(b) or b.get("_umbuchung") or not b.get("betrag") or b.get("_paar")
+                or not (b.get("_sammelmandat") or _paypal_text(b))):
+            continue
+        cent = _cent(b) if b["betrag"] > 0 else -_cent(b)
+        passend = sorted({h for w in _woerter(b.get("gegenpartei"), b.get("_paypal_fuer")) for h in je_wort.get(w, ())
+                          if cent in betraege[h]})
+        if len(passend) == 1 and passend[0] != b.get("_haendler"):
+            b["_vertrag_haendler"] = passend[0]
+            n += 1
+    return n
+
+
 def _per_paypal(g: dict[str, Any]) -> bool:
     """Wurde laut Google-Beleg mit PayPal bezahlt?"""
     return g.get("quelle") == "paypal" or "paypal" in text_norm(g.get("zahlung"))

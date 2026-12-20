@@ -29,10 +29,12 @@ vielen Auswertungen, Gegenprüfungen, Diagrammen und Vorschlägen.
   und werden keine eigenen Verträge mehr (bisher stand ein Abo über PayPal oft zwei- oder dreimal unter „Nächste
   Zahlungen“). Der Vertrag merkt sich, von welchem Konto PayPal zuletzt abgebucht hat (`abbuchung_konto`, in der
   Karte „bezahlt über …“); die Prognose des Girokontos rechnet ihn dort ein. Fehlt im Export die Zahlung im
-  PayPal-Konto, zählt die Abbuchung als Zahlung des Vertrags; Raten für einen Einkauf mit PayPal (im PayPal-Konto nur
-  die Aufladung) bleiben ein Vertrag beim Girokonto. Das SEPA-Mandat von PayPal gilt für alle Einkäufe (Sammelmandat –
-  „PayPal“ im Text oder mindestens fünf verschiedene Händler unter einem Mandat): Dort zählt der Händler, das Mandat
-  belegt keinen Vertrag. **Zwei Abos beim selben Händler** bekommen jede Zahlung nach ihrem Takt, auch wenn bei einem
+  PayPal-Konto, zählt die Abbuchung als Zahlung des Vertrags – auch wenn sie den Händler anders schreibt (ab 1.28.1:
+  gleiches Wort und genau derselbe Betrag wie im PayPal-Konto); Raten für einen Einkauf mit PayPal (im PayPal-Konto
+  nur die Aufladung) bleiben ein Vertrag beim Girokonto. Das SEPA-Mandat von PayPal gilt für alle Einkäufe
+  (Sammelmandat – „PayPal“ im Text oder dasselbe Mandat wie solche Lastschriften): Dort zählt der Händler, das Mandat
+  belegt keinen Vertrag. Ein Versicherer, der alle Verträge über ein Mandat einzieht, bleibt beim Mandat, auch wenn
+  der Export die Verträge verschieden nennt (1.28.1). **Zwei Abos beim selben Händler** bekommen jede Zahlung nach ihrem Takt, auch wenn bei einem
   eine fehlt. **Preiserhöhung bei Jahres- und Halbjahresabos ohne Nummer** (über 12 %, höchstens +50 % bzw. −33 %):
   Der Vertrag läuft mit dem neuen Betrag weiter, wenn die Zahlung im Takt liegt und beim Händler sonst nichts bezahlt
   wurde – bisher blieb die neue Zahlung ohne Vertrag, und der alte erwartete die schon bezahlte weiter. **„Noch nicht
