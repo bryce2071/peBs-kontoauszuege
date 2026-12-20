@@ -349,6 +349,36 @@
         }
       }
     },
+    "eintrag_erledigt": {
+      "name": "Eintrag von Claude abhaken",
+      "description": "Für den peBs Assistenten: Sagst du in einer Rückfrage an Claude, dass ein Hinweis für dich erledigt ist, hakt Claude ihn hierüber ab – samt offenen Hinweisen derselben Art mit gleichem Titel. Mit rueckgaengig wieder öffnen.",
+      "fields": {
+        "ziel": {
+          "name": "Eintrag",
+          "description": "„hinweis:“ und die Kennung des Hinweises."
+        },
+        "auftrag": {
+          "name": "Rückfrage",
+          "description": "Kennung q… der Rückfrage im peBs Assistenten."
+        },
+        "grund": {
+          "name": "Deine Antwort",
+          "description": "Was du Claude geschrieben hast – steht als Notiz am Hinweis."
+        },
+        "antwort": {
+          "name": "Antwort von Claude",
+          "description": "Claudes Antwort dazu."
+        },
+        "rueckgaengig": {
+          "name": "Zurücknehmen",
+          "description": "Die damals abgehakten Hinweise wieder öffnen (nur, solange sie noch so stehen)."
+        },
+        "ziele": {
+          "name": "Abgehakte Einträge",
+          "description": "Beim Zurücknehmen: die Einträge aus der Antwort beim Abhaken."
+        }
+      }
+    },
     "einstellungen": {
       "name": "Ansicht speichern",
       "description": "Einstellungen der Karte dauerhaft speichern, für alle Geräte gleich (z. B. Einträge pro Seite in der Buchungsliste).",

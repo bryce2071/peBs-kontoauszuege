@@ -20,7 +20,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from . import buchungen as bu
-from . import ablageorte, bestellungen, finanzguru, gesamt, google, hilfen, quellen, verbund
+from . import ablageorte, bestellungen, finanzguru, gesamt, google, hilfen, pruefungen, quellen, verbund
 from . import kategorien as kat
 from .const import (
     ORDNER_THEMEN,
@@ -96,6 +96,9 @@ LEER: dict[str, Any] = {
     "einkaeufe": {},
 }
 IMPORTE_MAX = 60
+
+
+_ART_TEXT = {"erledigt": "erledigt", "ignorieren": "ignoriert", "spaeter": "auf später gelegt"}
 
 
 def _leer() -> dict[str, Any]:
@@ -753,7 +756,7 @@ class Kontoauszuege:
                               "notiz": notiz if notiz is not None else alt.get("notiz", ""), "zeit": self._jetzt()}
             if verbund_von:
                 antworten[hid]["verbund"] = verbund_von
-        await self.async_berechnen(f"Antwort {antwort}")
+        await self._antworten_uebernehmen(f"Antwort {antwort}")
         if not verbund_von and antwort != "notiz":
             self.hass.async_create_task(self._verbund_melden(hid))
         return {"hinweis": hid, "antwort": antworten.get(hid)}
@@ -801,6 +804,74 @@ class Kontoauszuege:
                 blocking=True)
         except Exception as err:  # noqa: BLE001 – die Zentrale darf hier nichts kaputt machen
             _LOGGER.debug("peBs-Verbund: Melden an die Zentrale fehlgeschlagen: %s", err)
+
+    async def _antworten_uebernehmen(self, grund: str) -> None:
+        """Antworten auf Hinweise übernehmen, ohne neu auszuwerten (ab 1.33.0): Sie ändern nur, ob ein Hinweis offen
+        ist, die Reihenfolge und die Zahl der offenen – eine ganze Auswertung kostet auf dem Home Assistant Yellow eine
+        halbe Minute und mehr (so lange wartete jeder Knopf „Erledigt“). Ohne Ergebnis wie bisher neu auswerten. Danach
+        wie nach einer Auswertung: Karten benachrichtigen, die Zentrale (peBs-Verbund) holt die Hinweise neu."""
+        if not self.ergebnis.get("hinweise"):
+            await self.async_berechnen(grund)
+            return
+        async with self._sperre:  # läuft gerade eine Auswertung, erst danach (sie las die alten Antworten)
+            hinweise = pruefungen.antworten_neu_anwenden(self.ergebnis.get("hinweise") or [], self.daten["antworten"],
+                                                         self._heute())
+            self.ergebnis["hinweise"] = hinweise
+            kz = self.ergebnis.get("kennzahlen")
+            if isinstance(kz, dict):
+                kz["hinweise_offen"] = sum(1 for h in hinweise if h.get("offen"))
+            self.status["grund_auswertung"] = grund
+            self._speichern_spaeter()
+        async_dispatcher_send(self.hass, SIGNAL_NEU)
+        self.hass.bus.async_fire(VERBUND_EREIGNIS, {"herkunft": DOMAIN})
+
+    async def async_eintrag_erledigt(self, ziel: str, auftrag: str = "", grund: str = "", antwort: str = "",
+                                     rueckgaengig: bool = False, ziele: list[str] | None = None) -> dict[str, Any]:
+        """Für den peBs Assistenten (ab 1.33.0, Dienst eintrag_erledigt): Claude hakt einen Hinweis ab, weil der
+        Nutzer in seiner Rückfrage gesagt hat, dass es für ihn erledigt ist – samt den offenen Hinweisen derselben Art
+        mit demselben Titel (dieselbe Sache). rueckgaengig: die damals abgehakten (ziele) wieder öffnen, aber nur,
+        solange sie noch so stehen, wie Claude sie abgehakt hat. Wie eigene Antworten geht beides an die Zentrale
+        (peBs-Verbund), damit dieselbe Sache auch in den anderen Integrationen erledigt bzw. wieder offen ist.
+        Antwort {ok, text, ziele}."""
+        if not ziel.startswith("hinweis:"):
+            return {"ok": False, "text": "Diesen Eintrag gibt es in peBs Kontoauszüge nicht zum Abhaken.", "ziele": []}
+        hid = ziel.split(":", 1)[1]
+        antworten = self.daten["antworten"]
+        hinweise = self.ergebnis.get("hinweise") or []
+        titel = next((h.get("titel") for h in hinweise if h.get("id") == hid), "") or "Hinweis"
+        if rueckgaengig:
+            ids = [z.split(":", 1)[1] for z in (ziele or [ziel]) if z.startswith("hinweis:")]
+            offen = [i for i in ids if (antworten.get(i) or {}).get("von") == "claude"
+                     and (not auftrag or antworten[i].get("auftrag") == auftrag)]
+            if not offen:
+                return {"ok": False, "ziele": [], "text": f"„{titel}“ wurde inzwischen von Hand geändert – nichts "
+                                                          "zurückgenommen."}
+            for i in offen:
+                antworten.pop(i, None)
+            await self._antworten_uebernehmen("Claude: Abhaken zurückgenommen")
+            for i in offen:
+                self.hass.async_create_task(self._verbund_melden(i))
+            return {"ok": True, "ziele": [f"hinweis:{i}" for i in offen],
+                    "text": f"Hinweis „{titel}“ steht wieder offen" + (f" ({len(offen)}×)." if len(offen) > 1 else ".")}
+        treffer = pruefungen.gleiche_offene(hinweise, hid)
+        if not treffer:
+            h = next((x for x in hinweise if x.get("id") == hid), None)
+            if h is not None:
+                art = (h.get("antwort") or {}).get("art") or "erledigt"
+                return {"ok": True, "ziele": [], "text": f"Hinweis „{titel}“ war schon {_ART_TEXT.get(art, art)}."}
+            return {"ok": False, "ziele": [], "text": "Den Hinweis gibt es nicht mehr (etwa nach einem neuen Export)."}
+        jetzt = self._jetzt()
+        notiz = (f"Von Claude abgehakt – deine Antwort: {grund}" if grund else "Von Claude abgehakt")[:300]
+        for h in treffer:
+            antworten[h["id"]] = {"art": "erledigt", "notiz": notiz, "zeit": jetzt, "von": "claude",
+                                  "auftrag": auftrag[:40]}
+        await self._antworten_uebernehmen("Claude: Hinweis erledigt")
+        for h in treffer:
+            self.hass.async_create_task(self._verbund_melden(h["id"]))
+        n = len(treffer)
+        text = f"Hinweis „{treffer[0].get('titel') or titel}“ als erledigt markiert"
+        return {"ok": True, "ziele": [f"hinweis:{h['id']}" for h in treffer],
+                "text": text + (f" ({n}×)." if n > 1 else ".")}
 
     def einstellungen(self) -> dict[str, Any]:
         """Gespeicherte Ansicht-Einstellungen der Karte, mit Standardwerten ergänzt."""

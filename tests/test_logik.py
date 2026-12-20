@@ -554,3 +554,47 @@ def test_im_minus_zeigt_das_konto_im_jahr():
     h = next(h for h in pruefungen.konto_hinweise(konten, [], 300, "2026-12-01", None) if h["art"] == "minus")
     # die 30 Tage bis zum tiefsten Stand
     assert h["filter"] == {"konto": beispiel.GIRO, "von": "2026-05-31", "bis": "2026-06-30"}
+
+
+def test_gleiche_offene_hinweise_und_antworten_ohne_auswertung():
+    """Ab 1.33.0: Claude hakt einen Hinweis samt offenen Hinweisen derselben Art mit gleichem Titel ab (dieselbe Sache,
+    z. B. zwei gleiche Jahresabos); Antworten wirken ohne neue Auswertung – auch das Zurücknehmen."""
+    from custom_components.pebs_kontoauszuege import pruefungen
+
+    def h(hid, art, titel, schwere="mittel", betrag=0.0):
+        return {"id": hid, "art": art, "titel": titel, "schwere": schwere, "betrag": betrag, "text": "…"}
+
+    hinweise = [h("preiserhoehung:a", "preiserhoehung", "Teurer: Muster-Abo +20,0 %", betrag=-10.0),
+                h("preiserhoehung:b", "preiserhoehung", "Teurer: Muster-Abo +20,0 %", betrag=-10.0),
+                h("preiserhoehung:c", "preiserhoehung", "Teurer: Musterstrom +5,0 %", betrag=-30.0),
+                h("neu:d", "neu", "Teurer: Muster-Abo +20,0 %", schwere="info"),
+                h("doppelt:e", "doppelt", "Doppelt abgebucht? Musterladen", schwere="hoch", betrag=-27.43)]
+    antworten = {"doppelt:e": {"art": "erledigt", "notiz": "", "zeit": "2026-12-01T10:00:00+01:00"}}
+    hinweise = pruefungen.antworten_neu_anwenden(hinweise, antworten, "2026-12-20")
+    assert [x["id"] for x in hinweise if not x["offen"]] == ["doppelt:e"]
+    assert hinweise[-1]["id"] == "doppelt:e"  # erledigte nach unten
+
+    # gleiche Art und genau derselbe Titel gehören zusammen – nicht der Strom, nicht der Hinweis anderer Art
+    assert [x["id"] for x in pruefungen.gleiche_offene(hinweise, "preiserhoehung:b")] == ["preiserhoehung:b",
+                                                                                         "preiserhoehung:a"]
+    assert [x["id"] for x in pruefungen.gleiche_offene(hinweise, "preiserhoehung:c")] == ["preiserhoehung:c"]
+    assert pruefungen.gleiche_offene(hinweise, "doppelt:e") == []  # schon erledigt
+    assert pruefungen.gleiche_offene(hinweise, "gibt:es-nicht") == []
+
+    # abhaken (wie von Claude) und zurücknehmen: die alte Antwort verschwindet mit
+    for hid in ("preiserhoehung:a", "preiserhoehung:b"):
+        antworten[hid] = {"art": "erledigt", "notiz": "Von Claude abgehakt", "zeit": "2026-12-20T17:00:00+01:00",
+                          "von": "claude", "auftrag": "q1"}
+    hinweise = pruefungen.antworten_neu_anwenden(hinweise, antworten, "2026-12-20")
+    assert sorted(x["id"] for x in hinweise if x["offen"]) == ["neu:d", "preiserhoehung:c"]
+    assert next(x for x in hinweise if x["id"] == "preiserhoehung:a")["antwort"]["von"] == "claude"
+    for hid in ("preiserhoehung:a", "preiserhoehung:b"):
+        antworten.pop(hid)
+    hinweise = pruefungen.antworten_neu_anwenden(hinweise, antworten, "2026-12-20")
+    a = next(x for x in hinweise if x["id"] == "preiserhoehung:a")
+    assert a["offen"] and "antwort" not in a
+
+    # „Später“ gilt 30 Tage
+    antworten["preiserhoehung:c"] = {"art": "spaeter", "notiz": "", "zeit": "2026-11-01T08:00:00+01:00"}
+    hinweise = pruefungen.antworten_neu_anwenden(hinweise, antworten, "2026-12-20")
+    assert next(x for x in hinweise if x["id"] == "preiserhoehung:c")["offen"]

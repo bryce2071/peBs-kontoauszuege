@@ -39,6 +39,20 @@
   Karte: `_textZeile` (zugeklappt unter Datum/Kategorie, zwei Zeilen per `-webkit-line-clamp`, bei eigenem Namen die
   Gegenpartei aus dem Export davor; aufgeklappt nicht – dann steht der Zweck oben im Detail), `_sepaTeile` im Detail,
   in `_buchungText` (Kopieren) und als letzte drei CSV-Spalten. Test: `tests/test_buchungstext.py`.
+- Claude hakt ab (ab 1.33.0, peBs Assistent ab 1.68.0): Dienst `eintrag_erledigt` (`koordinator.async_eintrag_erledigt`;
+  ziel `hinweis:<id>`, auftrag, grund, antwort, rueckgaengig, ziele → ok, text, ziele) hakt den Hinweis und die offenen
+  gleicher Art mit genau demselben Titel ab (`pruefungen.gleiche_offene`) – Antwort mit `von: "claude"` und `auftrag` in
+  `daten["antworten"]`; zurückgenommen wird nur, solange `von`/`auftrag` passen. Antworten wirken ohne Auswertung
+  (`_antworten_uebernehmen` → `pruefungen.antworten_neu_anwenden` unter `_sperre`, dazu `kennzahlen.hinweise_offen`,
+  danach `SIGNAL_NEU` und `VERBUND_EREIGNIS` wie nach einer Auswertung; ohne Ergebnis `async_berechnen`) – auch der Dienst
+  `antwort` und `verbund_status` (vorher wartete „Erledigt“ eine ganze Auswertung). Abhaken und Zurücknehmen durch Claude
+  melden jeden geänderten Hinweis wie eigene Antworten an die Zentrale (`_verbund_melden`). Karte:
+  `_hinweisWg` gibt offenen Hinweisen `erledigen` (domain, ziel, was) an den Baustein, Marke „erledigt · von Claude“
+  (`_hinweisHtml`), Hilfe in „Wichtig zu wissen“ und im Tab „Prüfungen“. Baustein „Weitergeben“: Knopf „Antworten“ unter
+  der letzten Antwort (`fragenFormular(karte, k, auf)`, das Feld steht in `fragenHtml` unter der Antwort, Dienst `frage`
+  mit `antwort_auf`), `erledigen` an `frage`, `erledigtHtml`/`erledigtZurueck` – gleich in peBs Assistent 1.68.0, in den
+  übrigen peBs-Karten noch nicht. Ändern sich Dienst, Felder oder Antwort, im Assistenten (`kern._eintrag_erledigen`)
+  mitziehen. Test: `test_gleiche_offene_hinweise_und_antworten_ohne_auswertung`.
 - Andere Integrationen nutzen `pebs_kontoauszuege.buchungen` (Suche, Zeitraum, Richtung, Betrag, `empfaenger`, `beleg`, `bestellung`, `ids`, `vertraege`, `gebuehren`, `auswertung`) mit `return_response`.
 - Eigener Zeitraum (ab 1.30.0): In der Karte ist „Eigener Zeitraum …“ (`zeitraum: "eigen"`) immer wählbar; darunter
   `_eigenHtml` mit Von/Bis (vorbelegt aus `_zeitraumGrenzen` des bisherigen Zeitraums), Betrag ± Abweichung

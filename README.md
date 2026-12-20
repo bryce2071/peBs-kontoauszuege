@@ -162,6 +162,10 @@ vielen Auswertungen, Gegenprüfungen, Diagrammen und Vorschlägen.
 - **Steuer:** Handwerkerleistungen, haushaltsnahe Dienstleistungen, Kinderbetreuung, Spenden (bis 300 € genügt der
   Kontoauszug), Krankheitskosten, Versicherungen und Bankentgelte je Jahr – mit Quelle und Stand.
 
+### Claude antworten und abhaken lassen (ab 1.33)
+
+Unter jedem Hinweis, jeder Buchung, jedem Vertrag und jeder Steuer-Art fragst du mit **Claude fragen** über den peBs Assistenten; die Antwort steht darunter. Unter der letzten Antwort steht **Antworten** – das Feld öffnet sich genau dort, deine Antwort geht als weitere Frage zum selben Eintrag, und Claude sieht dazu seine Antwort. Schreibst du bei einem offenen Hinweis, dass die Sache für dich erledigt oder in Ordnung ist („passt so“, „hab ich gesehen“), hakt Claude den Hinweis selbst ab – samt offenen Hinweisen derselben Art mit genau demselben Titel (z. B. zwei gleiche Abos, die beide teurer wurden). Unter der Antwort steht dann, was abgehakt wurde, mit **Rückgängig**; der Hinweis trägt die Marke „erledigt · von Claude“, und die Rückfrage gilt im peBs Assistenten als gelesen. Bei einer Frage oder Zweifeln hakt Claude nichts ab. Dafür braucht es peBs Assistent ab 1.68.0 (Dienst `eintrag_erledigt`, siehe unten). „Erledigt“, „Später“ und „Ignorieren“ wirken seit 1.33 sofort – ohne neue Auswertung. Mit der Zentrale im peBs Assistenten (peBs-Verbund) gilt das Abhaken durch Claude auch dort, wo dieselbe Sache steht.
+
 ## Wo der Export hingehört
 
 1. Finanzguru-App → Startseite → Benutzer-Symbol oben rechts → **„Buchungen exportieren“** (Finanzguru PLUS).
@@ -207,7 +211,8 @@ den erwarteten Buchungen; Knöpfe „Jetzt prüfen“ und „Alle Exporte neu ei
 | `pebs_kontoauszuege.regel` | Kategorie-Regel für einen Text |
 | `pebs_kontoauszuege.warengruppe` | Amazon & Co.: Warengruppe der Bestellliste → Kategorie (`warengruppe`, `kategorie` Haupt/Unter oder leer = keine; mit `stichwoerter` nur für Artikel mit einem dieser Wörter; `loeschen` = wieder die Vorgabe) |
 | `pebs_kontoauszuege.umbenennen` | Eigener Name für alle Buchungen einer Gegenpartei (oder mit `loeschen` entfernen) |
-| `pebs_kontoauszuege.antwort` | Hinweis erledigen, ignorieren, später |
+| `pebs_kontoauszuege.antwort` | Hinweis erledigen, ignorieren, später – ab 1.33 sofort, ohne neue Auswertung |
+| `pebs_kontoauszuege.eintrag_erledigt` | Für den peBs Assistenten (ab 1.33): Claude hakt einen Hinweis ab, wenn du in deiner Rückfrage sagst, dass er für dich erledigt ist – `ziel` (`hinweis:<Kennung>`), `auftrag`, `grund` (deine Antwort, als Notiz am Hinweis), `antwort`; offene Hinweise derselben Art mit genau demselben Titel gehen mit. Mit `rueckgaengig` und `ziele` wieder öffnen, solange sie noch so stehen. Antwort `{ok, text, ziele}` |
 | `pebs_kontoauszuege.einstellungen` | Ansicht der Karte dauerhaft speichern, z. B. `pro_seite` (Einträge pro Seite, 5–500) |
 
 Nach jedem Import feuert das Ereignis `pebs_kontoauszuege_import` (Dateien, Zahl der neuen Buchungen, Stand).

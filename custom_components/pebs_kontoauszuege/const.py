@@ -6,7 +6,7 @@ from typing import Any
 
 DOMAIN = "pebs_kontoauszuege"
 NAME = "peBs Kontoauszüge"
-VERSION = "1.32.0"
+VERSION = "1.33.0"
 REPO = "https://github.com/bryce2071/peBs-kontoauszuege"
 
 # Ändert sich das Lesen des Exports so, dass alte Ergebnisse falsch wären: erhöhen → alle Exporte neu lesen
@@ -86,6 +86,8 @@ DIENST_REGEL = "regel"
 DIENST_WARENGRUPPE = "warengruppe"  # Warengruppe der Bestellliste → Kategorie (Amazon & Co.)
 DIENST_UMBENENNEN = "umbenennen"
 DIENST_ANTWORT = "antwort"
+# Ab 1.33.0: der peBs Assistent hakt einen Hinweis ab, wenn der Nutzer in seiner Rückfrage sagt, dass er erledigt ist
+DIENST_EINTRAG_ERLEDIGT = "eintrag_erledigt"
 ANTWORTEN = ("erledigt", "ignorieren", "spaeter", "notiz", "zuruecksetzen")
 DIENST_EINSTELLUNGEN = "einstellungen"
 # peBs-Verbund (ab 1.32.0): Einträge an die Zentrale im peBs Assistenten, Status von dort, Suche nach Bezügen

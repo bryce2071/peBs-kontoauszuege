@@ -349,6 +349,36 @@
         }
       }
     },
+    "eintrag_erledigt": {
+      "name": "Tick off entry by Claude",
+      "description": "For peBs Assistent: when you tell Claude in a question that a hint is settled, Claude ticks it off here – together with open hints of the same kind and title. rueckgaengig reopens them.",
+      "fields": {
+        "ziel": {
+          "name": "Entry",
+          "description": "“hinweis:” followed by the hint key."
+        },
+        "auftrag": {
+          "name": "Question",
+          "description": "Key q… of the question in peBs Assistent."
+        },
+        "grund": {
+          "name": "Your reply",
+          "description": "What you wrote to Claude – stored as a note on the hint."
+        },
+        "antwort": {
+          "name": "Claude's answer",
+          "description": "Claude's answer to it."
+        },
+        "rueckgaengig": {
+          "name": "Undo",
+          "description": "Reopen the hints ticked off back then (only while they are unchanged)."
+        },
+        "ziele": {
+          "name": "Ticked-off entries",
+          "description": "For undo: the entries from the response when ticking off."
+        }
+      }
+    },
     "einstellungen": {
       "name": "Save view",
       "description": "Store card settings permanently, the same on every device (e.g. entries per page in the booking list).",

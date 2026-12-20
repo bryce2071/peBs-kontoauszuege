@@ -287,6 +287,34 @@ antwort:
         text:
           multiline: true
 
+eintrag_erledigt:
+  fields:
+    ziel:
+      required: true
+      example: "hinweis:preiserhoehung:1a2b3c4d"
+      selector:
+        text:
+    auftrag:
+      example: "q1a2b3c4d5"
+      selector:
+        text:
+    grund:
+      example: "Hab ich gesehen, passt so."
+      selector:
+        text:
+          multiline: true
+    antwort:
+      selector:
+        text:
+          multiline: true
+    rueckgaengig:
+      default: false
+      selector:
+        boolean:
+    ziele:
+      selector:
+        object:
+
 einstellungen:
   fields:
     pro_seite:

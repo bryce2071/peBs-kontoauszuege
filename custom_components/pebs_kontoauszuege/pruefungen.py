@@ -432,6 +432,26 @@ def antworten_anwenden(hinweise: list[dict[str, Any]], antworten: dict[str, dict
             h["offen"] = False
 
 
+def antworten_neu_anwenden(hinweise: list[dict[str, Any]], antworten: dict[str, dict[str, Any]],
+                           heute: str) -> list[dict[str, Any]]:
+    """Antworten auf die Hinweise des letzten Ergebnisses übernehmen, ohne neu auszuwerten (ab 1.33.0): alte Antworten
+    weg, die gespeicherten anwenden, neu sortieren – wie in gesamt.berechnen, nur für die Hinweise."""
+    for h in hinweise:
+        h.pop("antwort", None)
+    antworten_anwenden(hinweise, antworten, heute)
+    return sortieren(hinweise)
+
+
+def gleiche_offene(hinweise: list[dict[str, Any]], hid: str) -> list[dict[str, Any]]:
+    """Der offene Hinweis hid und die offenen Hinweise derselben Art mit genau demselben Titel – dieselbe Sache, etwa
+    zwei Jahresabos beim selben Händler, die beide gleich teurer wurden. Leer, wenn hid nicht (mehr) offen ist."""
+    h = next((x for x in hinweise if x.get("id") == hid), None)
+    if h is None or not h.get("offen", True):
+        return []
+    return [h] + [x for x in hinweise if x is not h and x.get("offen", True) and x.get("art") == h.get("art")
+                  and x.get("titel") == h.get("titel")]
+
+
 SCHWERE = {"hoch": 0, "mittel": 1, "info": 2}
 
 

@@ -11,7 +11,7 @@
  */
 (() => {
   const TAG = "pebs-kontoauszuege-karte";
-  const VERSION = "1.32.0";
+  const VERSION = "1.33.0";
   if (customElements.get(TAG)) return;
   const DOMAIN = "pebs_kontoauszuege";
   const HERKUNFT = "peBs Kontoauszüge";
@@ -1990,7 +1990,12 @@
   // Familienaufgaben fehlt der Knopf). „Claude fragen“ schickt eine Frage samt Text des Eintrags an den peBs Assistenten
   // (Dienst frage); dieselbe Claude-Aufgabe, die dort die Dokumente auswertet, beantwortet sie. Frage, Stand und Antwort
   // stehen danach unter dem Eintrag (Websocket pebs_assistent/fragen) – die Antwort wieder mit Kopieren, Teilen, Als
-  // Aufgabe. Angelegte Aufgaben merkt sich peBs Familienaufgaben (ab 1.13.0, Feld „verweis“ = Schlüssel des Eintrags,
+  // Aufgabe. Unter der letzten Antwort steht „Antworten“: Das Feld öffnet sich genau dort, die Antwort geht mit
+  // antwort_auf als weitere Frage zum selben Eintrag (Assistent ab 1.68.0). Mit erledigen = { domain, ziel, was } – nur
+  // bei Einträgen, die sich abhaken lassen, z. B. offenen Hinweisen – darf Claude den Eintrag abhaken, wenn die Frage
+  // sagt, dass er erledigt ist: Der Assistent ruft dann <domain>.eintrag_erledigt auf (ziel, auftrag, grund, antwort →
+  // ok, text, ziele); das Ergebnis steht unter der Antwort, mit „Rückgängig“ (Dienst auftrag, aktion erledigt_zurueck).
+  // Angelegte Aufgaben merkt sich peBs Familienaufgaben (ab 1.13.0, Feld „verweis“ = Schlüssel des Eintrags,
   // Dienst verweise): Unter dem Eintrag steht dann auf jedem Gerät „Als Aufgabe angelegt: …“ mit Link, erledigte mit
   // „erledigt“, gelöschte nicht mehr (bei älteren Fassungen nur auf dem Gerät, das sie angelegt hat).
   // Karte: PebsWeitergeben.knoepfe(this, { id, titel, text, quelle, tags, aufgabe, notiz, kopieren, betreff, frist,
@@ -2144,6 +2149,10 @@
         await PebsWeitergeben.frageWeg(karte, el);
         return;
       }
+      if (art === "erledigt-zurueck") {
+        await PebsWeitergeben.erledigtZurueck(karte, el);
+        return;
+      }
       if (!e) return;
       if (e.dom) {
         e.text = PebsWeitergeben.bereichText(el, e);
@@ -2158,6 +2167,8 @@
         await PebsWeitergeben.alsAufgabe(karte, el, e, k);
       } else if (art === "fragen") {
         PebsWeitergeben.fragenFormular(karte, k);
+      } else if (art === "antworten") {
+        PebsWeitergeben.fragenFormular(karte, k, el.dataset.pebsWgQ || "");
       } else if (art === "fragen-zu") {
         karte.__pebsWgFrage = null;
         PebsWeitergeben.aktualisieren(karte, k);
@@ -2470,7 +2481,7 @@
       const h = PebsWeitergeben.hinweise.get(k);
       if (h && Date.now() - h.zeit < 120000) html += `<div class="pebs-wg-klein">${esc(h.text)}</div>`;
       const f = karte.__pebsWgFrage;
-      if (f && f.k === k) html += PebsWeitergeben.formularHtml(f, k, e);
+      if (f && f.k === k && !f.auf) html += PebsWeitergeben.formularHtml(f, k, e); // „Antworten“: unter der Antwort
       return html + PebsWeitergeben.fragenHtml(karte, k, e);
     }
 
@@ -2536,9 +2547,10 @@
       return c.laedt;
     }
 
-    static fragenFormular(karte, k) {
+    // auf = Kennung der Antwort von Claude, auf die man antwortet („Antworten“) – das Feld steht dann unter ihr
+    static fragenFormular(karte, k, auf = "") {
       const alt = karte.__pebsWgFrage;
-      karte.__pebsWgFrage = alt && alt.k === k ? null : { k, text: "", wann: "sofort" };
+      karte.__pebsWgFrage = alt && alt.k === k && (alt.auf || "") === auf ? null : { k, text: "", wann: "sofort", auf };
       if (alt && alt.k !== k) PebsWeitergeben.aktualisieren(karte, alt.k);
       PebsWeitergeben.aktualisieren(karte, k);
       if (karte.__pebsWgFrage) {
@@ -2552,11 +2564,14 @@
       const c = PebsWeitergeben.fragenCache.get(e.quelle) || {};
       const optionen = [["sofort", c.sofort === false ? "Sofort (ohne Token: beim nächsten Lauf)" : "Sofort"], ["stunden:1", "In 1 Stunde"],
         ["stunden:3", "In 3 Stunden"], ["morgen", "Morgen früh"], ["lauf", "Mit dem nächsten Lauf"]];
-      return `<div class="pebs-wg-form"><textarea data-pebs-wg-feld="text" rows="2" placeholder="Frage an Claude zu diesem Eintrag – z. B. „Was ist das?“ oder „Was soll ich tun?“">${esc(f.text || "")}</textarea>`
+      const platz = f.auf ? "Deine Antwort – z. B. „Passt so, ist für mich in Ordnung“"
+        : "Frage an Claude zu diesem Eintrag – z. B. „Was ist das?“ oder „Was soll ich tun?“";
+      const abhaken = e.erledigen ? " Schreibst du, dass die Sache für dich erledigt oder in Ordnung ist, hakt Claude den Eintrag selbst ab – mit „Rückgängig“ darunter." : "";
+      return `<div class="pebs-wg-form${f.auf ? " pebs-wg-antwort" : ""}"><textarea data-pebs-wg-feld="text" rows="2" placeholder="${esc(platz)}">${esc(f.text || "")}</textarea>`
         + `<div class="pebs-wg-zeile"><select data-pebs-wg-feld="wann">${optionen.map(([w, t]) => `<option value="${w}"${w === f.wann ? " selected" : ""}>${esc(t)}</option>`).join("")}</select>`
         + `<button type="button" class="pebs-wg-knopf" data-pebs-wg="senden" data-pebs-wg-k="${k}"><ha-icon icon="mdi:send"></ha-icon><span>Senden</span></button>`
         + `<button type="button" class="pebs-wg-knopf pebs-wg-leise" data-pebs-wg="fragen-zu" data-pebs-wg-k="${k}"><span>Abbrechen</span></button></div>`
-        + `<div class="pebs-wg-klein">Claude bekommt dazu den Text dieses Eintrags (wie bei „Kopieren“) und kann in peBs Kontoauszüge und Paperless nachsehen – nur lesend. Beantwortet wird über die Claude-Aufgabe des peBs Assistenten.</div></div>`;
+        + `<div class="pebs-wg-klein">${f.auf ? "Claude sieht dazu seine Antwort darüber und den Text dieses Eintrags." : "Claude bekommt dazu den Text dieses Eintrags (wie bei „Kopieren“) und kann in peBs Kontoauszüge und Paperless nachsehen – nur lesend."}${abhaken} Beantwortet wird über die Claude-Aufgabe des peBs Assistenten.</div></div>`;
     }
 
     static async fragenSenden(karte, el, e, k) {
@@ -2577,6 +2592,7 @@
             herkunft: e.quelle, schluessel: k, titel: PebsWeitergeben.kuerzen(e.titel || "", 160),
             kontext: PebsWeitergeben.kuerzen([e.titel, e.text].filter(Boolean).join("\n\n"), 4000), text, wann,
             ...(stunden ? { stunden: Number(stunden) } : {}), pfad: `${window.location.pathname}${window.location.search}`.slice(0, 300),
+            ...(f.auf ? { antwort_auf: f.auf } : {}), ...(e.erledigen ? { erledigen: e.erledigen } : {}),
           },
         });
         const a = (r && r.response) || {};
@@ -2611,7 +2627,9 @@
       const esc = PebsWeitergeben.esc;
       const zt = PebsWeitergeben.zeitText;
       const lauf = `beim nächsten Lauf${c.naechster ? ` (${zt(c.naechster)})` : ""}`;
-      return f.auftraege.slice(-5).map((x) => {
+      const liste = f.auftraege.slice(-5);
+      const offenesFeld = karte.__pebsWgFrage && karte.__pebsWgFrage.k === k ? karte.__pebsWgFrage : null;
+      return liste.map((x, i) => {
         const stand = {
           geplant: `geplant für ${zt(x.faellig)}`,
           faellig: x.wann === "lauf" || !c.sofort ? `kommt ${lauf} dran` : "Claude wird gestartet …",
@@ -2632,11 +2650,14 @@
           const wg = PebsWeitergeben.knoepfe(karte, {
             id: `antwort:${x.id}`, titel: `Antwort von Claude: ${e.titel || ""}`, fragen: false, quelle: e.quelle, tags: e.tags,
             aufgabe: `${e.titel || ""}: ${String(x.text || "").split("\n")[0]}`, kopieren: x.antwort,
-            text: [`Frage (${zt(x.erstellt)}):\n${x.text}`, `Antwort von Claude (${zt(x.beantwortet)}):\n${x.antwort}`, quellen.length ? `Quellen:\n${quellen.map((q) => `• ${q}`).join("\n")}` : "", `Zum Eintrag:\n${e.text || ""}`].filter(Boolean).join("\n\n"),
+            text: [`Frage (${zt(x.erstellt)}):\n${x.text}`, `Antwort von Claude (${zt(x.beantwortet)}):\n${x.antwort}`, x.erledigt && x.erledigt.ok && !x.erledigt.zurueck ? `Von Claude abgehakt: ${x.erledigt.text}` : "", quellen.length ? `Quellen:\n${quellen.map((q) => `• ${q}`).join("\n")}` : "", `Zum Eintrag:\n${e.text || ""}`].filter(Boolean).join("\n\n"),
           }, { kompakt: true });
-          html += `<div class="pebs-wg-a"><ha-icon icon="mdi:robot-outline"></ha-icon><div><div class="pebs-wg-text">${esc(x.antwort)}</div>${quellen.length ? `<div class="pebs-wg-klein">Quellen: ${esc(quellen.join(" · "))}</div>` : ""}${wg}</div></div>`;
+          html += `<div class="pebs-wg-a"><ha-icon icon="mdi:robot-outline"></ha-icon><div><div class="pebs-wg-text">${esc(x.antwort)}</div>${quellen.length ? `<div class="pebs-wg-klein">Quellen: ${esc(quellen.join(" · "))}</div>` : ""}${PebsWeitergeben.erledigtHtml(k, x)}${wg}</div></div>`;
         }
-        html += `<div class="pebs-wg-zeile"><button type="button" class="pebs-wg-knopf pebs-wg-leise" data-pebs-wg="frage-weg" data-pebs-wg-k="${k}" data-pebs-wg-q="${esc(x.id)}" data-pebs-wg-aktion="${offen ? "abbrechen" : "entfernen"}"><span>${offen ? "Abbrechen" : "Entfernen"}</span></button></div>`;
+        // „Antworten“ nur unter der letzten Antwort – das Feld öffnet sich direkt darunter
+        const antworten = i === liste.length - 1 && x.status === "beantwortet" ? `<button type="button" class="pebs-wg-knopf" data-pebs-wg="antworten" data-pebs-wg-k="${k}" data-pebs-wg-q="${esc(x.id)}" title="Claude auf diese Antwort antworten – direkt hier"><ha-icon icon="mdi:reply-outline"></ha-icon><span>Antworten</span></button>` : "";
+        html += `<div class="pebs-wg-zeile">${antworten}<button type="button" class="pebs-wg-knopf pebs-wg-leise" data-pebs-wg="frage-weg" data-pebs-wg-k="${k}" data-pebs-wg-q="${esc(x.id)}" data-pebs-wg-aktion="${offen ? "abbrechen" : "entfernen"}"><span>${offen ? "Abbrechen" : "Entfernen"}</span></button></div>`;
+        if (offenesFeld && offenesFeld.auf === x.id) html += PebsWeitergeben.formularHtml(offenesFeld, k, e);
         return `${html}</div>`;
       }).join("");
     }
@@ -2649,6 +2670,35 @@
         await karte._hass.callWS({ type: "call_service", domain: "pebs_assistent", service: "auftrag", return_response: true, service_data: { aktion: el.dataset.pebsWgAktion, auftrag: el.dataset.pebsWgQ } });
       } catch (err) {
         PebsWeitergeben.meldung(karte, el, `Ging nicht: ${(err && err.message) || err}`, false);
+      }
+      if (e) await PebsWeitergeben.fragenLaden(karte, e.quelle, true);
+    }
+
+    // Ab Assistent 1.68.0: Claude hat den Eintrag abgehakt (bzw. es ging nicht, bzw. es ist zurückgenommen)
+    static erledigtHtml(k, x) {
+      const r = x && x.erledigt;
+      if (!r || !r.text) return "";
+      const esc = PebsWeitergeben.esc;
+      const zt = PebsWeitergeben.zeitText;
+      if (r.zurueck) return `<div class="pebs-wg-erl pebs-wg-erl-zurueck"><ha-icon icon="mdi:undo-variant"></ha-icon><span>${esc(r.zurueck_text || "Abhaken zurückgenommen")} · ${esc(zt(r.zurueck))}</span></div>`;
+      if (!r.ok) return `<div class="pebs-wg-erl pebs-wg-erl-fehler"><ha-icon icon="mdi:alert-circle-outline"></ha-icon><span>Nicht abgehakt: ${esc(r.text)}</span></div>`;
+      return `<div class="pebs-wg-erl"><ha-icon icon="mdi:check-circle-outline"></ha-icon><span>${esc(String(r.text).replace(/\.\s*$/, ""))} – von Claude${r.zeit ? `, ${esc(zt(r.zeit))}` : ""}</span>`
+        + `<button type="button" class="pebs-wg-knopf pebs-wg-leise" data-pebs-wg="erledigt-zurueck" data-pebs-wg-k="${k}" data-pebs-wg-q="${esc(x.id)}" title="Den Eintrag wieder öffnen"><ha-icon icon="mdi:undo-variant"></ha-icon><span>Rückgängig</span></button></div>`;
+    }
+
+    static async erledigtZurueck(karte, el) {
+      const k = el.dataset.pebsWgK;
+      const e = karte.__pebsWg && karte.__pebsWg.get(k);
+      el.disabled = true;
+      try {
+        const r = await karte._hass.callWS({ type: "call_service", domain: "pebs_assistent", service: "auftrag", return_response: true, service_data: { aktion: "erledigt_zurueck", auftrag: el.dataset.pebsWgQ } });
+        const a = (r && r.response) || {};
+        if (!a.ok) throw new Error(a.fehler || "Zurücknehmen ging nicht.");
+        PebsWeitergeben.hinweise.set(k, { text: a.text || "Zurückgenommen.", zeit: Date.now() });
+      } catch (err) {
+        PebsWeitergeben.meldung(karte, el, `Ging nicht: ${(err && err.message) || err}`, false);
+      } finally {
+        el.disabled = false;
       }
       if (e) await PebsWeitergeben.fragenLaden(karte, e.quelle, true);
     }
@@ -2728,6 +2778,15 @@
     .pebs-wg .pebs-wg-a > ha-icon { color:var(--primary-color, #03a9f4); }
     .pebs-wg .pebs-wg-text { white-space:pre-line; overflow-wrap:anywhere; }
     .pebs-wg .pebs-wg-auftrag .pebs-wg-zeile { margin-top:4px; }
+    .pebs-wg .pebs-wg-auftrag .pebs-wg-form.pebs-wg-antwort { margin-top:6px; }
+    .pebs-wg .pebs-wg-erl { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-top:6px; padding:4px 8px; border-radius:8px;
+      font-size:.85rem; line-height:1.35; background:rgba(67, 160, 71, .1); }
+    .pebs-wg .pebs-wg-erl > span { flex:1; min-width:160px; overflow-wrap:anywhere; }
+    .pebs-wg .pebs-wg-erl > ha-icon { --mdc-icon-size:18px; width:18px; height:18px; display:inline-flex; flex:none; margin:0; color:var(--success-color, #43a047); }
+    .pebs-wg .pebs-wg-erl.pebs-wg-erl-fehler { background:rgba(219, 68, 55, .08); }
+    .pebs-wg .pebs-wg-erl.pebs-wg-erl-fehler > ha-icon { color:var(--error-color, #db4437); }
+    .pebs-wg .pebs-wg-erl.pebs-wg-erl-zurueck { background:transparent; padding-left:0; color:var(--secondary-text-color, #727272); }
+    .pebs-wg .pebs-wg-erl.pebs-wg-erl-zurueck > ha-icon { color:inherit; }
     @media print { .pebs-wg { display:none !important; } }`;
   // ------------------------------------------------------------------ Ende „Weitergeben“
 
@@ -3873,6 +3932,7 @@
         "<b>Details unter jedem Hinweis (neu in 1.32):</b> Unter einem Hinweis steht zugeklappt eine Zeile „Details: …“ – beim Vertrag schon dort, was der Buchungstext bedeutet (z. B. „Amazon-Prime-Mitgliedsbeitrag“), Betrag, Konto und seit wann. Aufgeklappt: der Buchungstext, Konto, Zahlart, ein Kontowechsel, ob Bestellungen über dasselbe Lastschrift-Mandat in deiner Bestellliste stehen (sonst vermutlich ein anderes Konto beim Händler, z. B. von jemandem im Haushalt), alle Zahlungen und darunter jede Buchung mit ganzem Buchungstext, Mandat, Gläubiger-ID, Bestellung und Belegen.",
         "<b>Dazu in anderen Integrationen (neu in 1.32):</b> Darunter steht zugeklappt „Dazu in anderen Integrationen: …“, wenn die Zentrale im peBs Assistenten (ab 1.68) in deinen anderen peBs-Integrationen etwas dazu findet – dieselbe Buchung, Bestellung, dasselbe Dokument, eine Mail, Claude-Fragen oder Aufgaben. Antippen zeigt alles, „Öffnen“ springt hin. Erledigst, ignorierst oder öffnest du einen Hinweis wieder, gilt das über die Zentrale auch dort, wo dieselbe Sache steht (dort mit „erledigt in peBs Kontoauszüge am …“) – und umgekehrt: Was woanders erledigt wurde, steht hier unter „Erledigt und ignoriert“ mit „erledigt in … am …“ und „Wieder zeigen“.",
         "<b>Mitgliedsbeiträge und fremde Bestellungen (neu in 1.32):</b> Amazon zieht Prime-Beitrag und Bestellungen über dasselbe Lastschrift-Mandat ein. Der Beitrag („… AMZNPrime DE …“) bekommt jetzt nie mehr einen Artikel aus der Bestellliste, der zufällig gleich viel kostet, und eine Bestellnummer im Buchungstext gilt allein – steht sie nicht in deiner Bestellliste, wird die Buchung keinem anderen Artikel über den Betrag zugeordnet. Verträge trennt die Erkennung bei Amazon &amp; Co. nach der Art laut Buchungstext; wechselt ein Vertrag das Konto bzw. Mandat (gleicher Betrag, nahtlos), bleibt er ein Vertrag mit Kontowechsel – statt „Neu erkannt“ steht dann der Hinweis „Anderes Konto: …“.",
+        "<b>Claude antworten und abhaken lassen (neu in 1.33):</b> Unter der letzten Antwort von Claude steht <b>Antworten</b> – das Feld öffnet sich genau dort, du musst nirgends hinspringen. Schreibst du bei einem offenen Hinweis, dass die Sache für dich erledigt oder in Ordnung ist („passt so“, „hab ich gesehen“), hakt Claude den Hinweis selbst ab, dazu offene Hinweise derselben Art mit genau demselben Titel (z. B. zwei Abos, die beide gleich teurer wurden). Unter der Antwort steht dann „… als erledigt markiert – von Claude“ mit <b>Rückgängig</b>, der Hinweis steht unter „Erledigt und ignoriert“ mit der Marke „erledigt · von Claude“, und die Rückfrage gilt auch im peBs Assistenten als gelesen. Ist eine Frage offen oder etwas unklar, hakt Claude nichts ab. Braucht peBs Assistent ab 1.68.0; mit der Zentrale (peBs-Verbund) gilt das Abhaken auch dort, wo dieselbe Sache steht.",
         "<b>Ansicht bleibt stehen (neu in 1.25):</b> Was du antippst, bleibt an seiner Stelle auf dem Bildschirm – auch wenn die Karte neu zeichnet oder kurz lädt. Verschwindet es (etwa weil es erledigt ist), rückt das Nächste an seinen Platz. Aufgeklapptes rollt nur so weit ins Bild, dass sein Anfang zu sehen ist – nie mehr von selbst ganz nach oben. Sobald du selbst rollst, hält die Karte nichts mehr fest.",
       ]);
     }
@@ -3949,7 +4009,8 @@
           "<b>Details (neu in 1.32):</b> Unter jedem Hinweis mit Vertrag oder Buchungen steht zugeklappt „Details: …“ mit den wichtigsten Angaben schon in der Zeile; aufgeklappt alles zum Vertrag und jede Buchung mit ganzem Buchungstext, Mandat und Bestellung.",
           "<b>Dazu in anderen Integrationen (neu in 1.32):</b> Was deine anderen peBs-Integrationen zum Hinweis wissen (über die Zentrale im peBs Assistenten). Erledigt an einer Stelle heißt erledigt überall – mit „erledigt in … am …“ und „Wieder zeigen“.",
           "<b>Anderes Konto (neu in 1.32):</b> Läuft ein Vertrag mit gleichem Betrag nahtlos über ein anderes Konto bzw. ein neues Lastschrift-Mandat weiter, bleibt er ein Vertrag; der Hinweis nennt altes und neues Konto.",
-          "Je Hinweis: „Erledigt“, „Später“ oder „Ignorieren“; „Wieder zeigen“ holt ihn zurück. Bei ausgebliebenen Zahlungen und „keine Abbuchung mehr“ steht davor <b>Beendet</b> (neu in 1.24): Der Vertrag gilt dann als beendet, und der Hinweis verschwindet.",
+          "Je Hinweis: „Erledigt“, „Später“ oder „Ignorieren“; „Wieder zeigen“ holt ihn zurück. Seit 1.33 wirkt das sofort – ohne neue Auswertung, die vorher bis zu einer Minute dauerte. Bei ausgebliebenen Zahlungen und „keine Abbuchung mehr“ steht davor <b>Beendet</b> (neu in 1.24): Der Vertrag gilt dann als beendet, und der Hinweis verschwindet.",
+          "<b>Antworten und abhaken lassen (neu in 1.33):</b> Hast du Claude zu einem Hinweis gefragt, steht unter der letzten Antwort <b>Antworten</b>. Das Feld öffnet sich direkt darunter; deine Antwort geht als weitere Frage zum selben Hinweis, und Claude sieht dazu seine Antwort. Schreibst du, dass es für dich erledigt oder in Ordnung ist (z. B. „Hab ich gesehen, passt so“), hakt Claude den Hinweis ab – du drückst nichts mehr. Offene Hinweise derselben Art mit genau demselben Titel gehören zur selben Sache und werden mit abgehakt (etwa „Teurer: …“ bei zwei gleichen Abos). Unter der Antwort steht, was abgehakt wurde, mit <b>Rückgängig</b> (öffnet die Hinweise wieder, solange du sie nicht selbst geändert hast); der Hinweis trägt die Marke „erledigt · von Claude“, und im peBs Assistenten bleibt dazu nichts unter „Zu tun“. Bei einer Frage oder Zweifeln hakt Claude nichts ab, und schon erledigte Hinweise kann Claude nicht wieder öffnen – dafür „Wieder zeigen“.",
           "<b>Buchungen zum Hinweis:</b> „Buchungen“ unter einem Hinweis öffnet den Tab „Buchungen“ mit genau den Buchungen dazu; oben steht dann „Hinweis: …“ – ein Tipp darauf zeigt wieder alle Buchungen.<ul><li>Verträge: alle Zahlungen des Vertrags.</li><li>„Mehr als sonst“: die Kategorie im genannten Monat, gezählt wie im Hinweis (ohne Umbuchungen, z. B. PayPal-Aufladungen) – Abbuchungen minus Gutschriften ergeben genau seinen Betrag.</li><li>„Doppelt abgebucht?“ und „Große Ausgabe“: genau diese Buchungen.</li><li>Rücklastschrift: alle Zahlungen der Gegenpartei.</li><li>„Lücke im Export“ (neu in 1.18): die vorhandenen Buchungen des Kontos vom letzten passenden Tag bis zur Lücke.</li><li>„Im Minus“ (neu in 1.18): die Buchungen des Kontos in den 30 Tagen bis zum tiefsten Stand – was es so weit ins Minus zog. „12 Monate“ in der Zeitraum-Auswahl zeigt das ganze Jahr des Kontos.</li><li>„Bankgebühren“ (neu in 1.18): alle Buchungen mit Entgelt oder Zinsen der 12 Monate. Bei einer Abhebung am Automaten mit Entgelt steht die ganze Abhebung da; die Kachel „Entgelte und Zinsen“ zählt davon nur das Entgelt und ergibt genau den Betrag des Hinweises.</li><li>„kleine Abos“ und „Mehrfach“ (neu in 1.18): die Zahlungen dieser Verträge der letzten 12 Monate. Der Hinweis rechnet mit dem heutigen Preis aufs Jahr – hat sich ein Preis geändert, weicht die Summe etwas ab.</li></ul>Keinen Knopf haben nur Hinweise ohne eigene Buchungen (Prognose, Rücklage, viel Geld auf dem Girokonto, Export).",
           "<b>PayPal: Zahlung und Abbuchung (neu in 1.20):</b> Wie viele Abbuchungen bei Karte oder Bank zu einer Zahlung im PayPal-Konto gehören – von Finanzguru als Umbuchung markiert oder von der Integration selbst erkannt (diese zählten vorher doppelt; „Diese zeigen“ listet sie). Woran sie erkannt wurden, steht an der aufgeklappten Buchung; dort lässt sich eine auch wieder mitzählen.",
           "<b>PayPal: Abbuchungen ohne Zahlung im PayPal-Konto (neu in 1.29):</b> Darunter steht, wie viele Abbuchungen von PayPal jetzt als Ausgabe zählen, weil im PayPal-Konto nur die automatische Aufladung steht, und wie viele Umbuchung bleiben (PayPal selbst bzw. ohne Händler, oder mit passender Zahlung im PayPal-Konto) – je mit Summe und „Diese zeigen“.",
@@ -4129,15 +4190,18 @@
     _hinweisWg(h, q) {
       const art = h.antwort?.art || (h.offen ? "" : "erledigt");
       const text = [h.text, q ? `Quelle: ${q.titel}${q.url ? ` – ${q.url}` : ""}${q.stand ? ` (Stand ${q.stand})` : ""}` : "", art ? `Deine Antwort: ${art}` : ""].filter(Boolean).join("\n\n");
-      return PebsWeitergeben.knoepfe(this, { id: `hinweis:${h.id}`, titel: `${{ hoch: "Wichtig", mittel: "Prüfen" }[h.schwere] || "Hinweis"}: ${h.titel}`, aufgabe: h.titel, text, quelle: HERKUNFT, tags: ["Finanzen"] });
+      // Offene Hinweise darf Claude abhaken, wenn du in der Rückfrage sagst, dass es für dich erledigt ist (ab 1.33.0)
+      const erledigen = h.offen ? { domain: "pebs_kontoauszuege", ziel: `hinweis:${h.id}`, was: `Hinweis „${h.titel}“` } : null;
+      return PebsWeitergeben.knoepfe(this, { id: `hinweis:${h.id}`, titel: `${{ hoch: "Wichtig", mittel: "Prüfen" }[h.schwere] || "Hinweis"}: ${h.titel}`, aufgabe: h.titel, text, quelle: HERKUNFT, tags: ["Finanzen"], erledigen });
     }
 
     _hinweisHtml(h) {
       const q = h.q && this._d.quellen && this._d.quellen[h.q];
-      // ab 1.32.0: in einer anderen peBs-Integration erledigt (über die Zentrale im peBs Assistenten)
+      // ab 1.32.0: in einer anderen peBs-Integration erledigt (über die Zentrale im peBs Assistenten); ab 1.33.0 von
+      // Claude abgehakt (Rückfrage „passt so“) – die Notiz mit deiner Antwort steht im Tooltip
       const vb = h.antwort?.verbund;
-      const marke = h.offen ? "" : vb ? `${vb.status === "ignoriert" ? "ignoriert" : "erledigt"} in ${vb.von_name || vb.von}${vb.zeit ? ` am ${datum(String(vb.zeit).slice(0, 10))}` : ""}` : (h.antwort?.art || "erledigt");
-      return `<div class="hinweis ${h.schwere} ${h.offen ? "" : "zu"}" data-hinweis="${esc(h.id)}"><div class="ht">${esc(h.titel)}${marke ? ` <span class="marke grau">${esc(marke)}</span>` : ""}</div>
+      const marke = h.offen ? "" : vb ? `${vb.status === "ignoriert" ? "ignoriert" : "erledigt"} in ${vb.von_name || vb.von}${vb.zeit ? ` am ${datum(String(vb.zeit).slice(0, 10))}` : ""}` : `${h.antwort?.art || "erledigt"}${h.antwort?.von === "claude" ? " · von Claude" : ""}`;
+      return `<div class="hinweis ${h.schwere} ${h.offen ? "" : "zu"}" data-hinweis="${esc(h.id)}"><div class="ht">${esc(h.titel)}${marke ? ` <span class="marke grau"${h.antwort?.notiz ? ` title="${esc(h.antwort.notiz)}"` : ""}>${esc(marke)}</span>` : ""}</div>
         <div class="hx">${esc(h.text)}</div>
         ${q ? `<div class="klein">Quelle: ${q.url ? `<a href="${esc(q.url)}" target="_blank" rel="noreferrer">${esc(q.titel)}</a>` : esc(q.titel)} (${esc(q.stand)})</div>` : ""}
         ${this._hinweisDetailsHtml(h)}
