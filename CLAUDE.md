@@ -213,7 +213,8 @@
 - peBs-Verbund (ab 1.32.0, Zentrale im peBs Assistenten ab 1.69.0, Beschreibung dort in `docs/verbund.md`):
   `verbund.hinweis_bezuege` setzt je Hinweis `bezuege` („buchung:<uid>“, „vertrag:<id>“, „bestellnr:<Nr>“,
   schwach „haendler:…“, „konto:…“; ab 1.35.0 „vertragsnr:…“ aus `verbund.vertragsnummern_bezuege` – Nummern, die in
-  mindestens der Hälfte der letzten sechs Zahlungen des Vertrags stehen) und `schluessel` (= `PebsWeitergeben.schluessel` mit Quelle „peBs Kontoauszüge“ und
+  mindestens der Hälfte der letzten sechs Zahlungen des Vertrags stehen; ab 1.36.0 „bestellnr:…“ des Google-Belegs ohne
+  „..N“, `verbund.google_nr` – auch in `verbund.suchen`, gleich wie peBs Google Play ab 1.4.0) und `schluessel` (= `PebsWeitergeben.schluessel` mit Quelle „peBs Kontoauszüge“ und
   id „hinweis:<id>“, `verbund.wg_schluessel`). Dienste: `verbund_eintraege` (Hinweise mit `status`
   offen|erledigt|ignoriert|spaeter, `thema` = Art, `link` {karte, parameter}), `verbund_status` (aus der Zentrale – setzt
   die Antwort mit `verbund` {von, von_name, status, zeit}, meldet nicht zurück), `verbund_suchen` (`verbund.suchen`:

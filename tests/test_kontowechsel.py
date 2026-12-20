@@ -194,3 +194,15 @@ def test_vertragsnummern_als_bezug():
     reihe[2]["zweck"] = "Beitrag KV 4900000001 und Zusatz 7700000002"
     assert verbund.vertragsnummern_bezuege(reihe) == ["vertragsnr:4900000001"]
     assert verbund.vertragsnummern_bezuege([{"zweck": "Einkauf ohne Nummer"}]) == []
+
+
+def test_google_bestellnummer_als_bezug():
+    """ab 1.36.0: Bestellnummer des Google-Belegs ohne „..N“ – Bezug am Hinweis und in der Suche."""
+    b = {"uid": "g1", "datum": "2026-10-01", "konto": "Musterkarte", "betrag": -9.99, "gegenpartei": "Google",
+         "zweck": "Google Play", "_google": {"nr": "GPA.0000-1111-2222-33333..4", "produkt": "Muster Cloud"}}
+    assert verbund.google_nr(b) == "GPA.0000-1111-2222-33333"
+    t = verbund.suchen([b], [], ["bestellnr:GPA.0000-1111-2222-33333"])
+    assert [x["id"] for x in t] == ["g1"]
+    h = [{"id": "x", "buchungen": ["g1"]}]
+    verbund.hinweis_bezuege(h, [], [b])
+    assert "bestellnr:GPA.0000-1111-2222-33333" in h[0]["bezuege"]

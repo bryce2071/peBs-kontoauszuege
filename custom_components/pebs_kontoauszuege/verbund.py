@@ -108,6 +108,13 @@ def vertrag_extras(vertraege: list[dict[str, Any]], buchungen: list[dict[str, An
                                              "jemandem im Haushalt)."}
 
 
+def google_nr(b: dict[str, Any]) -> str:
+    """Bestellnummer des zugeordneten Google-Belegs ohne die Nummer der Verlängerung („GPA.…..3“ → „GPA.…“) – so
+    schreibt sie auch peBs Google Play (ab 1.4.0) je Abo."""
+    nr = str((b.get("_google") or {}).get("nr") or "").split("..")[0].strip()
+    return re.sub(r"\s+", "", nr).upper() if len(re.sub(r"[^A-Za-z0-9]", "", nr)) >= 5 else ""
+
+
 def vertragsnummern_bezuege(reihe: list[dict[str, Any]]) -> list[str]:
     """Vertrags-/Kundennummern, die in den letzten Zahlungen eines Vertrags immer wieder stehen (ab 1.35.0) – als
     ``vertragsnr:`` (nur Buchstaben und Ziffern, groß, wie in allen peBs-Integrationen). So erkennt die Zentrale z. B.
@@ -149,6 +156,8 @@ def hinweis_bezuege(hinweise: list[dict[str, Any]], vertraege: list[dict[str, An
             bez.append(f"buchung:{u}")
             if b.get("_bestellnr"):
                 bez.append(f"bestellnr:{b['_bestellnr']}")
+            if g := google_nr(b):  # ab 1.36.0: Bestellnummer des Google-Belegs (peBs Google Play)
+                bez.append(f"bestellnr:{g}")
         if h.get("konto"):
             bez.append(f"konto:{h['konto']}")
         h["bezuege"] = list(dict.fromkeys(bez))
@@ -223,6 +232,8 @@ def suchen(buchungen: list[dict[str, Any]], vertraege: list[dict[str, Any]], bez
             for b in buchungen:
                 # ab 1.34.0 auch die über peBs Bestellliste zugeordnete Bestellung (PayPal, Karte – ohne Nummer im Text)
                 zugeordnet = (b.get("_bestellung") or {}).get("nr") if art == "bestellnr" else ""
+                if art == "bestellnr" and not zugeordnet:
+                    zugeordnet = google_nr(b)  # ab 1.36.0: Google-Beleg (Bestellnummer ohne „..N“)
                 if muster in re.sub(r"[^a-z0-9]", "", text_norm(b.get("zweck"))) or (
                         zugeordnet and muster in re.sub(r"[^a-z0-9]", "", str(zugeordnet).lower())):
                     buchung_treffer(b, bezug)
