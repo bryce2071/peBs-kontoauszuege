@@ -14,7 +14,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from . import bestellungen
+from . import bestellungen, vertraege
 from .finanzguru import ohne_iban
 from .hilfen import datum_de, eur, name_norm, text_norm
 
@@ -108,6 +108,20 @@ def vertrag_extras(vertraege: list[dict[str, Any]], buchungen: list[dict[str, An
                                              "jemandem im Haushalt)."}
 
 
+def vertragsnummern_bezuege(reihe: list[dict[str, Any]]) -> list[str]:
+    """Vertrags-/Kundennummern, die in den letzten Zahlungen eines Vertrags immer wieder stehen (ab 1.35.0) – als
+    ``vertragsnr:`` (nur Buchstaben und Ziffern, groß, wie in allen peBs-Integrationen). So erkennt die Zentrale z. B.
+    „Teurer: …“ hier und den Befund „Beitrag +…“ in peBs Versicherungen & Verträge als dieselbe Sache."""
+    letzte = reihe[-6:]
+    zaehl: dict[str, int] = {}
+    for b in letzte:
+        for n in set(vertraege.vertragsnummern(b.get("zweck"))[0]):
+            k = re.sub(r"[^A-Za-z0-9]", "", str(n)).upper()
+            if len(k) >= 5:
+                zaehl[k] = zaehl.get(k, 0) + 1
+    return [f"vertragsnr:{k}" for k, c in sorted(zaehl.items(), key=lambda x: -x[1]) if c * 2 >= len(letzte)][:3]
+
+
 def hinweis_bezuege(hinweise: list[dict[str, Any]], vertraege: list[dict[str, Any]],
                     buchungen: list[dict[str, Any]]) -> None:
     """``bezuege`` und ``schluessel`` je Hinweis (für die Zentrale und den Baustein „Dazu in anderen Integrationen“)."""
@@ -124,6 +138,7 @@ def hinweis_bezuege(hinweise: list[dict[str, Any]], vertraege: list[dict[str, An
             bez.append(f"vertrag:{vid}")
             reihe = sorted((je_uid[u] for u in v.get("uids") or [] if u in je_uid), key=lambda b: b["datum"])
             uids += [b["uid"] for b in reihe[-MAX_BUCHUNGEN_JE_HINWEIS:]]
+            bez += vertragsnummern_bezuege(reihe)
             if v.get("name"):
                 bez.append(f"haendler:{name_norm(v['name'])}")
         uids += list(h.get("buchungen") or []) + list((h.get("filter") or {}).get("ids") or [])

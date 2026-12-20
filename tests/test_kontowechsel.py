@@ -185,3 +185,12 @@ def test_suchen_findet_zugeordnete_bestellung_ohne_nummer_im_text():
     t = verbund.suchen([b], [], ["bestellnr:302-0000000-0000005"])
     assert [x["id"] for x in t] == ["p1"] and t[0]["bezug"] == "bestellnr:302-0000000-0000005"
     assert not verbund.suchen([b], [], ["bestellnr:302-0000000-0000006"])
+
+
+
+def test_vertragsnummern_als_bezug():
+    """ab 1.35.0: Eine Nummer, die in den letzten Zahlungen eines Vertrags immer wieder steht, wird ``vertragsnr:``."""
+    reihe = [{"zweck": f"Beitrag KV 4900000001 Monat {m}/2026 EREF+X{m}"} for m in range(1, 7)]
+    reihe[2]["zweck"] = "Beitrag KV 4900000001 und Zusatz 7700000002"
+    assert verbund.vertragsnummern_bezuege(reihe) == ["vertragsnr:4900000001"]
+    assert verbund.vertragsnummern_bezuege([{"zweck": "Einkauf ohne Nummer"}]) == []
