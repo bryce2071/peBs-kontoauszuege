@@ -6,7 +6,7 @@ import re
 from typing import Any
 
 from . import auswertung, bestellungen, einkaeufe, google as google_belege, paare, pruefungen, vertraege, wissen
-from .buchungen import aktiv, auszuege_liste, echt, fuer_analyse, salden
+from .buchungen import aktiv, auszuege_liste, echt, empfaenger_namen, fuer_analyse, salden
 from .hilfen import name_norm, plus_tage, r2, tage, text_norm
 from .kategorien import (
     anzeigename,
@@ -403,6 +403,8 @@ def berechnen(bestand: dict[str, dict[str, Any]], kontext: dict[str, Any]) -> di
         "jahre": auswertung.jahre(buchungen),
         "kategorien": kat,
         "kategorien_namen": kategorien_namen,
+        # Vorschläge für den Filter „Empfänger“ (Karte, Eigener Zeitraum; ab 1.30.0)
+        "empfaenger_namen": empfaenger_namen(buchungen),
         "haendler": auswertung.haendler(buchungen, stand),
         "muster": auswertung.muster(buchungen, stand),
         "monatsverlauf": auswertung.monatsverlauf(buchungen, stand),

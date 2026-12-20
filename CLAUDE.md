@@ -34,7 +34,14 @@
   `const.ORDNER_THEMEN`, gemeinsame Bereiche zuerst), aber nur dort, wo `quellen.finanzguru_in` einen Unterordner mit
   „finanzguru“ oder einen Export findet; sonst der gesuchte (`finanzguru_suchen`); gibt es nirgends einen, wird der
   Konten-Ordner die Ablage (`daten["ordner"]["quelle"] = "ordnerstruktur"`, in `ablage()` als `quelle`).
-- Andere Integrationen nutzen `pebs_kontoauszuege.buchungen` (Suche, Zeitraum, Richtung, Betrag, `beleg`, `bestellung`, `ids`, `vertraege`, `gebuehren`, `auswertung`) mit `return_response`.
+- Andere Integrationen nutzen `pebs_kontoauszuege.buchungen` (Suche, Zeitraum, Richtung, Betrag, `empfaenger`, `beleg`, `bestellung`, `ids`, `vertraege`, `gebuehren`, `auswertung`) mit `return_response`.
+- Eigener Zeitraum (ab 1.30.0): In der Karte ist „Eigener Zeitraum …“ (`zeitraum: "eigen"`) immer wählbar; darunter
+  `_eigenHtml` mit Von/Bis (vorbelegt aus `_zeitraumGrenzen` des bisherigen Zeitraums), Betrag ± Abweichung
+  (`betragLesen`, deutsches Format → `min`/`max` mit halbem Cent Spiel, `_eigenFilter`) und Empfänger. Betrag und
+  Empfänger gelten nur bei „eigen“ und bleiben bis „Filter zurücksetzen“ gemerkt. `empfaenger` im Dienst: Wörter wie
+  `suchwoerter`, nur in `buchungen.empfaenger_text` (Gegenpartei, `_name_eigen`, `_name`, `_empfaenger`,
+  `_paypal_fuer` – nicht der Zweck). Vorschläge: Teil `empfaenger_namen` von `daten` (`buchungen.empfaenger_namen`,
+  häufigste zuerst, höchstens `EMPFAENGER_NAMEN_MAX`). Tests: `tests/test_suche.py`.
 - Suche und Summen (ab 1.19.1, `buchungen.suchen`): `suchwoerter` – kurze Wörter (bis `KURZ_WORT` Zeichen, ohne
   Ziffern) nur am Wortanfang (davor kein Buchstabe; Ziffern trennen, weil Kartenzahlungen Wörter an Nummern kleben),
   `*wort` überall, lange Wörter und Zahlen wie früher überall bzw. ohne Leerzeichen. `summe_aus`/`summe_ein`/`saldo`/

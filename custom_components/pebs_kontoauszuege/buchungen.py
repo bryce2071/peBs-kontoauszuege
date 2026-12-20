@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime as dt
 import math
 import re
+from collections import Counter
 from typing import Any
 
 from .hilfen import kurz_id, monat, monate_zwischen, r2, text_norm
@@ -223,7 +224,54 @@ def suchwoerter(suche: Any) -> list[tuple[bool, str, re.Pattern[str] | None]]:
     return aus
 
 
-def _passt(b: dict[str, Any], f: dict[str, Any], woerter: list[tuple[bool, str, re.Pattern[str] | None]]) -> bool:
+def _woerter_passen(text: str, woerter: list[tuple[bool, str, re.Pattern[str] | None]]) -> bool:
+    """Alle Suchwörter im Text (ausgeschlossene nicht); lange Wörter auch ohne Leerzeichen."""
+    kompakt = None  # ohne Leerzeichen: „imbissmuster“ findet „Imbiss Muster“
+    for nicht, w, muster in woerter:
+        if muster is not None:
+            drin = muster.search(text) is not None
+        elif w in text:
+            drin = True
+        else:
+            kompakt = text.replace(" ", "") if kompakt is None else kompakt
+            drin = w in kompakt
+        if drin == nicht:
+            return False
+    return True
+
+
+# Filter „Empfänger“ (ab 1.30.0, Karte: „Eigener Zeitraum“): sucht nur in den Namen einer Buchung – nicht im
+# Verwendungszweck, dafür ist die Suche da. Bei Gutschriften ist es der Absender.
+_EMPFAENGER_FELDER = ("gegenpartei", "_name_eigen", "_name", "_empfaenger", "_paypal_fuer")
+EMPFAENGER_NAMEN_MAX = 600  # Vorschläge im Feld „Empfänger“ der Karte, häufigste zuerst
+
+
+def empfaenger_text(b: dict[str, Any]) -> str:
+    """Gegenpartei, eigener Name, Anzeigename (bei PayPal mit dem Händler) und bei Abbuchungen für PayPal Empfänger und
+    Händler – so normalisiert wie die Suchwörter."""
+    return text_norm(" ".join(str(b.get(k) or "") for k in _EMPFAENGER_FELDER)).replace(".", ",")
+
+
+def empfaenger_namen(buchungen: list[dict[str, Any]], anzahl: int = EMPFAENGER_NAMEN_MAX) -> list[str]:
+    """Namen für die Vorschläge im Feld „Empfänger“: eigener Name bzw. Anzeigename, je Name die häufigste Schreibweise,
+    die häufigsten Namen zuerst. Teile eines Kassenzettels zählen nicht extra."""
+    haeufig: Counter[str] = Counter()
+    schreibweisen: dict[str, Counter[str]] = {}
+    for b in buchungen:
+        if b.get("_bon_teil"):
+            continue
+        name = re.sub(r"\s+", " ", str(b.get("_name_eigen") or b.get("_name") or "")).strip()
+        if not name or name == "Unbekannt":
+            continue
+        schluessel = text_norm(name)
+        haeufig[schluessel] += 1
+        schreibweisen.setdefault(schluessel, Counter())[name] += 1
+    return [schreibweisen[k].most_common(1)[0][0] for k, _ in sorted(haeufig.items(), key=lambda x: (-x[1], x[0]))
+            [:anzahl]]
+
+
+def _passt(b: dict[str, Any], f: dict[str, Any], woerter: list[tuple[bool, str, re.Pattern[str] | None]],
+           empfaenger: list[tuple[bool, str, re.Pattern[str] | None]] | None = None) -> bool:
     if f.get("ids") is not None and b["uid"] not in f["ids"]:  # nur diese Buchungen (leere Liste: keine)
         return False
     # auswertung: nur was in die Auswertung zählt (wie auswertung.fluss) – ohne Umbuchungen, bei aufgeteilten
@@ -284,6 +332,8 @@ def _passt(b: dict[str, Any], f: dict[str, Any], woerter: list[tuple[bool, str, 
     if bestellung in ("google", "google_ohne") and (b.get("_umbuchung") or not b.get("_google_kandidat")
                                                      or bool(b.get("_google")) != (bestellung == "google")):
         return False
+    if empfaenger and not _woerter_passen(empfaenger_text(b), empfaenger):
+        return False
     if woerter:
         belege = " ".join(f"{x.get('art') or ''} {x.get('titel') or ''}" for x in b.get("_belege") or [])
         bon = b.get("_einkauf") or {}
@@ -296,17 +346,8 @@ def _passt(b: dict[str, Any], f: dict[str, Any], woerter: list[tuple[bool, str, 
         text = text_norm(f"{b.get('gegenpartei')} {b.get('_name_eigen') or ''} {b.get('zweck')} {b.get('_haupt')} "
                          f"{b.get('_unter')} {b.get('notiz')} {b.get('_notiz')} {b.get('konto')} {b.get('tags')} "
                          f"{belege} {artikel} {b['betrag']:.2f}".replace(".", ","))
-        kompakt = None  # ohne Leerzeichen: „imbissmuster“ findet „Imbiss Muster“
-        for nicht, w, muster in woerter:
-            if muster is not None:
-                drin = muster.search(text) is not None
-            elif w in text:
-                drin = True
-            else:
-                kompakt = text.replace(" ", "") if kompakt is None else kompakt
-                drin = w in kompakt
-            if drin == nicht:
-                return False
+        if not _woerter_passen(text, woerter):
+            return False
     return True
 
 
@@ -419,10 +460,11 @@ def suchen(buchungen: list[dict[str, Any]], f: dict[str, Any]) -> dict[str, Any]
         if f.get(liste) is not None:
             f = {**f, liste: set(f[liste])}
     woerter = suchwoerter(f.get("suche"))
+    empfaenger = suchwoerter(f.get("empfaenger"))  # nur in den Namen, Wörter wie in der Suche
     # umbuchungen=False blendet Umbuchungen nur in der Liste aus (ab 1.23, Karte: „zugeklappt“). Summen, Kategorien
     # und „umbuchungen“ rechnen mit allen Treffern – so bleiben die Kacheln beim Auf- und Zuklappen gleich, und
     # „umbuchungen_ausgeblendet“ sagt, wie viele fehlen.
-    alle = [b for b in buchungen if _passt(b, {**f, "umbuchungen": True}, woerter)]
+    alle = [b for b in buchungen if _passt(b, {**f, "umbuchungen": True}, woerter, empfaenger)]
     treffer = alle if f.get("umbuchungen", True) else [b for b in alle if not b.get("_umbuchung")]
     sortierung = f.get("sortierung") or "datum_ab"
     schluessel = {"datum_ab": (lambda b: (b["datum"], b["uid"]), True),

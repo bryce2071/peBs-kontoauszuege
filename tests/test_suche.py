@@ -17,7 +17,7 @@ def _teil(datum, betrag, haupt, unter, split, bid):
 
 
 @pytest.fixture(scope="module")
-def liste():
+def ergebnis():
     extra = [
         # App über PayPal bezahlt; PayPal holt das Geld vom Girokonto – eine Umbuchung zwischen eigenen Konten
         beispiel._b("2026-11-03", -24.99, "Ruck Software Ltd", "Jahresabo Ruck Pro", "Software", "Apps",
@@ -34,7 +34,12 @@ def liste():
     ]
     bestand: dict = {}
     bu.zusammenfuehren(bestand, beispiel.haushalt() + extra, beispiel.STAND)
-    return gesamt.berechnen(bestand, KONTEXT)["_buchungen"]
+    return gesamt.berechnen(bestand, KONTEXT)
+
+
+@pytest.fixture(scope="module")
+def liste(ergebnis):
+    return ergebnis["_buchungen"]
 
 
 def ids(r):
@@ -104,3 +109,39 @@ def test_summen_aufgeteilt_einmal(liste):
     assert bu.suchen(liste, {"suche": "kaufhaus", "kategorie": "Lifestyle"})["summe_aus"] == 80.0
     # das Original allein (Sicht der Bank) zählt voll
     assert bu.suchen(liste, {"ids": ["fg:S1"]})["summe_aus"] == 120.0
+
+
+def test_empfaenger_nur_im_namen(liste):
+    # ab 1.30.0 (Karte: Eigener Zeitraum): nur Gegenpartei, eigener Name und bei PayPal der Händler – nicht der Zweck
+    assert ids(bu.suchen(liste, {"suche": "bruckheim"})) == ["fg:R3"]
+    assert ids(bu.suchen(liste, {"empfaenger": "bruckheim"})) == []
+    assert ids(bu.suchen(liste, {"empfaenger": "jahresabo"})) == []
+    assert ids(bu.suchen(liste, {"empfaenger": "Imbiss"})) == ["fg:R3"]
+    # die Abbuchung für PayPal zählt mit: Empfänger ist das PayPal-Konto, das Geld geht an Ruck Software
+    assert ids(bu.suchen(liste, {"empfaenger": "ruck"})) == ["fg:R1", "fg:R2"]
+    # Wörter wie in der Suche: ausschließen, kurze Wörter nur am Wortanfang, ohne Leerzeichen
+    assert ids(bu.suchen(liste, {"empfaenger": "-paypal ruck"})) == ["fg:R1"]
+    assert ids(bu.suchen(liste, {"empfaenger": "imbissmuster"})) == ["fg:R3"]
+    assert ids(bu.suchen(liste, {"empfaenger": "*ruck -europe"})) == ["fg:R1"]
+    # mit Suche, Zeitraum und Betrag (Karte: Betrag ± Abweichung → min/max) zusammen
+    assert ids(bu.suchen(liste, {"empfaenger": "kaufhaus", "min": 79.996, "max": 80.004})) == ["fg:S2"]
+    assert ids(bu.suchen(liste, {"empfaenger": "kaufhaus", "min": 35.0, "max": 85.0, "von": "2026-11-14",
+                                 "bis": "2026-11-14"})) == ["fg:S2", "fg:S3"]
+    assert ids(bu.suchen(liste, {"empfaenger": "kaufhaus", "suche": "bekleidung"})) == ["fg:S1", "fg:S2"]
+    # leer bzw. nur Leerzeichen: kein Filter
+    assert bu.suchen(liste, {"empfaenger": "  "})["anzahl"] == bu.suchen(liste, {})["anzahl"]
+
+
+def test_empfaenger_namen(ergebnis, liste):
+    namen = ergebnis["empfaenger_namen"]
+    assert namen == bu.empfaenger_namen(liste)
+    assert "Imbiss Muster" in namen and "Kaufhaus Muster" in namen
+    assert len({n.lower() for n in namen}) == len(namen)  # jede Schreibweise nur einmal
+    # häufige zuerst: monatliche Zahlungen vor dem einmaligen Imbiss
+    assert namen.index("Stadtwerke Musterstadt") < namen.index("Imbiss Muster")
+    assert len(bu.empfaenger_namen(liste, 3)) == 3
+    # eigener Name und häufigste Schreibweise; Teile eines Kassenzettels zählen nicht extra
+    b = [{"gegenpartei": "MARKT X", "_name": "MARKT X"}, {"gegenpartei": "Markt X", "_name": "Markt X"},
+         {"gegenpartei": "Markt X", "_name": "Markt X"}, {"gegenpartei": "Markt X", "_name": "Markt X", "_bon_teil": {}},
+         {"gegenpartei": "Laden", "_name": "Laden", "_name_eigen": "Mein Laden"}, {"_name": "Unbekannt"}]
+    assert bu.empfaenger_namen(b) == ["Markt X", "Mein Laden"]

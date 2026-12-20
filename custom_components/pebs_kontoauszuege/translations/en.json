@@ -111,6 +111,10 @@
           "name": "Amount to",
           "description": "Maximum amount (absolute)."
         },
+        "empfaenger": {
+          "name": "Recipient",
+          "description": "Words in the name only: counterparty, own name and, for PayPal, the merchant – not in the purpose. For credits the sender. Words as in the search."
+        },
         "vertrag": {
           "name": "Contract",
           "description": "ID of a detected contract."

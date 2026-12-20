@@ -11,7 +11,7 @@
  */
 (() => {
   const TAG = "pebs-kontoauszuege-karte";
-  const VERSION = "1.29.0";
+  const VERSION = "1.30.0";
   if (customElements.get(TAG)) return;
   const DOMAIN = "pebs_kontoauszuege";
   const HERKUNFT = "peBs Kontoauszüge";
@@ -105,6 +105,23 @@
     if (von && bis) return von === bis ? datum(von) : `${datum(von)} – ${datum(bis)}`;
     return von ? `ab ${datum(von)}` : `bis ${datum(bis)}`;
   };
+  // Heutiges Datum (Ortszeit) als JJJJ-MM-TT
+  const heuteIso = () => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  };
+  // Betrag aus einem Eingabefeld (ab 1.30): „49,90“, „1.234,56“, „49.9“, „−23,09 €“ → Zahl ohne Vorzeichen;
+  // leer → null, nicht lesbar → NaN
+  const betragLesen = (s) => {
+    let t = String(s ?? "").replace(/[\s€]/g, "").replace(/^[+\-−]/, "");
+    if (!t) return null;
+    if (t.includes(",")) t = t.replace(/\./g, "").replace(",", ".");
+    else if (/^\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, ""); // 1.500 = tausendfünfhundert
+    return /^(\d+(\.\d*)?|\.\d+)$/.test(t) ? Number(t) : NaN;
+  };
+  // Felder unter „Eigener Zeitraum“ (ab 1.30); Betrag, Abweichung und Empfänger suchen schon beim Tippen
+  const EIGEN_FELDER = ["von", "bis", "betrag", "abweichung", "empfaenger"];
+  const EIGEN_TIPPEN = ["betrag", "abweichung", "empfaenger"];
   const vz = (v) => (ok(v) ? (v > 0 ? "plus" : v < 0 ? "minus" : "") : "");
   // Farbe des Betrags einer Buchung (ab 1.21): Gutschrift grün, Abbuchung ab 100 € orange, ab 1.000 € rot
   const ABBUCHUNG_ORANGE = 100;
@@ -514,6 +531,14 @@
     .filter { display:grid; grid-template-columns:repeat(auto-fill, minmax(min(150px, 46%), 1fr)); gap:6px; margin-bottom:8px; }
     .filter input, .filter select, .feld input, .feld select, .feld textarea { font:inherit; font-size:.86rem; padding:7px 9px; border-radius:10px; border:1px solid var(--divider-color); background:var(--card-background-color); color:var(--primary-text-color); width:100%; box-sizing:border-box; }
     .suche { grid-column:1/-1; }
+    .eigen { margin:0 0 8px; padding:8px 10px; }
+    .eigenfelder { display:flex; flex-wrap:wrap; gap:6px 8px; }
+    .eigenfelder > div { flex:1 1 140px; min-width:0; }
+    .eigenfelder > div.breit { flex:3 1 220px; }
+    .eigenfelder label { font-size:.74rem; color:var(--secondary-text-color); display:block; margin-bottom:2px; }
+    .eigen input { font:inherit; font-size:.86rem; padding:7px 9px; min-height:36px; border-radius:10px; border:1px solid var(--divider-color); background:var(--card-background-color); color:var(--primary-text-color); width:100%; box-sizing:border-box; }
+    .eigen input.falsch { border-color:${ROT}; }
+    .eigeninfo { margin-top:6px; }
     .feld { display:grid; grid-template-columns:repeat(auto-fill, minmax(min(180px, 100%), 1fr)); gap:6px; margin:6px 0; }
     .feld label { font-size:.74rem; color:var(--secondary-text-color); display:block; margin-bottom:2px; }
     .chips { display:flex; gap:5px; flex-wrap:wrap; margin:6px 0; }
@@ -2702,8 +2727,9 @@
       PebsLeeren.anbinden(this.shadowRoot); // ✕ zum Leeren in allen Eingabe- und Suchfeldern
       PebsAktualisieren.anbinden(this.shadowRoot); // animierte Aktualisieren-Knöpfe
       this._tab = "uebersicht";
-      // ids, vertraege, gebuehren, auswertung, von/bis (Zeitraum „eigen“) und hinweis kommen nur über „Buchungen“ unter einem Hinweis
-      this._f = { suche: "", konto: "", kategorie: "", richtung: "", zeitraum: "12m", seite: 1, sortierung: "datum_ab", vertrag: "", steuer: "", beleg: "", bestellung: "", einkauf: "", ids: null, vertraege: null, gebuehren: false, auswertung: false, von: "", bis: "", hinweis: "", umb: false }; // umb: Umbuchungen aufgeklappt (Standard zu)
+      // ids, vertraege, gebuehren, auswertung und hinweis kommen nur über „Buchungen“ unter einem Hinweis; von/bis
+      // (Zeitraum „eigen“) auch von dort, ab 1.30 auch selbst gewählt – mit Betrag ± Abweichung und Empfänger
+      this._f = { suche: "", konto: "", kategorie: "", richtung: "", zeitraum: "12m", seite: 1, sortierung: "datum_ab", vertrag: "", steuer: "", beleg: "", bestellung: "", einkauf: "", ids: null, vertraege: null, gebuehren: false, auswertung: false, von: "", bis: "", betrag: "", abweichung: "", empfaenger: "", hinweis: "", umb: false }; // umb: Umbuchungen aufgeklappt (Standard zu)
       this._proSeiteJetzt = null; // in dieser Ansicht gewählt; sonst gilt der gespeicherte Standard
       this._zeitraum = "12m";
       this._offen = new Set();
@@ -2900,9 +2926,12 @@
         this._suchen();
         return;
       }
-      if (el.dataset.filter) {
+      if (el.dataset.filter === "zeitraum") {
+        this._zeitraumWaehlen(el.value);
+      } else if (el.dataset.filter) {
         this._f[el.dataset.filter] = el.value;
         this._f.seite = 1;
+        if (EIGEN_FELDER.includes(el.dataset.filter)) this._eigenZeigen();
         this._suchen();
       } else if (el.dataset.auszug) {
         this[el.dataset.auszug === "konto" ? "_auszugKonto" : "_auszugMonat"] = el.value;
@@ -2913,9 +2942,11 @@
 
     _eingabe(e) {
       const el = e.target;
-      if (el.dataset.filter === "suche") {
-        this._f.suche = el.value;
+      const feld = el.dataset.filter;
+      if (feld === "suche" || EIGEN_TIPPEN.includes(feld)) {
+        this._f[feld] = el.value;
         this._f.seite = 1;
+        if (feld !== "suche") this._eigenZeigen();
         clearTimeout(this._sucheTimer);
         this._sucheTimer = setTimeout(() => this._suchen(), 350);
       }
@@ -2968,7 +2999,23 @@
 
     // Filter der Buchungsliste neu setzen: alles leer bzw. Vorgabe, außer werte (die Sortierung bleibt)
     _filterSetzen(werte) {
-      Object.assign(this._f, { suche: "", konto: "", kategorie: "", richtung: "", vertrag: "", steuer: "", beleg: "", bestellung: "", einkauf: "", ids: null, vertraege: null, gebuehren: false, auswertung: false, von: "", bis: "", hinweis: "", umb: false, seite: 1, zeitraum: "12m" }, werte);
+      Object.assign(this._f, { suche: "", konto: "", kategorie: "", richtung: "", vertrag: "", steuer: "", beleg: "", bestellung: "", einkauf: "", ids: null, vertraege: null, gebuehren: false, auswertung: false, von: "", bis: "", betrag: "", abweichung: "", empfaenger: "", hinweis: "", umb: false, seite: 1, zeitraum: "12m" }, werte);
+    }
+
+    /* Zeitraum gewählt. „Eigener Zeitraum …“ (ab 1.30) zeigt darunter Von/Bis, Betrag ± Abweichung und Empfänger.
+       Von/Bis beginnen mit dem bisher gewählten Zeitraum (bis heute) – die Liste bleibt gleich, bis du etwas änderst.
+       Schon eingetragene Angaben bleiben, auch wenn zwischendurch ein anderer Zeitraum gewählt war. */
+    _zeitraumWaehlen(z) {
+      const f = this._f;
+      const vorher = f.zeitraum;
+      if (z === "eigen" && vorher !== "eigen" && !f.von && !f.bis) {
+        const g = this._zeitraumGrenzen(vorher);
+        if (g.von) Object.assign(f, { von: g.von, bis: g.bis || heuteIso() });
+      }
+      f.zeitraum = z;
+      f.seite = 1;
+      if ((z === "eigen") !== (vorher === "eigen")) this._darstellen(); // Felder ein- bzw. ausblenden
+      this._suchen();
     }
 
     _zuBuchungen(werte) {
@@ -3333,24 +3380,83 @@
 
     _filterDaten() {
       const f = this._f;
-      const stand = this._d?.kennzahlen?.stand || new Date().toISOString().slice(0, 10);
       const d = { suche: f.suche || null, konto: f.konto || null, kategorie: f.kategorie || null, richtung: f.richtung || null, vertrag: f.vertrag || null, steuer: f.steuer || null, beleg: f.beleg || null, bestellung: f.bestellung || null, einkauf: f.einkauf || null, sortierung: f.sortierung, ids: Array.isArray(f.ids) ? f.ids : null, vertraege: Array.isArray(f.vertraege) ? f.vertraege : null, gebuehren: f.gebuehren ? true : null, auswertung: f.auswertung ? true : null, umbuchungen: f.umb || this._umbImmer() ? null : false };
-      const z = f.zeitraum;
-      if (z === "eigen") {
-        d.von = f.von || null;
-        d.bis = f.bis || null;
-      } else if (z === "30") d.von = plusTage(stand, -30);
-      else if (z === "90") d.von = plusTage(stand, -90);
-      else if (z === "12m") d.von = plusTage(stand, -365);
-      else if (z === "jahr") d.von = `${stand.slice(0, 4)}-01-01`;
-      else if (z === "vorjahr") {
-        d.von = `${Number(stand.slice(0, 4)) - 1}-01-01`;
-        d.bis = `${Number(stand.slice(0, 4)) - 1}-12-31`;
-      } else if (z && z.startsWith("j")) {
-        d.von = `${z.slice(1)}-01-01`;
-        d.bis = `${z.slice(1)}-12-31`;
-      }
+      const g = this._zeitraumGrenzen(f.zeitraum);
+      d.von = g.von || null;
+      d.bis = g.bis || null;
+      // Eigener Zeitraum (ab 1.30): dazu wahlweise Betrag ± Abweichung (ohne Vorzeichen) und Empfänger
+      if (f.zeitraum === "eigen") Object.assign(d, this._eigenFilter());
       return Object.fromEntries(Object.entries(d).filter(([, v]) => v !== null && v !== ""));
+    }
+
+    // Von/Bis eines Zeitraums der Auswahl (JJJJ-MM-TT, leer = offen); „eigen“ aus den Feldern – Von nach Bis wird getauscht
+    _zeitraumGrenzen(z) {
+      const f = this._f;
+      const stand = this._d?.kennzahlen?.stand || heuteIso();
+      const jahr = Number(stand.slice(0, 4));
+      if (z === "eigen") return f.von && f.bis && f.von > f.bis ? { von: f.bis, bis: f.von } : { von: f.von || "", bis: f.bis || "" };
+      if (z === "30") return { von: plusTage(stand, -30), bis: "" };
+      if (z === "90") return { von: plusTage(stand, -90), bis: "" };
+      if (z === "12m") return { von: plusTage(stand, -365), bis: "" };
+      if (z === "jahr") return { von: `${jahr}-01-01`, bis: "" };
+      if (z === "vorjahr") return { von: `${jahr - 1}-01-01`, bis: `${jahr - 1}-12-31` };
+      if (z && /^j\d{4}$/.test(z)) return { von: `${z.slice(1)}-01-01`, bis: `${z.slice(1)}-12-31` };
+      return { von: "", bis: "" };
+    }
+
+    /* Betrag ± Abweichung → min/max des Dienstes „buchungen“ (ohne Vorzeichen); Beträge haben ganze Cent – ein halber
+       Cent Spiel, damit genau die Ränder mitzählen. Empfänger: Wörter nur im Namen (Dienst „buchungen“, empfaenger). */
+    _eigenFilter() {
+      const f = this._f;
+      const aus = {};
+      const b = betragLesen(f.betrag);
+      const a = betragLesen(f.abweichung);
+      if (ok(b)) {
+        const spiel = ok(a) ? a : 0;
+        aus.min = Math.max(0, Math.round((b - spiel) * 100) / 100 - 0.004);
+        aus.max = Math.round((b + spiel) * 100) / 100 + 0.004;
+      }
+      const e = String(f.empfaenger || "").trim();
+      if (e) aus.empfaenger = e;
+      return aus;
+    }
+
+    // Text der Auswahl „Eigener Zeitraum“: gewählte Tage, sonst „Eigener Zeitraum …“
+    _eigenName() {
+      const g = this._zeitraumGrenzen("eigen");
+      return g.von || g.bis ? zeitraumText(g.von, g.bis) : "Eigener Zeitraum …";
+    }
+
+    // Zeile unter den Feldern: wonach gerade gesucht wird – und was sich nicht lesen ließ
+    _eigenInfo() {
+      const f = this._f;
+      const g = this._zeitraumGrenzen("eigen");
+      const teile = [g.von && g.bis ? `vom ${datum(g.von)} bis ${datum(g.bis)}` : g.von ? `ab ${datum(g.von)}` : g.bis ? `bis ${datum(g.bis)}` : "ohne Datum: alle Buchungen"];
+      if (f.von && f.bis && f.von > f.bis) teile.push("Von und Bis getauscht");
+      const b = betragLesen(f.betrag);
+      const a = betragLesen(f.abweichung);
+      const richtung = f.richtung === "aus" ? "nur Abbuchungen" : f.richtung === "ein" ? "nur Gutschriften" : "Ab- und Gutschriften";
+      if (Number.isNaN(b)) teile.push(`<span class="minus">Betrag nicht lesbar – z. B. 49,90</span>`);
+      else if (ok(b)) teile.push(`${ok(a) && a > 0 ? `Betrag ${eur(Math.max(0, b - a), 2)} bis ${eur(b + a, 2)}` : `Betrag genau ${eur(b, 2)}`} (${richtung})`);
+      if (Number.isNaN(a)) teile.push(`<span class="minus">Abweichung nicht lesbar – z. B. 5 oder 2,50</span>`);
+      else if (ok(a) && b === null) teile.push("die Abweichung gilt erst mit einem Betrag");
+      const e = String(f.empfaenger || "").trim();
+      if (e) teile.push(`Empfänger: „${esc(e)}“`);
+      return teile.join(" · ");
+    }
+
+    // Nach einer Eingabe unter „Eigener Zeitraum“: Text der Auswahl, Zeile darunter und rot umrandete Felder anpassen
+    // (ohne neu zu zeichnen – das Feld behält den Fokus, die Tastatur bleibt offen)
+    _eigenZeigen() {
+      const r = this.shadowRoot;
+      const opt = r.querySelector('select[data-filter="zeitraum"] option[value="eigen"]');
+      if (opt) opt.textContent = this._eigenName();
+      const info = r.querySelector(".eigeninfo");
+      if (info) info.innerHTML = this._eigenInfo();
+      for (const feld of ["betrag", "abweichung"]) {
+        const el = r.querySelector(`.eigen input[data-filter="${feld}"]`);
+        if (el) el.classList.toggle("falsch", Number.isNaN(betragLesen(this._f[feld])));
+      }
     }
 
     async _suchen() {
@@ -3513,6 +3619,7 @@
         ],
         buchungen: [
           "Die Suche findet Händler, eigene Namen, Verwendungszweck, Beträge und den Titel zugeordneter Rechnungen; mit -wort schließt du etwas aus. „In den Kontoauszügen ansehen“ im peBs Assistenten springt hierher und sucht die Zahlung gleich (alle Zeiträume). Filter nach Konto, Kategorie, Einnahmen oder Ausgaben und Zeitraum, dazu die Sortierung; „Filter zurücksetzen“ hebt sie auf.",
+          "<b>Eigener Zeitraum mit Betrag und Empfänger (neu in 1.30):</b> In der Zeitraum-Auswahl ganz unten „Eigener Zeitraum …“ wählen. Darunter stehen dann <b>Von</b> und <b>Bis</b> – zuerst mit dem bisher gewählten Zeitraum bis heute, die Liste bleibt also gleich, bis du ein Datum änderst – und, wenn du willst, <b>Betrag</b>, <b>± Abweichung</b> und <b>Empfänger</b>. Leere Felder grenzen nichts ein; ohne Von und Bis sucht die Karte in allen Buchungen. Liegt Von nach Bis, werden beide getauscht.<ul><li><b>Betrag</b> ohne Vorzeichen, für Abbuchungen und Gutschriften (mit „nur Abbuchungen“ eingrenzen): 49,90 mit ± 5 findet alles von 44,90 € bis 54,90 €, ohne Abweichung genau 49,90 €. Komma oder Punkt gehen beide, „1.500“ sind 1.500 €.</li><li><b>Empfänger</b> sucht nur im Namen – Gegenpartei, eigener Name und bei PayPal der Händler –, nicht im Verwendungszweck (dafür ist die Suche oben da). Bei Gutschriften ist es der Absender. Beim Tippen schlägt die Karte Namen aus deinen Buchungen vor (die häufigsten zuerst); Wörter gelten wie in der Suche – kurze nur am Wortanfang, mit -wort ausschließen. Zahlungen über PayPal findest du auf beiden Seiten: die Zahlung im PayPal-Konto und die Abbuchung bei Bank oder Karte dafür (unter „Umbuchungen“, zugeklappt).</li><li>Die Zeile darunter zeigt, wonach gerade gesucht wird – ein unlesbarer Betrag steht dort rot, das Feld ist rot umrandet.</li><li>Betrag und Empfänger gelten nur, solange „Eigener Zeitraum“ gewählt ist. Wählst du zwischendurch einen anderen Zeitraum, bleiben die Angaben gemerkt und kommen mit „Eigener Zeitraum“ zurück; „Filter zurücksetzen“ löscht sie.</li></ul>",
           "<b>Farben der Beträge (neu in 1.21):</b> Gutschriften (+) stehen <span class=\"plus\">grün</span>, Abbuchungen ab 100 € <span style=\"color:" + ORANGE + "\">orange</span> und ab 1.000 € <span class=\"minus\">rot</span> – kleinere Abbuchungen in der normalen Schriftfarbe. Das gilt in der Liste, im Tab „Auszug“ und bei den Buchungen zu einem Hinweis – nur Umbuchungen stehen grau in Klammern (ab 1.23, siehe „Umbuchungen zugeklappt“).",
           "<b>Kurze Suchwörter (ab 1.19.1):</b> Wörter bis 4 Buchstaben findet die Suche nur am Wortanfang – „ing“ findet die ING, aber nicht „Leasing“ oder einen Ort wie „…ingen“ im Verwendungszweck einer Kartenzahlung. Längere Wörter finden auch Teile zusammengesetzter Wörter („versicherung“ findet „Hausratversicherung“), Zahlen und Beträge alles. Mit <b>*</b> davor sucht auch ein kurzes Wort mitten im Wort („*zins“ findet „Sollzinsen“), mit „-*wort“ schließt du es überall aus.",
           "<b>Summen in den Kacheln (ab 1.19.1):</b> Abbuchungen, Gutschriften, Saldo und die Balken je Kategorie zählen jede Zahlung einmal. Umbuchungen zwischen deinen eigenen Konten stehen mit der Marke „Umbuchung“ in der Liste, zählen aber nicht mit – etwa die Abbuchung von Bank oder Karte, mit der PayPal eine Zahlung bezahlt (die Zahlung selbst steht im PayPal-Konto), oder ein Übertrag aufs Tagesgeld. Wie viele es waren und wie viel, steht klein unter der Kachel („ohne 1 Umbuchung …“). Bei aufgeteilten Buchungen zählen die Teile statt des Originals. Unter 1.000 € stehen die Summen auf den Cent.",
@@ -3521,7 +3628,7 @@
           "<b>Zahlung im PayPal-Konto fehlt (neu in 1.29):</b> Steht im PayPal-Konto zu einer Abbuchung nur die „Automatische Aufladung“, aber keine Zahlung an den Händler, zählt die Abbuchung als Ausgabe, auch wenn Finanzguru sie als Umbuchung führt – sonst ginge der Einkauf verloren. Unter dem Namen steht dann „· Zahlung im PayPal-Konto fehlt“, aufgeklappt das Datum der Aufladung und der Knopf „Doch als Umbuchung“. Umbuchung bleiben: Raten und „Später bezahlen“ (die Abbuchung nennt PayPal selbst statt eines Händlers), Geld an Personen (kein Händler) und Abbuchungen, zu denen im PayPal-Konto eine Zahlung ohne eigene Abbuchung passt – mit gleichem Betrag oder beim selben Händler mit höchstens 5 % Unterschied (Umrechnung aus einer anderen Währung), bis 45 Tage vor der Abbuchung. Dort steht „Doch mitzählen“. Die Lastschriften von PayPal erkennt die Integration auch ohne „PayPal“ im Text, am Mandat von PayPal und am Zweck „Ihr Einkauf bei …“.",
           "<b>PayPal – dieselbe Zahlung zweimal im Export (neu in 1.20):</b> Bezahlt PayPal mit der Kreditkarte oder per Lastschrift vom Girokonto, steht ein Einkauf zweimal da: als Zahlung im PayPal-Konto (z. B. „Google Play Store“) und als Abbuchung bei Karte oder Bank (z. B. mit dem Namen der App). Finanzguru markiert die Abbuchung meist als Umbuchung, aber nicht immer. Die Integration verbindet beide, wenn der Betrag gleich ist, sie höchstens ein paar Tage auseinanderliegen und es dafür einen Beleg gibt: derselbe Google-Beleg an beiden, „PayPal“ im Text der Abbuchung oder – bei der Kreditkarte – derselbe Händler. „Google“ allein genügt nur, wenn es zu keiner der beiden einen Beleg gibt und die Karte höchstens einen Tag neben der Zahlung im PayPal-Konto bucht – Käufe mit Karte und mit PayPal sehen sonst gleich aus; trägt eine der beiden einen Beleg, entscheidet der. Die Abbuchung bekommt dann die Marke „Umbuchung“ und zählt in Summen und Auswertungen nicht mit; gezählt wird die Zahlung im PayPal-Konto. Unter dem Namen steht ⇄ mit der jeweils anderen Buchung („Abbuchung für PayPal: …“ bzw. „bezahlt über …“), aufgeklappt woran es erkannt wurde, „Beide zeigen“ und „Abbuchung doch mitzählen“ – falls es doch zwei Einkäufe waren. „Wieder automatisch“ hebt das auf. Hat eine Zahlung im PayPal-Konto schon ihre Abbuchung, bekommt sie keine zweite.",
           "<b>✕ im Suchfeld:</b> Ein Tipp aufs ✕ rechts im Suchfeld leert die Suche und zeigt wieder alle Buchungen – ohne dass die Tastatur aufgeht. Name, Kategorie, Notiz und der Regeltext einer aufgeklappten Buchung haben ein ✕, solange du darin schreibst.",
-          "<b>Aus einem Hinweis:</b> „Buchungen“ unter einem Hinweis (Prüfungen, Übersicht) stellt die Filter passend ein – z. B. Kategorie und Monat, der dann als „November 2026“ in der Zeitraum-Auswahl steht. Was zusätzlich eingrenzt (nur diese Buchungen, nur diese Verträge, nur Gebühren und Zinsen, ohne Umbuchungen), steht oben bei „Hinweis: …“; ein Tipp darauf oder „Filter zurücksetzen“ hebt alles auf.",
+          "<b>Aus einem Hinweis:</b> „Buchungen“ unter einem Hinweis (Prüfungen, Übersicht) stellt die Filter passend ein – z. B. Kategorie und Monat, der dann als „November 2026“ in der Zeitraum-Auswahl steht; darunter stehen Von und Bis zum Anpassen. Was zusätzlich eingrenzt (nur diese Buchungen, nur diese Verträge, nur Gebühren und Zinsen, ohne Umbuchungen), steht oben bei „Hinweis: …“; ein Tipp darauf oder „Filter zurücksetzen“ hebt alles auf.",
           "Eine Buchung antippen: Name (Überschrift), Kategorie oder Notiz ändern. Mit „als Regel“ gilt die Kategorie künftig für alle Buchungen mit diesem Text.",
           "<b>Bestellung an der Buchung (Amazon &amp; Co.):</b> Unter dem Namen steht mit 🛒 der erste Artikel der zugeordneten Bestellung, aufgeklappt alle Artikel, Bestellnummer und Datum, wie die Zuordnung zustande kam und aus welcher Warengruppe die Kategorie kommt („laut Bestellung“). „Warengruppen einordnen“ springt in den Tab „Kategorien“. Die Suche findet auch die Artikel (z. B. „zahnpasta“). Die Auswahl „mit/ohne Bestellung“ in der Filterleiste zeigt die zugeordneten bzw. die Amazon-Käufe, zu denen die Bestellliste nichts hat (Marke „allgemein“: die Finanzguru-Kategorie passte beim Händler meist nicht).",
           "<b>Google-Beleg an der Buchung (neu in 1.17):</b> Bei Zahlungen an Google steht unter dem Namen mit dem Symbol von Google Play, YouTube bzw. Google, was gekauft wurde – mit „Abo monatlich“, „Kauf“, „Erstattung“ oder „gekauft von …“ (Familienzahlungsmethode). Aufgeklappt: was im Beleg steht (Artikel, App, Entwickler), Betrag und Zahlungsart (auch der Teil aus Play- oder PayPal-Guthaben), Abo mit nächster Verlängerung, Hinweise wie „erste Zahlung nach dem Probeabo“, Bestellnummer und PayPal-Transaktionscode mit Kopier-Symbol, wie die Zuordnung zustande kam – und Links zum selbst Nachsehen: Google Play-Bestellverlauf und Abos (bei YouTube: Käufe und Mitgliedschaften), Google-Zahlungscenter, PayPal-Aktivitäten und die Mail in Gmail (sucht die Bestellnummer). „kein Beleg im Postfach“ heißt: Die Zahlung ging an Google, eine passende Mail gibt es nicht – dann helfen dieselben Links. In der Filterleiste zeigen „Google mit Beleg“ bzw. „Google ohne Beleg“ nur die Zahlungen an Google (ohne die Umbuchungen derselben Zahlung); die Suche findet auch Produkt, App, Bestellnummer und Transaktionscode, „Kopieren“ nimmt sie mit.",
@@ -3838,7 +3945,7 @@
       const kats = haupt.map((h) => `<option value="${esc(h)}" ${f.kategorie === h ? "selected" : ""}>${esc(h)}</option>`).join("") + (f.kategorie && f.kategorie.includes("/") ? `<option value="${esc(f.kategorie)}" selected>${esc(f.kategorie)}</option>` : "");
       const zeitraeume = [["30", "30 Tage"], ["90", "90 Tage"], ["12m", "12 Monate"], ["jahr", "Dieses Jahr"], ["vorjahr", "Vorjahr"], ["alle", "Alles"]];
       if (f.zeitraum && f.zeitraum.startsWith("j") && f.zeitraum !== "jahr") zeitraeume.push([f.zeitraum, `Jahr ${f.zeitraum.slice(1)}`]);
-      if (f.von || f.bis) zeitraeume.push(["eigen", zeitraumText(f.von, f.bis)]);
+      zeitraeume.push(["eigen", this._eigenName()]); // ab 1.30 immer wählbar, mit Von/Bis, Betrag und Empfänger darunter
       const vertrag = f.vertrag && (d.vertraege || []).find((v) => v.id === f.vertrag);
       // aus „Buchungen“ unter einem Hinweis: woher die Auswahl kommt und was sie zusätzlich eingrenzt
       const ausHinweis = f.hinweis
@@ -3856,9 +3963,29 @@
           <select data-filter="zeitraum">${zeitraeume.map(([k, n]) => `<option value="${k}" ${f.zeitraum === k ? "selected" : ""}>${n}</option>`).join("")}</select>
           <select data-filter="sortierung"><option value="datum_ab">Neueste zuerst</option><option value="datum_auf" ${f.sortierung === "datum_auf" ? "selected" : ""}>Älteste zuerst</option><option value="betrag_ab" ${f.sortierung === "betrag_ab" ? "selected" : ""}>Größte Beträge</option><option value="betrag_auf" ${f.sortierung === "betrag_auf" ? "selected" : ""}>Kleinste Beträge</option></select>
         </div>
+        ${f.zeitraum === "eigen" ? this._eigenHtml() : ""}
         ${vertrag || f.steuer || ausHinweis ? `<div class="chips">${ausHinweis}${vertrag ? `<button class="an" data-aktion="filterleeren">Vertrag: ${esc(vertrag.name)} ✕</button>` : ""}${f.steuer ? `<button class="an" data-aktion="filterleeren">${esc(STEUER_NAMEN[f.steuer] || f.steuer)} ✕</button>` : ""}</div>` : ""}
         <div class="knoepfe"><button data-aktion="filterleeren">Filter zurücksetzen</button><button data-aktion="csv|buchungen">Als CSV herunterladen</button></div>
         <div class="ergebnis">${this._trefferHtml()}</div>`;
+    }
+
+    /* Eigener Zeitraum (ab 1.30): Von und Bis, dazu wahlweise Betrag mit erlaubter Abweichung und Empfänger. Leere
+       Felder grenzen nichts ein. Vorschläge für den Empfänger: die häufigsten Namen aus den Buchungen. */
+    _eigenHtml() {
+      const f = this._f;
+      const namen = (this._d?.empfaenger_namen || []).map((n) => `<option value="${esc(n)}"></option>`).join("");
+      const falsch = (v) => (Number.isNaN(betragLesen(v)) ? " falsch" : "");
+      return `<div class="eigen box">
+          <div class="eigenfelder">
+            <div><label for="eigen-von">Von</label><input id="eigen-von" type="date" data-filter="von" value="${esc(f.von)}"></div>
+            <div><label for="eigen-bis">Bis</label><input id="eigen-bis" type="date" data-filter="bis" value="${esc(f.bis)}"></div>
+            <div><label for="eigen-betrag">Betrag in €</label><input id="eigen-betrag" class="filterfeld${falsch(f.betrag)}" data-filter="betrag" type="text" inputmode="decimal" autocomplete="off" placeholder="beliebig, z. B. 49,90" value="${esc(f.betrag)}"></div>
+            <div><label for="eigen-abweichung">± Abweichung in €</label><input id="eigen-abweichung" class="filterfeld${falsch(f.abweichung)}" data-filter="abweichung" type="text" inputmode="decimal" autocomplete="off" placeholder="0 = genau" value="${esc(f.abweichung)}"></div>
+            <div class="breit"><label for="eigen-empfaenger">Empfänger</label><input id="eigen-empfaenger" class="filterfeld" data-filter="empfaenger" type="text" list="empfaengerliste" autocomplete="off" placeholder="beliebig, Name oder Händler" value="${esc(f.empfaenger)}"></div>
+          </div>
+          <datalist id="empfaengerliste">${namen}</datalist>
+          <div class="klein eigeninfo">${this._eigenInfo()}</div>
+        </div>`;
     }
 
     // Auswahl „mit/ohne Bestellung bzw. Beleg“: Amazon & Co. (peBs Bestellliste) und Google (Belege aus dem Postfach)

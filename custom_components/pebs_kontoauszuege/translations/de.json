@@ -111,6 +111,10 @@
           "name": "Betrag bis",
           "description": "Höchstbetrag (ohne Vorzeichen)."
         },
+        "empfaenger": {
+          "name": "Empfänger",
+          "description": "Wörter nur im Namen: Gegenpartei, eigener Name und bei PayPal der Händler – nicht im Verwendungszweck. Bei Gutschriften der Absender. Wörter wie bei der Suche."
+        },
         "vertrag": {
           "name": "Vertrag",
           "description": "Kennung eines erkannten Vertrags."

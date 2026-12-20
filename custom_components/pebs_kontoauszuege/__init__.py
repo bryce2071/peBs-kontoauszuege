@@ -54,7 +54,8 @@ type KontoauszuegeConfigEntry = ConfigEntry[Kontoauszuege]
 
 _TEXT = vol.Any(None, cv.string)
 _ZAHL = vol.Any(None, vol.Coerce(float))
-TEILE = ("kennzahlen", "konten", "gesamtsaldo", "monate", "jahre", "kategorien", "kategorien_namen", "haendler",
+TEILE = ("kennzahlen", "konten", "gesamtsaldo", "monate", "jahre", "kategorien", "kategorien_namen",
+         "empfaenger_namen", "haendler",
          "muster", "monatsverlauf", "prognose", "vertraege", "vertraege_zusammenfassung", "termine", "kalender",
          "hinweise", "pruefungen", "steuer", "erstattungen", "auszuege", "quellen", "status", "ablage", "importe",
          "anpassungen", "einstellungen", "bestellungen", "google", "einkaeufe")
@@ -66,7 +67,8 @@ SCHEMA_BUCHUNGEN = vol.Schema({
     vol.Optional("suche"): _TEXT, vol.Optional("konto"): _TEXT, vol.Optional("kategorie"): _TEXT,
     vol.Optional("von"): _TEXT, vol.Optional("bis"): _TEXT, vol.Optional("richtung"): vol.Any(None, vol.In(("ein",
                                                                                                          "aus"))),
-    vol.Optional("min"): _ZAHL, vol.Optional("max"): _ZAHL, vol.Optional("vertrag"): _TEXT,
+    vol.Optional("min"): _ZAHL, vol.Optional("max"): _ZAHL, vol.Optional("empfaenger"): _TEXT,
+    vol.Optional("vertrag"): _TEXT,
     vol.Optional("steuer"): _TEXT, vol.Optional("umbuchungen", default=True): cv.boolean,
     vol.Optional("auswertung", default=False): cv.boolean,
     vol.Optional("ids"): vol.Any(None, vol.All(cv.ensure_list, [cv.string])),
