@@ -50,8 +50,9 @@
   `_hinweisWg` gibt offenen Hinweisen `erledigen` (domain, ziel, was) an den Baustein, Marke „erledigt · von Claude“
   (`_hinweisHtml`), Hilfe in „Wichtig zu wissen“ und im Tab „Prüfungen“. Baustein „Weitergeben“: Knopf „Antworten“ unter
   der letzten Antwort (`fragenFormular(karte, k, auf)`, das Feld steht in `fragenHtml` unter der Antwort, Dienst `frage`
-  mit `antwort_auf`), `erledigen` an `frage`, `erledigtHtml`/`erledigtZurueck` – gleich in peBs Assistent 1.68.0, in den
-  übrigen peBs-Karten noch nicht. Ändern sich Dienst, Felder oder Antwort, im Assistenten (`kern._eintrag_erledigen`)
+  mit `antwort_auf`), `erledigen` an `frage`, `erledigtHtml`/`erledigtZurueck` – gleich in peBs Assistent 1.68.0 und seit
+  20.12.2026 in allen peBs-Karten mit diesem Baustein (nur hier mit `erledigen`); Versicherungen (ab 1.26.0) und
+  Hausanalyse (ab 1.18.0) haben eigene Rückfragen mit eigenem „Antworten“. Ändern sich Dienst, Felder oder Antwort, im Assistenten (`kern._eintrag_erledigen`)
   mitziehen. Test: `test_gleiche_offene_hinweise_und_antworten_ohne_auswertung`.
 - Andere Integrationen nutzen `pebs_kontoauszuege.buchungen` (Suche, Zeitraum, Richtung, Betrag, `empfaenger`, `beleg`, `bestellung`, `ids`, `vertraege`, `gebuehren`, `auswertung`) mit `return_response`.
 - Eigener Zeitraum (ab 1.30.0): In der Karte ist „Eigener Zeitraum …“ (`zeitraum: "eigen"`) immer wählbar; darunter
