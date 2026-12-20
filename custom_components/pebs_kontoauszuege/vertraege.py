@@ -57,7 +57,11 @@ _ALLGEMEIN = ("", "sonstiges", "sonstige", "none", text_norm(bestellungen.UNBEKA
 
 def _mandat(b: dict[str, Any]) -> bool:
     """SEPA-Mandat, das einen Vertrag kennzeichnen kann. Das Mandat von PayPal gilt für alle Einkäufe mit PayPal
-    (Sammelmandat, ``_sammelmandat`` aus gesamt.vorbereiten) – es sagt nichts über einen Vertrag (ab 1.28.0)."""
+    (Sammelmandat, ``_sammelmandat`` aus gesamt.vorbereiten) – es sagt nichts über einen Vertrag (ab 1.28.0). Ebenso
+    die Lastschrift einer Bestellung beim Sammelhändler (Bestellnummer im Verwendungszweck, kein Mitgliedsbeitrag):
+    Amazon zieht jeden Einkauf über dasselbe Mandat ein (ab 1.33.2)."""
+    if b.get("_bestellnr") and not b.get("_beitrag"):
+        return False
     return bool(b.get("mandat")) and not b.get("_sammelmandat")
 
 # ---------------------------------------------------------------- Vertragsnummern im Verwendungszweck
@@ -359,6 +363,28 @@ def _ohne_zusatz(reihe: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], lis
     return kern, zusatz
 
 
+def _einkaeufe(reihe: list[dict[str, Any]]) -> bool:
+    """Lauter verschiedene Bestellungen mit verschiedenen Artikeln (Zuordnung aus peBs Bestellliste) – das sind
+    Einkäufe, kein Vertrag, auch wenn Beträge und Abstände zufällig passen (ab 1.33.2). Ein Spar-Abo liefert immer
+    wieder denselben Artikel und bleibt ein Vertrag; ohne Bestellungen entscheidet die Regel nichts."""
+    nr_text = [str(b.get("_bestellnr") or "") for b in reihe if b.get("_bestellnr") and not b.get("_beitrag")]
+    if len(nr_text) >= 2 and len(nr_text) * 2 >= len(reihe) and len(set(nr_text)) == len(nr_text):
+        betraege = [abs(b["betrag"]) for b in reihe]
+        if max(betraege) - min(betraege) > max(betraege) * 0.05:
+            return True  # je Zahlung eine andere Bestellnummer und deutlich verschiedene Beträge
+    mit = [b["_bestellung"] for b in reihe if isinstance(b.get("_bestellung"), dict)]
+    if len(mit) < 2 or len(mit) * 2 < len(reihe):
+        return False
+    nummern = [str(m.get("nr") or "") for m in mit]
+    if any(not n for n in nummern) or len(set(nummern)) < len(nummern):
+        return False  # ohne Nummer oder dieselbe Bestellung mehrfach – nicht entscheiden
+    artikel = [{text_norm(a) for a in m.get("artikel") or [] if a} for m in mit]
+    if any(not a for a in artikel):
+        return False
+    haeufig = Counter(x for a in artikel for x in a).most_common(1)[0][1]
+    return haeufig * 2 <= len(mit)  # kein Artikel in mindestens der Hälfte der Bestellungen
+
+
 def _glaubwuerdig(reihe: list[dict[str, Any]], z: dict[str, Any], signatur: frozenset[str] = frozenset()) -> bool:
     """Regelmäßigkeit allein reicht nicht: gleiche Beträge beim selben Händler gibt es auch zufällig.
 
@@ -367,6 +393,8 @@ def _glaubwuerdig(reihe: list[dict[str, Any]], z: dict[str, Any], signatur: froz
     festem Betrag, halbjährlich/jährlich mindestens dreimal mit fast gleichem Betrag, Kartenzahlungen mindestens
     viermal.
     """
+    if _einkaeufe(reihe):
+        return False
     if any(_mandat(b) for b in reihe) or any(b.get("vertrag") for b in reihe):
         return True
     if signatur and len(reihe) >= 3:
@@ -925,7 +953,7 @@ def _finanzguru_ergaenzen(buchungen: list[dict[str, Any]], vertraege: list[dict[
             z = {"name": name, "tage": t, "toleranz": tol, "je_jahr": je_jahr, "anteil": 1.0}
         else:
             z = zyklus_erkennen([b["datum"] for b in liste])
-        if not z:
+        if not z or _einkaeufe(liste):  # ab 1.33.2: verschiedene Bestellungen sind kein Vertrag
             continue
         betraege = [abs(b["betrag"]) for b in liste]
         variabel = len(liste) >= 3 and (max(betraege[-6:]) - min(betraege[-6:])) > max(1.0, median(betraege) * 0.12)

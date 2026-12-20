@@ -197,6 +197,12 @@
   anderes Konto bzw. andere Gruppe = `kontowechsel` [{datum, bis, von, nach, mandat}] am Vertrag; „online & handel“
   (allgemeine Kategorie der Sammelhändler) zählt in `_gleiche_art` als allgemein. Hinweis `kontowechsel` („Anderes
   Konto: …“ bzw. „Neues Lastschrift-Mandat: …“, 180 Tage) statt „Neu erkannt“. Tests: `tests/test_kontowechsel.py`.
+- Einkäufe sind keine Verträge (ab 1.34.0): `vertraege._einkaeufe(reihe)` – je Zahlung eine andere Bestellnummer im
+  Verwendungszweck (`_bestellnr`, kein `_beitrag`) mit Beträgen > 5 % auseinander, oder zugeordnete Bestellungen
+  (`_bestellung`, je eine andere `nr`) ohne Artikel in mindestens der Hälfte davon → `_glaubwuerdig` False (vor dem
+  Mandat) und kein Finanzguru-Vertrag (`_finanzguru_ergaenzen`). `_mandat` zählt bei Bestellungen (`_bestellnr` ohne
+  `_beitrag`) nicht – Amazon zieht jeden Einkauf über dasselbe Mandat ein. Spar-Abo (derselbe Artikel) und Beiträge
+  bleiben Verträge. Tests: `tests/test_einkaeufe_kein_vertrag.py`.
 - Details unter Hinweisen (ab 1.32.0): `verbund.vertrag_extras` setzt am Vertrag `deutung` (Tabelle `verbund.DEUTUNG`:
   was ein Buchungstext bei Sammelhändlern/PayPal bedeutet), `zweck_letzter`, `bestellkonto` (je Gläubiger+Mandat:
   Bestellungen mit Nummer seit `ab` bekannt/unbekannt → eigenes oder vermutlich anderes Konto beim Händler).
