@@ -222,6 +222,14 @@
   nach jeder Auswertung Ereignis `pebs_verbund_geaendert`. Karte: gemeinsamer Baustein `PebsVerbund` (gleich in allen
   peBs-Karten, nach „Weitergeben“) unter jedem Hinweis; Marke „erledigt in … am …“ aus `antwort.verbund`.
 
+## Datum in der Karte
+
+- Ab 1.36.1: Ein Datum ohne Jahr liest man als dieses Jahr. `datumK` zeigt „TT.MM.“ nur im laufenden Jahr, sonst
+  `datum` (mit Jahr); Tage unter Diagrammen über `tageAchse` (alle „TT.MM.JJ“, sobald einer nicht aus diesem Jahr
+  ist), `linien` ebenso, im `kalender` trägt der Januar das Jahr, wenn er über Neujahr geht. Neue Datumsanzeigen nie
+  als „TT.MM.“ von Hand bauen. Marke beendeter Verträge: „beendet · zuletzt …“ (Tag der letzten Zahlung).
+  `PebsWeitergeben.zeitText` (gemeinsamer Baustein) zeigt ältere Tage noch ohne Jahr – nur in allen Karten zusammen ändern.
+
 ## Position halten (gemeinsamer Baustein)
 
 - `PebsPosition` steht vor den übrigen gemeinsamen Bausteinen und ist in allen peBs-Karten gleich (zuletzt aus peBs
