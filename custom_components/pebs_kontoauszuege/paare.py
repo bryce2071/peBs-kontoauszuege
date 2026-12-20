@@ -11,6 +11,8 @@ Dieselbe Zahlung ist es bei gleichem Betrag, wenigen Tagen Abstand (``FENSTER``)
   „Zettle by PayPal“, das ist ein Kartenleser im Laden,
 - derselbe Händler, nur bei Kreditkarten (deren Abrechnung nennt oft nur den Händler); „Google“ allein genügt hier
   nicht – Käufe bei Google mit Karte und mit PayPal sehen gleich aus,
+- derselbe Händler bei einer Abbuchung vom Girokonto, die Finanzguru als Umbuchung markiert hat – auch ohne „PayPal“
+  im Text („…/. HÄNDLER, Ihr Einkauf bei HÄNDLER“, ab 1.28.0),
 - derselbe Google-Beleg an beiden Buchungen (``google_paare``, nach dem Abgleich der Belege in google.zuordnen),
 - Zahlung an Google ohne Beleg auf beiden Seiten: Kreditkarte höchstens einen Tag neben der Zahlung im PayPal-Konto
   (``GOOGLE_FENSTER``) – trägt eine der beiden einen Beleg, entscheidet der.
@@ -18,6 +20,10 @@ Dieselbe Zahlung ist es bei gleichem Betrag, wenigen Tagen Abstand (``FENSTER``)
 Eine Zahlung, zu der es schon eine Abbuchung als Umbuchung gibt (meist von Finanzguru markiert), bekommt keine zweite.
 Hat man selbst festgelegt, ob eine Buchung Umbuchung ist (Dienst ``buchung``, Feld ``umbuchung``), gilt das; das Paar
 wird dann nur angezeigt. Ohne Home Assistant testbar.
+
+Verträge (ab 1.28.0): Gegenbuchungen (``spiegel``) gehen nicht in die Erkennung – den Vertrag trägt die Zahlung im
+PayPal-Konto, die sich mit ``abbuchung_konto`` merkt, von welchem Konto PayPal abbucht. Das SEPA-Mandat von PayPal ist
+ein Sammelmandat (``ist_paypal_abbuchung``, sonst gesamt.sammelmandate_markieren): Es kennzeichnet keinen Vertrag.
 """
 
 from __future__ import annotations
@@ -70,6 +76,41 @@ def _woerter(*texte: Any) -> set[str]:
 def _paypal_text(b: dict[str, Any]) -> bool:
     t = suchtext(b)
     return bool(PAYPAL_TEXT.search(t)) and not NICHT_PAYPAL.search(t)
+
+
+def ist_paypal_abbuchung(b: dict[str, Any]) -> bool:
+    """Buchung von PayPal bei Bank oder Karte („PayPal“ im Text, nicht Zettle). Ihr SEPA-Mandat gilt für alle Einkäufe
+    mit PayPal (Sammelmandat) – es kennzeichnet keinen Vertrag (ab 1.28.0, ``vertraege._mandat``)."""
+    return not ist_paypal_konto(b) and _paypal_text(b)
+
+
+def spiegel(b: dict[str, Any]) -> bool:
+    """Ab 1.28.0: Ist die Buchung nur die andere Seite einer Zahlung mit PayPal? Das sind die Abbuchung bei Bank oder
+    Karte zu einer Zahlung im PayPal-Konto (Paar) und Umbuchungen im PayPal-Konto selbst („Automatische Aufladung“
+    vom Bankkonto, Auszahlung). Für Verträge zählt nur die Zahlung beim Händler – sonst wurde aus jedem Abo über
+    PayPal ein zweiter Vertrag beim Girokonto, mit eigenen „nächsten Zahlungen“.
+
+    Eine Abbuchung von PayPal ohne Zahlung im PayPal-Konto (z. B. Raten für einen Einkauf mit PayPal – im PayPal-Konto
+    steht dann nur die Aufladung) ist die einzige Spur der Zahlung und bleibt. Hat man selbst festgelegt, dass die
+    Abbuchung keine Umbuchung ist, bleibt sie ebenfalls eine Zahlung."""
+    if not b.get("_umbuchung"):
+        return False
+    return (b.get("_paar") or {}).get("rolle") == "abbuchung" or ist_paypal_konto(b)
+
+
+def abbuchung_konto(reihe: list[dict[str, Any]]) -> str | None:
+    """Ab 1.28.0: Von welchem Konto PayPal die Zahlungen eines Vertrags im PayPal-Konto abbucht – das der neuesten der
+    letzten drei Zahlungen mit Abbuchung (Paar, bzw. die Abbuchung selbst, wenn die Zahlung im PayPal-Konto im Export
+    fehlt). None, wenn zuletzt nichts abgebucht wurde (z. B. vom PayPal-Guthaben). Für die Prognose des Girokontos und
+    „bezahlt über …“ in der Karte."""
+    for b in sorted(reihe, key=lambda x: x["datum"])[-3:][::-1]:
+        if ist_paypal_konto(b):
+            p = b.get("_paar") or {}
+            if p.get("rolle") == "zahlung" and p.get("konto"):
+                return str(p["konto"])
+        elif _paypal_text(b) or (b.get("_paar") or {}).get("rolle") == "abbuchung":
+            return str(b["konto"])
+    return None
 
 
 def _haendler_gleich(f: dict[str, Any], p: dict[str, Any]) -> bool:
@@ -136,8 +177,11 @@ def erkennen(buchungen: list[dict[str, Any]]) -> int:
             continue
         paypal = _paypal_text(f)
         karte = _quelle(f) == "Kreditkarte"
-        if not paypal and not karte:
-            continue  # vom Girokonto bucht PayPal immer mit „PayPal“ im Text ab
+        if not paypal and not karte and not f.get("_umbuchung"):
+            # Vom Girokonto bucht PayPal meist mit „PayPal“ im Text ab, manchmal steht dort nur „…/. HÄNDLER, Ihr
+            # Einkauf bei HÄNDLER“. Hat Finanzguru so eine Abbuchung als Umbuchung markiert, zählt sie mit, wenn
+            # derselbe Händler dasteht (ab 1.28.0) – sonst blieb sie ohne Paar und wurde ein zweiter Vertrag.
+            continue
         for p in zahlungen:
             if (p["betrag"] > 0) != (f["betrag"] > 0):
                 continue
@@ -147,9 +191,13 @@ def erkennen(buchungen: list[dict[str, Any]]) -> int:
             haendler = _haendler_gleich(f, p)
             if not paypal and not haendler:
                 continue
-            # schon vorhandene Umbuchungen zuerst (die Zahlung ist dann bezahlt), dann der passendste Händler und der
-            # kleinste Abstand
-            wert = (not f.get("_umbuchung"), not haendler, abs(abstand), abstand < 0, f["datum"], f["uid"], p["uid"])
+            # schon vorhandene Umbuchungen zuerst (die Zahlung ist dann bezahlt), dann der passendste Händler, dann der
+            # kleinste Abstand. Vom Girokonto bucht PayPal erst nach der Zahlung ab: Eine Abbuchung vor der Zahlung
+            # kommt dort erst danach dran (ab 1.28.0) – sonst nahm sie bei zwei gleichen Zahlungen eine Woche
+            # auseinander die spätere, und die frühere blieb ohne Abbuchung.
+            vorher = abstand < 0 and _quelle(f) == "Girokonto"
+            wert = (not f.get("_umbuchung"), not haendler, vorher, abs(abstand), abstand < 0, f["datum"], f["uid"],
+                    p["uid"])
             kanten.append((wert, f, p, "paypal" if paypal else "haendler"))
     kanten.sort(key=lambda k: k[0])
     neu = 0

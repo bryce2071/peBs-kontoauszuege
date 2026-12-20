@@ -24,6 +24,21 @@ vielen Auswertungen, Gegenprüfungen, Diagrammen und Vorschlägen.
   Fixkosten und Kalender); kommt doch wieder eine, läuft der Vertrag weiter (Hinweis „Wieder abgebucht“). „Gekündigt
   zum“ begrenzt die erwarteten Zahlungen auf diesen Tag und beendet den Vertrag, wenn er erreicht ist; bucht es mehr
   als einen halben Zyklus danach weiter ab, kommt der Hinweis „Trotz Kündigung abgebucht“.
+  **Abos über PayPal (ab 1.28):** Den Vertrag trägt die Zahlung beim Händler im PayPal-Konto – die Abbuchung von
+  PayPal beim Girokonto und die „Automatische Aufladung“ im PayPal-Konto sind nur Gegenbuchungen derselben Zahlung
+  und werden keine eigenen Verträge mehr (bisher stand ein Abo über PayPal oft zwei- oder dreimal unter „Nächste
+  Zahlungen“). Der Vertrag merkt sich, von welchem Konto PayPal zuletzt abgebucht hat (`abbuchung_konto`, in der
+  Karte „bezahlt über …“); die Prognose des Girokontos rechnet ihn dort ein. Fehlt im Export die Zahlung im
+  PayPal-Konto, zählt die Abbuchung als Zahlung des Vertrags; Raten für einen Einkauf mit PayPal (im PayPal-Konto nur
+  die Aufladung) bleiben ein Vertrag beim Girokonto. Das SEPA-Mandat von PayPal gilt für alle Einkäufe (Sammelmandat –
+  „PayPal“ im Text oder mindestens fünf verschiedene Händler unter einem Mandat): Dort zählt der Händler, das Mandat
+  belegt keinen Vertrag. **Zwei Abos beim selben Händler** bekommen jede Zahlung nach ihrem Takt, auch wenn bei einem
+  eine fehlt. **Preiserhöhung bei Jahres- und Halbjahresabos ohne Nummer** (über 12 %, höchstens +50 % bzw. −33 %):
+  Der Vertrag läuft mit dem neuen Betrag weiter, wenn die Zahlung im Takt liegt und beim Händler sonst nichts bezahlt
+  wurde – bisher blieb die neue Zahlung ohne Vertrag, und der alte erwartete die schon bezahlte weiter. **„Noch nicht
+  gebucht“:** Ist der Tag einer erwarteten Zahlung vorbei, steht sie aber noch nicht im Export, zeigt „Nächste
+  Zahlungen“ sie orange mit „fällig …“ (Feld `nicht_gebucht` im Kalender) – als ausgeblieben gilt sie erst nach der
+  Toleranz des Zyklus (monatlich gut eine Woche, jährlich gut ein Monat).
 - **Auswertungen:** Kontostand je Konto und gesamt, Einnahmen/Ausgaben/Sparen je Monat und Jahr, Sparquote,
   Fixkosten und frei verfügbares Geld, Kategorien mit Verlauf und Vergleich zum Schnitt, Händler, Wochentage,
   Ausgaben je Tag, Betragsstufen, Bargeld und Gebühren, Monatsauszüge mit laufendem Kontostand, Prognose des
@@ -57,8 +72,11 @@ vielen Auswertungen, Gegenprüfungen, Diagrammen und Vorschlägen.
   Einkauf zweimal im Export – als Zahlung im PayPal-Konto und als Abbuchung bei Karte oder Bank. Finanzguru markiert
   die Abbuchung meist als Umbuchung, aber nicht immer. Die Integration verbindet beide bei gleichem Betrag, höchstens
   drei Tage vor bis fünf Tage nach der Zahlung, wenn es dafür einen Beleg gibt: derselbe Google-Beleg an beiden,
-  „PayPal“ im Text der Abbuchung (nicht „Zettle by PayPal“, ein Kartenleser im Laden) oder bei der Kreditkarte
-  derselbe Händler. „Google“ allein genügt nur, wenn keine der beiden einen Google-Beleg hat und die Karte höchstens
+  „PayPal“ im Text der Abbuchung (nicht „Zettle by PayPal“, ein Kartenleser im Laden), bei der Kreditkarte derselbe
+  Händler oder – ab 1.28 – bei einer Abbuchung vom Girokonto, die Finanzguru als Umbuchung markiert hat, derselbe
+  Händler (PayPal schreibt manchmal nur „…/. HÄNDLER, Ihr Einkauf bei HÄNDLER“). Vom Girokonto bucht PayPal erst
+  nach der Zahlung ab: Eine Abbuchung vor der Zahlung kommt dort erst danach dran (ab 1.28 – sonst nahm sie bei zwei
+  gleichen Zahlungen eine Woche auseinander die spätere). „Google“ allein genügt nur, wenn keine der beiden einen Google-Beleg hat und die Karte höchstens
   einen Tag neben der Zahlung bucht (ab 1.20.1). Die Abbuchung gilt dann als Umbuchung; gezählt wird die Zahlung im
   PayPal-Konto (Summen, Monate, Kategorien, Verträge). Eine Zahlung, die schon ihre Abbuchung hat, bekommt keine
   zweite. Trägt die Abbuchung den Google-Beleg einer PayPal-Zahlung, geht er an die Zahlung im PayPal-Konto. Beide

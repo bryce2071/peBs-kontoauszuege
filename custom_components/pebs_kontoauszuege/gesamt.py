@@ -239,6 +239,7 @@ def vorbereiten(liste: list[dict[str, Any]], anpassungen: dict[str, Any],
         elif namen and (n := namen.get(gegenpartei_schluessel(b.get("gegenpartei")))):
             b["_name_eigen"], b["_name_quelle"] = n, "alle"
         aus.append(b)
+    sammelmandate_markieren(aus)
     # PayPal: Abbuchung bei Karte bzw. Bank zur Zahlung im PayPal-Konto, die Finanzguru nicht als Umbuchung markiert
     # hat – vor Bestellungen und Google-Belegen, damit sie die Abbuchung als Umbuchung derselben Zahlung sehen
     paare.erkennen(aus)
@@ -253,6 +254,36 @@ def vorbereiten(liste: list[dict[str, Any]], anpassungen: dict[str, Any],
     if einkauf is not None:  # zuletzt: die Teile übernehmen die fertig eingeordnete Buchung
         einkaeufe_anwenden(aus, einkauf)
     return aus
+
+
+SAMMEL_HAENDLER = 5  # so viele verschiedene Händler unter einem SEPA-Mandat: Sammelmandat (PayPal & Co.)
+
+
+def sammelmandate_markieren(buchungen: list[dict[str, Any]]) -> None:
+    """Ab 1.28.0: ``_sammelmandat`` für Lastschriften, deren SEPA-Mandat für viele Einkäufe gilt – PayPal (im Text)
+    oder ein Mandat mit mindestens ``SAMMEL_HAENDLER`` verschiedenen Händlern (Finanzguru nennt bei PayPal den Händler,
+    der Text dann oft nur „…/. HÄNDLER, Ihr Einkauf bei HÄNDLER“). So ein Mandat kennzeichnet keinen Vertrag: Die
+    Erkennung gruppiert dort nach Händler (vertraege._mandat). Ein Versicherer mit Sammelmandat bleibt beim Mandat – er
+    heißt in allen Buchungen gleich."""
+    je_mandat: dict[tuple[str, str], set[str]] = {}
+    for b in buchungen:
+        if b.get("mandat") and b.get("glaeubiger"):
+            je_mandat.setdefault((str(b["glaeubiger"]), str(b["mandat"])), set()).add(b.get("_haendler") or "")
+    sammel = {k for k, h in je_mandat.items() if len(h) >= SAMMEL_HAENDLER}
+    for b in buchungen:
+        b["_sammelmandat"] = bool(b.get("mandat")) and (
+            paare.ist_paypal_abbuchung(b) or (str(b.get("glaeubiger")), str(b.get("mandat"))) in sammel)
+
+
+def abbuchungskonten(liste: list[dict[str, Any]], bank: list[dict[str, Any]]) -> None:
+    """Ab 1.28.0: Verträge im PayPal-Konto bekommen ``abbuchung_konto`` – von welchem Konto PayPal zuletzt abgebucht
+    hat (paare.abbuchung_konto). Die Prognose des Girokontos rechnet sie dort ein, die Karte zeigt „bezahlt über …“."""
+    je_uid = {b["uid"]: b for b in bank}
+    for v in liste:
+        if konto_typ(str(v.get("konto") or "")) != "PayPal":
+            continue
+        if konto := paare.abbuchung_konto([je_uid[u] for u in v["uids"] if u in je_uid]):
+            v["abbuchung_konto"] = konto
 
 
 def berechnen(bestand: dict[str, dict[str, Any]], kontext: dict[str, Any]) -> dict[str, Any]:
@@ -274,9 +305,12 @@ def berechnen(bestand: dict[str, dict[str, Any]], kontext: dict[str, Any]) -> di
     buchungen = vorbereiten(alle, anpassungen, bestell, google, einkauf)
     k = {"stand": stand, "heute": heute}
 
-    # Verträge (Bank-Sicht)
-    bank = [b for b in buchungen if b["_echt"]]
+    # Verträge (Bank-Sicht). Ab 1.28.0 ohne die Gegenbuchungen von Zahlungen mit PayPal (paare.spiegel): Den Vertrag
+    # trägt die Zahlung beim Händler im PayPal-Konto – sonst wurde aus jedem Abo über PayPal ein zweiter Vertrag beim
+    # Girokonto mit eigenen „nächsten Zahlungen“.
+    bank = [b for b in buchungen if b["_echt"] and not paare.spiegel(b)]
     liste = vertraege.erkennen(bank, k)
+    abbuchungskonten(liste, bank)
     bekannt = vertraege.ids_vergeben(liste, kontext.get("bekannte_vertraege") or {}, stand)
     vertraege.anpassen(liste, anpassungen.get("vertraege") or {}, stand)
     nach_uid: dict[str, dict[str, Any]] = {}

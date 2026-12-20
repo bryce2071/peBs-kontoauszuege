@@ -79,6 +79,18 @@
   laufende Ratenpläne o. Ä. (weitere Nummer, parallel zu anderen Zahlungen) trennt `_teile_nach_unternummer` vor dem
   Clustern (1.16.1). Felder mit `_` gehen nicht in die
   Ausgabe (`gesamt.berechnen`). Tests: `tests/test_vertragsnummern.py` (erfundene Daten).
+- Abos über PayPal (ab 1.28): `gesamt.berechnen` gibt `vertraege.erkennen` nur Buchungen ohne `paare.spiegel` (Abbuchung
+  eines Paars, Umbuchung im PayPal-Konto) – den Vertrag trägt die Zahlung im PayPal-Konto; unverbundene Abbuchungen
+  (Raten, fehlende Zahlung im PayPal-Konto) bleiben. `gesamt.abbuchungskonten` setzt `abbuchung_konto` bei Verträgen im
+  PayPal-Konto (`paare.abbuchung_konto`); `auswertung.prognose` rechnet sie dort ein, `kalender_termine` gibt es als
+  `ueber` weiter, dazu `nicht_gebucht` (Tag vor `stand`, Vertrag noch „aktiv“) – Karte `_terminZeile`.
+  `gesamt.sammelmandate_markieren` setzt `_sammelmandat` (PayPal im Text oder ≥ `SAMMEL_HAENDLER` Händler unter einem
+  Mandat); `vertraege._mandat` ignoriert solche Mandate (Gruppe nach Händler, keine Glaubwürdigkeit, keine
+  „Lastschrift“). `paare.erkennen`: Girokonto ohne „PayPal“ im Text nur als Umbuchung und mit demselben Händler; eine
+  Abbuchung vor der Zahlung kommt beim Girokonto nach den anderen Kanten. `vertraege._ketten` ordnet nach dem Takt der
+  Reihen (`_takt`, `_abweichung`), `vertraege._fortsetzen` hängt bei halb-/ganzjährlichen Verträgen ohne Nummer die
+  übrigen Zahlungen der Gruppe im Takt an (Betrag innerhalb `FORTSETZUNG_FAKTOR`), aber nur, wenn danach keine übrig
+  bleibt. Tests: `tests/test_paypal_vertraege.py` (erfundene Daten).
 - Ende eines Vertrags (ab 1.24, `vertraege._ende_anwenden`, aus `anpassen` mit `stand`): `anpassungen.vertraege[id].beendet`
   = Tag der letzten Zahlung beim Markieren (Dienst `vertrag` mit `beendet: true` – den Tag setzt
   `koordinator.async_vertrag` aus dem letzten Ergebnis) → Status „beendet“, `naechste` None, `beendet_eigen`; eine

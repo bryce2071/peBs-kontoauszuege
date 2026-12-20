@@ -14,6 +14,10 @@ Reihe gepasst haben (z. B. jährliche Kfz-Beiträge), kommen als Vorgeschichte b
 Gruppen mit schwankenden Beträgen (z. B. Telefonrechnung) zählen als „variabel“, wenn der Abstand regelmäßig ist.
 Finanzguru-Verträge, die die eigene Erkennung nicht findet, werden ergänzt. Tragen mehrere Verträge denselben Namen
 (z. B. nur nach dem Versicherer), kommen Art und Nummer aus dem Verwendungszweck dazu.
+Ab 1.28.0: Das Mandat von PayPal (Sammelmandat für alle Einkäufe) trennt und belegt nichts – es zählt der Händler.
+Parallele Reihen (zwei Abos beim selben Händler) bekommen jede Zahlung nach ihrem Takt. Halb- und ganzjährliche
+Verträge ohne Nummer laufen nach einem Preissprung über 12 % weiter, wenn die Gruppe sonst keine Zahlungen hat.
+Gegenbuchungen von PayPal-Zahlungen kommen gar nicht erst hierher (gesamt.berechnen, paare.spiegel).
 """
 
 from __future__ import annotations
@@ -44,7 +48,14 @@ KLEINSTBETRAG = 0.5
 NUMMER_SPANNE = 25  # Tage: so weit liegen zwei Buchungen mit derselben Nummer mindestens auseinander (sonst Einzelfall)
 SIGNATUR_ANTEIL = 0.8  # eine Nummer gehört zum Vertrag, wenn sie in so vielen seiner Buchungen steht
 VERLAENGERN_FAKTOR = 2.0  # Vorgeschichte/Fortsetzung: Betrag höchstens doppelt bzw. halb so hoch wie der Nachbar
+FORTSETZUNG_FAKTOR = 1.5  # ohne Nummer (ab 1.28.0): neuer Preis höchstens anderthalbmal bzw. zwei Drittel des alten
 _ALLGEMEIN = ("", "sonstiges", "sonstige", "none")
+
+
+def _mandat(b: dict[str, Any]) -> bool:
+    """SEPA-Mandat, das einen Vertrag kennzeichnen kann. Das Mandat von PayPal gilt für alle Einkäufe mit PayPal
+    (Sammelmandat, ``_sammelmandat`` aus gesamt.vorbereiten) – es sagt nichts über einen Vertrag (ab 1.28.0)."""
+    return bool(b.get("mandat")) and not b.get("_sammelmandat")
 
 # ---------------------------------------------------------------- Vertragsnummern im Verwendungszweck
 
@@ -271,15 +282,36 @@ def _cluster(liste: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
     return [c["b"] for c in cluster]
 
 
+def _takt(kette: list[dict[str, Any]]) -> float | None:
+    """Üblicher Abstand in einer Reihe (Median), ab zwei Buchungen."""
+    if len(kette) < 2:
+        return None
+    return median([tage(a["datum"], b["datum"]) for a, b in zip(kette, kette[1:], strict=False)])
+
+
+def _abweichung(abstand: int, takt: float) -> float:
+    """Wie weit ein Abstand vom Takt einer Reihe abweicht – eine ausgelassene Zahlung dazwischen ist erlaubt."""
+    return min(abs(abstand - takt), abs(abstand - 2 * takt))
+
+
 def _ketten(liste: list[dict[str, Any]], abstand: int) -> list[list[dict[str, Any]]]:
-    """Parallele Reihen trennen (z. B. zwei gleiche Daueraufträge an denselben Empfänger)."""
+    """Parallele Reihen trennen (z. B. zwei gleiche Daueraufträge an denselben Empfänger, zwei Jahresabos beim selben
+    Händler). Ab 1.28.0 kommt eine Buchung in die Reihe, in deren Takt sie am besten passt – bisher in die erste
+    mögliche: Fehlte dort eine Zahlung, nahm die erste Reihe die Zahlung der zweiten, und beiden fehlte danach etwas.
+    Reihen mit erst einer Buchung messen sich am Takt der übrigen; ohne Takt bleibt es bei der ersten möglichen."""
     ketten: list[list[dict[str, Any]]] = []
     for b in liste:
-        ziel = next((k for k in ketten if tage(k[-1]["datum"], b["datum"]) >= abstand), None)
-        if ziel is None:
+        moeglich = [k for k in ketten if tage(k[-1]["datum"], b["datum"]) >= abstand]
+        if not moeglich:
             ketten.append([b])
+            continue
+        takte = [t for k in ketten if (t := _takt(k))]
+        bezug = median(takte) if takte else None
+        if bezug is None:
+            ziel = moeglich[0]
         else:
-            ziel.append(b)
+            ziel = min(moeglich, key=lambda k: _abweichung(tage(k[-1]["datum"], b["datum"]), _takt(k) or bezug))
+        ziel.append(b)
     return ketten
 
 
@@ -323,7 +355,7 @@ def _glaubwuerdig(reihe: list[dict[str, Any]], z: dict[str, Any], signatur: froz
     festem Betrag, halbjährlich/jährlich mindestens dreimal mit fast gleichem Betrag, Kartenzahlungen mindestens
     viermal.
     """
-    if any(b.get("mandat") for b in reihe) or any(b.get("vertrag") for b in reihe):
+    if any(_mandat(b) for b in reihe) or any(b.get("vertrag") for b in reihe):
         return True
     if signatur and len(reihe) >= 3:
         return True
@@ -403,7 +435,7 @@ def _vertrag(liste: list[dict[str, Any]], z: dict[str, Any], art: str, kontext: 
     richtung = "einnahme" if letzte["betrag"] > 0 else "ausgabe"
     kat = _haeufigste([f"{b.get('_haupt')}/{b.get('_unter')}" for b in liste]) or "Sonstiges/Sonstiges"
     haupt, _, unter = kat.partition("/")
-    mandat = any(b.get("mandat") for b in liste)
+    mandat = any(_mandat(b) for b in liste)
     umsatzart = _haeufigste([b.get("umsatzart") for b in liste]) or ""
     if richtung == "einnahme":
         zahlart = "Gutschrift"
@@ -570,6 +602,58 @@ def _verlaengern(v: dict[str, Any], frei: list[dict[str, Any]], je_uid: dict[str
     return v2
 
 
+def _fortsetzen(gruppe: list[dict[str, Any]], liste: list[dict[str, Any]], kontext: dict[str, Any]
+                ) -> list[dict[str, Any]]:
+    """Ab 1.28.0: Halb- und ganzjährliche Verträge ohne Nummer nach einem Preissprung über 12 % fortsetzen (z. B.
+    Jahresabo von 39,99 € auf 47,99 €). Die übrigen Zahlungen der Gruppe, die im Takt liegen (Toleranz des Zyklus,
+    Betrag höchstens anderthalbmal bzw. zwei Drittel des letzten), kommen dazu – je Termin die nächstgelegene, bei
+    mehreren Verträgen jeder seine. Jede Zahlung ist dort schon der Preis für den ganzen Zeitraum.
+
+    Nur, wenn danach keine Zahlung der Gruppe (seit der ersten Vertragszahlung) übrig bleibt: Zahlt man beim Händler
+    auch anderes (z. B. Amazon), wäre ein Einkauf zufällig zum Termin kein neuer Preis. Bisher blieb der neue Betrag
+    ohne Vertrag, und der alte erwartete die schon bezahlte Zahlung weiter."""
+    vergeben = {u for v in gruppe for u in v["uids"]}
+    start = min(v["erste"] for v in gruppe)
+    rest = {b["uid"]: b for b in liste if b["uid"] not in vergeben and b["datum"] > start}
+    kandidaten = [v for v in gruppe if not v.get("variabel") and _ZYKLUS[v["zyklus"]][3] <= 2]
+    if not rest or not kandidaten:
+        return gruppe
+    reihen = {id(v): list(v["_reihe"]) for v in kandidaten}
+    while True:
+        kanten = []
+        for v in kandidaten:
+            letzte = reihen[id(v)][-1]
+            ziel = naechster_termin(letzte["datum"], v["zyklus"], v["tag"])
+            tol = _ZYKLUS[v["zyklus"]][2]
+            for b in rest.values():
+                abw = abs(tage(ziel, b["datum"]))
+                if abw <= tol and 1 / FORTSETZUNG_FAKTOR <= abs(b["betrag"]) / abs(letzte["betrag"]) <= \
+                        FORTSETZUNG_FAKTOR:
+                    kanten.append((abw, b["datum"], b["uid"], id(v)))
+        if not kanten:
+            break
+        dran: set[int] = set()
+        for _abw, _datum, uid, vid in sorted(kanten):
+            if vid in dran or uid not in rest:
+                continue
+            reihen[vid].append(rest.pop(uid))
+            dran.add(vid)
+    if rest:
+        return gruppe
+    aus = []
+    for v in gruppe:
+        reihe = reihen.get(id(v))
+        if reihe is None or len(reihe) == len(v["_reihe"]):
+            aus.append(v)
+            continue
+        v2 = _vertrag(reihe, v["_z"], v["schluessel"], kontext, variabel=False)
+        for feld in ("_familie", "_signatur", "_bezeichnung"):
+            v2[feld] = v.get(feld)
+        _zusatz_anhaengen(v2, v.get("_zusatz") or [])
+        aus.append(v2)
+    return aus
+
+
 def _parallel(gruppe: list[dict[str, Any]]) -> bool:
     """Laufen zwei Reihen länger als einen Zyklus nebeneinander (nicht nur am Übergang einer Preisänderung)?"""
     for i, a in enumerate(gruppe):
@@ -605,7 +689,7 @@ def _variabel(liste: list[dict[str, Any]], schluessel: str, nummer: str | None, 
     if not z or z["name"] in ("wöchentlich", "14-täglich"):
         return None
     kat = f"{liste[-1].get('_haupt')} {liste[-1].get('_unter')}".lower()
-    mandat_oder_fg = any(b.get("mandat") or b.get("vertrag") for b in liste) or bool(nummer)
+    mandat_oder_fg = any(_mandat(b) or b.get("vertrag") for b in liste) or bool(nummer)
     if any(g in kat for g in GEWOHNHEIT) and not mandat_oder_fg:
         return None
     if z["name"] in ("halbjährlich", "jährlich") and not mandat_oder_fg:
@@ -627,7 +711,8 @@ def _gruppenschluessel(b: dict[str, Any], nummer: str | None) -> tuple[str, str]
     g = b.get("_google_vertrag")
     if g:
         return (f"n|{g[0]}|{richtung}", f"n|{g[0]}|{richtung}")
-    if b.get("mandat") and b.get("glaeubiger"):
+    # PayPal zieht alle Einkäufe über ein Mandat ein: dort zählt der Händler (ab 1.28.0)
+    if _mandat(b) and b.get("glaeubiger"):
         basis: tuple[str, str] | None = (f"m|{b['glaeubiger']}|{b['mandat']}|{richtung}",
                                          f"g|{b['glaeubiger']}|{richtung}")
     elif b.get("_haendler"):
@@ -715,7 +800,7 @@ def _teil_auswerten(schluessel: str, liste: list[dict[str, Any]], nummer: str | 
                 return gruppe
         return [_verlaengern(v, frei, je_uid, kontext) for v in sorted(gruppe, key=lambda v: -v["anzahl"])]
     if gruppe:
-        return gruppe
+        return _fortsetzen(gruppe, liste, kontext)
     v = _variabel(liste, schluessel, nummer, familie, je_uid, wurzel, kontext)
     return [v] if v else []
 

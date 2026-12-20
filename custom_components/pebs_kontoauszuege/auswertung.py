@@ -293,7 +293,9 @@ def prognose(salden: dict[str, dict[str, Any]], konten_liste: list[dict[str, Any
     bis = plus_tage(stand, tage_voraus)
     ereignisse: list[dict[str, Any]] = []
     for v in vertraege:
-        if v["status"] == "beendet" or v.get("ignoriert") or v.get("konto") not in giro or not v.get("naechste"):
+        # ab 1.28.0: Verträge im PayPal-Konto dort, wovon PayPal abbucht (vorher kamen sie über die Gegenbuchungen)
+        konto = v.get("konto") if v.get("konto") in giro else v.get("abbuchung_konto")
+        if v["status"] == "beendet" or v.get("ignoriert") or konto not in giro or not v.get("naechste"):
             continue
         vorzeichen = 1 if v["richtung"] == "einnahme" else -1
         # gekündigt: nach dem Kündigungstag keine Zahlung mehr
@@ -454,7 +456,10 @@ def erstattungen(buchungen: list[dict[str, Any]], stand: str) -> list[dict[str, 
 def kalender_termine(vertraege: list[dict[str, Any]], stand: str, heute: str, tage_voraus: int = 400
                      ) -> list[dict[str, Any]]:
     """Erwartete Buchungen der laufenden Verträge (für den Kalender). ``ausgeblieben``: Der Tag ist vorbei und die
-    Zahlung fehlt (Vertrag „überfällig“) – die Karte bietet dort „Beendet“ an."""
+    Zahlung fehlt (Vertrag „überfällig“) – die Karte bietet dort „Beendet“ an. ``nicht_gebucht`` (ab 1.28.0): Der Tag
+    liegt vor dem Export, die Zahlung steht aber noch nicht darin – der Vertrag ist noch in der Toleranz seines Zyklus
+    (bei jährlichen über einen Monat), also nicht ausgeblieben, aber auch keine kommende Zahlung. ``ueber``: Konto, von
+    dem PayPal abbucht (Verträge im PayPal-Konto)."""
     ab = max(stand, heute)
     bis = plus_tage(ab, tage_voraus)
     aus = []
@@ -465,7 +470,8 @@ def kalender_termine(vertraege: list[dict[str, Any]], stand: str, heute: str, ta
         for d in termine(v["naechste"], v["zyklus"], v.get("tag"), min(bis, v.get("ende") or bis)):
             aus.append({"datum": d, "vertrag": v["id"], "name": v["name"], "richtung": v["richtung"],
                         "betrag": v["betrag"], "variabel": v["variabel"], "zyklus": v["zyklus"], "konto": v["konto"],
-                        "ausgeblieben": fehlt and d < ab})
+                        "ueber": v.get("abbuchung_konto"), "ausgeblieben": fehlt and d < ab,
+                        "nicht_gebucht": not fehlt and d < stand})
     return sorted(aus, key=lambda e: (e["datum"], e["name"]))
 
 
