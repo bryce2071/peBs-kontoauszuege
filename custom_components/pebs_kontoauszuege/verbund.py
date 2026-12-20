@@ -206,7 +206,10 @@ def suchen(buchungen: list[dict[str, Any]], vertraege: list[dict[str, Any]], bez
             if len(muster) < 5:
                 continue
             for b in buchungen:
-                if muster in re.sub(r"[^a-z0-9]", "", text_norm(b.get("zweck"))):
+                # ab 1.34.0 auch die über peBs Bestellliste zugeordnete Bestellung (PayPal, Karte – ohne Nummer im Text)
+                zugeordnet = (b.get("_bestellung") or {}).get("nr") if art == "bestellnr" else ""
+                if muster in re.sub(r"[^a-z0-9]", "", text_norm(b.get("zweck"))) or (
+                        zugeordnet and muster in re.sub(r"[^a-z0-9]", "", str(zugeordnet).lower())):
                     buchung_treffer(b, bezug)
         elif art == "haendler":
             n = name_norm(wert)

@@ -174,3 +174,14 @@ def test_suchen_nach_bezuegen():
     schwach = [x for x in t if x["bezug"] == "haendler:Amazon"]
     assert schwach and not any(x["stark"] for x in schwach)
     assert verbund.suchen(erg["_buchungen"], erg["vertraege"], []) == []
+
+
+
+def test_suchen_findet_zugeordnete_bestellung_ohne_nummer_im_text():
+    """ab 1.34.0: Eine PayPal-Zahlung ohne Bestellnummer im Text, die peBs Bestellliste einer Bestellung zuordnet, findet
+    die Zentrale über die Bestellnummer."""
+    b = {"uid": "p1", "datum": "2026-09-21", "konto": "Musterkonto PayPal", "betrag": -16.99, "gegenpartei": "Amazon",
+         "zweck": "", "_bestellung": {"nr": "302-0000000-0000005", "artikel": ["Muster Gehäuse"]}}
+    t = verbund.suchen([b], [], ["bestellnr:302-0000000-0000005"])
+    assert [x["id"] for x in t] == ["p1"] and t[0]["bezug"] == "bestellnr:302-0000000-0000005"
+    assert not verbund.suchen([b], [], ["bestellnr:302-0000000-0000006"])
