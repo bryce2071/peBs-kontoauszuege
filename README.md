@@ -34,7 +34,9 @@ vielen Auswertungen, Gegenprüfungen, Diagrammen und Vorschlägen.
   nur die Aufladung) bleiben ein Vertrag beim Girokonto. Das SEPA-Mandat von PayPal gilt für alle Einkäufe
   (Sammelmandat – „PayPal“ im Text oder dasselbe Mandat wie solche Lastschriften): Dort zählt der Händler, das Mandat
   belegt keinen Vertrag. Ein Versicherer, der alle Verträge über ein Mandat einzieht, bleibt beim Mandat, auch wenn
-  der Export die Verträge verschieden nennt (1.28.1). **Zwei Abos beim selben Händler** bekommen jede Zahlung nach ihrem Takt, auch wenn bei einem
+  der Export die Verträge verschieden nennt (1.28.1). Ab 1.28.2 behält jeder Vertrag seine Kennung, auch wenn aus
+  früheren Versionen mehrere Kennungen für dieselben Buchungen gemerkt sind – eigene Angaben und Antworten auf
+  Hinweise hängen an ihr. **Zwei Abos beim selben Händler** bekommen jede Zahlung nach ihrem Takt, auch wenn bei einem
   eine fehlt. **Preiserhöhung bei Jahres- und Halbjahresabos ohne Nummer** (über 12 %, höchstens +50 % bzw. −33 %):
   Der Vertrag läuft mit dem neuen Betrag weiter, wenn die Zahlung im Takt liegt und beim Händler sonst nichts bezahlt
   wurde – bisher blieb die neue Zahlung ohne Vertrag, und der alte erwartete die schon bezahlte weiter. **„Noch nicht

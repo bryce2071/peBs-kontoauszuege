@@ -79,6 +79,11 @@
   laufende Ratenpläne o. Ä. (weitere Nummer, parallel zu anderen Zahlungen) trennt `_teile_nach_unternummer` vor dem
   Clustern (1.16.1). Felder mit `_` gehen nicht in die
   Ausgabe (`gesamt.berechnen`). Tests: `tests/test_vertragsnummern.py` (erfundene Daten).
+- Kennungen (`vertraege.ids_vergeben`, ab 1.28.2): Jede gemeinsame Buchung zählt für jede bekannte Kennung (frühere
+  Versionen hinterließen mehrere Kennungen mit denselben Buchungen); bei Gleichstand gewinnt `zuletzt` (Stand der
+  letzten Vergabe), dann die weiter vorn gemerkte (vorn stehen die Verträge des letzten Laufs). Eigene Angaben
+  (`anpassungen.vertraege`) und Antworten auf Vertragshinweise hängen an der Kennung – sie darf nicht wandern.
+  Test: `test_ids_bleiben_bei_mehreren_frueheren_kennungen`.
 - Abos über PayPal (ab 1.28): `gesamt.berechnen` gibt `vertraege.erkennen` nur Buchungen ohne `paare.spiegel` (Abbuchung
   eines Paars, Umbuchung im PayPal-Konto) – den Vertrag trägt die Zahlung im PayPal-Konto; unverbundene Abbuchungen
   (Raten, fehlende Zahlung im PayPal-Konto) bleiben. `gesamt.abbuchungskonten` setzt `abbuchung_konto` bei Verträgen im

@@ -142,6 +142,26 @@ def test_ids_stabil(ergebnis):
     assert {v["id"] for v in erg["vertraege"]} == {v["id"] for v in erg2["vertraege"]}
 
 
+@pytest.mark.parametrize("mit_zuletzt", [True, False])
+def test_ids_bleiben_bei_mehreren_frueheren_kennungen(ergebnis, mit_zuletzt):
+    """Hat ein Vertrag mehrere frühere Kennungen mit denselben Buchungen (z. B. aus älteren Versionen), bleibt er bei
+    der zuletzt vergebenen – auch ohne „zuletzt“ (gemerkt vor 1.28.2: dann die vorn gemerkte). Bis 1.28.1 bekam er die
+    zuletzt eingetragene und wechselte je nach Reihenfolge, von Lauf zu Lauf."""
+    erg, bestand = ergebnis
+    netflix = vertrag(erg, "NETFLIX")
+    bekannt = {k: {kk: vv for kk, vv in v.items() if mit_zuletzt or kk != "zuletzt"}
+               for k, v in erg["_bekannte_vertraege"].items()}
+    # frühere Kennungen mit denselben Buchungen, hinten gemerkt (wie nicht mehr gefundene Verträge)
+    for alt in ("vfrueher0001", "vfrueher0002"):
+        bekannt[alt] = {"erstmals": "2026-01-01", "uids": list(bekannt[netflix["id"]]["uids"]), "name": "früher"}
+    for _ in range(3):
+        erg2 = gesamt.berechnen(bestand, {**KONTEXT, "bekannte_vertraege": bekannt})
+        assert vertrag(erg2, "NETFLIX")["id"] == netflix["id"]
+        assert {v["id"] for v in erg2["vertraege"]} == {v["id"] for v in erg["vertraege"]}
+        bekannt = erg2["_bekannte_vertraege"]
+        assert bekannt[netflix["id"]]["zuletzt"] == beispiel.STAND and "vfrueher0001" in bekannt
+
+
 def test_anpassungen(ergebnis):
     erg, bestand = ergebnis
     netflix = vertrag(erg, "NETFLIX")

@@ -915,21 +915,31 @@ def ids_vergeben(vertraege: list[dict[str, Any]], bekannt: dict[str, dict[str, A
                  ) -> dict[str, dict[str, Any]]:
     """Stabile Kennungen: ein bekannter Vertrag wird an gemeinsamen Buchungen wiedererkannt.
 
-    Gibt die neue Liste der bekannten Verträge zurück ({id: {erstmals, uids, name}})."""
-    uid_zu_id: dict[str, str] = {}
+    Ab 1.28.2 zählt jede gemeinsame Buchung für jede bekannte Kennung, und bei Gleichstand bleibt die zuletzt vergebene
+    (``zuletzt``; ohne diese Angabe die weiter vorn gemerkte – vorn stehen die Verträge des letzten Laufs). Bisher zählte
+    eine Buchung nur für die zuletzt eingetragene Kennung: Hatte ein Vertrag mehrere frühere Kennungen mit denselben
+    Buchungen, wechselte er je nach Reihenfolge im Speicher die Kennung – eigene Angaben und Antworten hängen an ihr.
+
+    Gibt die neue Liste der bekannten Verträge zurück ({id: {erstmals, zuletzt, uids, name}})."""
+    rang = {vid: i for i, vid in enumerate(bekannt)}
+    je_uid: dict[str, list[str]] = {}
     for vid, info in bekannt.items():
-        for u in info.get("uids") or []:
-            uid_zu_id[u] = vid
+        for u in dict.fromkeys(info.get("uids") or []):
+            je_uid.setdefault(u, []).append(vid)
+
+    def wert(k: str, treffer: dict[str, int]) -> tuple[int, str, int]:
+        return treffer[k], str((bekannt.get(k) or {}).get("zuletzt") or ""), -rang[k]
+
     vergeben: set[str] = set()
     neu_bekannt: dict[str, dict[str, Any]] = {}
     for v in sorted(vertraege, key=lambda v: (-v["anzahl"], v["erste"])):
         treffer: dict[str, int] = {}
         for u in v["uids"]:
-            vid = uid_zu_id.get(u)
-            if vid and vid not in vergeben:
-                treffer[vid] = treffer.get(vid, 0) + 1
+            for vid in je_uid.get(u, ()):
+                if vid not in vergeben:
+                    treffer[vid] = treffer.get(vid, 0) + 1
         if treffer:
-            vid = max(treffer, key=lambda k: treffer[k])
+            vid = max(treffer, key=lambda k: wert(k, treffer))
         else:
             vid = "v" + kurz_id(v["schluessel"], v["erste"], v["betrag"], laenge=10)
             while vid in vergeben or vid in bekannt and vid not in treffer:
@@ -938,7 +948,7 @@ def ids_vergeben(vertraege: list[dict[str, Any]], bekannt: dict[str, dict[str, A
         v["id"] = vid
         erstmals = (bekannt.get(vid) or {}).get("erstmals") or stand
         v["erkannt_seit"] = erstmals
-        neu_bekannt[vid] = {"erstmals": erstmals, "uids": v["uids"][-6:], "name": v["name"]}
+        neu_bekannt[vid] = {"erstmals": erstmals, "zuletzt": stand, "uids": v["uids"][-6:], "name": v["name"]}
     # nicht mehr gefundene Verträge noch ein Jahr merken (falls sie wieder auftauchen)
     for vid, info in bekannt.items():
         if vid not in neu_bekannt and tage(info.get("erstmals") or stand, stand) < 730:
