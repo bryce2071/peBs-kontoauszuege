@@ -167,11 +167,11 @@
     },
     "auszug": {
       "name": "Monatsauszug",
-      "description": "Buchungen eines Kontos in einem Monat mit Anfangs-, End- und laufendem Kontostand.",
+      "description": "Buchungen eines Kontos in einem Monat mit Anfangs-, End- und laufendem Kontostand – ohne Konto alle Konten in einer Liste.",
       "fields": {
         "konto": {
           "name": "Konto",
-          "description": "Name des Kontos."
+          "description": "Name des Kontos. Leer = alle Konten."
         },
         "monat": {
           "name": "Monat",

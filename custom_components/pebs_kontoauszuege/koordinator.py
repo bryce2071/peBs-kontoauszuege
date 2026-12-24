@@ -894,4 +894,5 @@ class Kontoauszuege:
         return bu.suchen(self.vorbereitet, filter_)
 
     def auszug(self, konto: str, monat: str) -> dict[str, Any]:
-        return bu.auszug(self.vorbereitet, konto, monat)
+        # ohne Konto: alle Konten in einer Liste (ab 1.37.0)
+        return bu.auszug(self.vorbereitet, konto, monat) if konto else bu.auszug_alle(self.vorbereitet, monat)

@@ -85,7 +85,7 @@ SCHEMA_BUCHUNGEN = vol.Schema({
     vol.Optional("sortierung"): vol.Any(None, vol.In(("datum_ab", "datum_auf", "betrag_ab", "betrag_auf"))),
     vol.Optional("seite", default=1): vol.Coerce(int), vol.Optional("pro_seite", default=100): vol.Coerce(int),
 })
-SCHEMA_AUSZUG = vol.Schema({vol.Required("konto"): cv.string, vol.Required("monat"): cv.string})
+SCHEMA_AUSZUG = vol.Schema({vol.Optional("konto", default=""): cv.string, vol.Required("monat"): cv.string})
 SCHEMA_VERTRAG = vol.Schema({
     vol.Required("id"): cv.string, vol.Optional("name"): _TEXT, vol.Optional("kategorie"): _TEXT,
     vol.Optional("ignorieren"): vol.Any(None, cv.boolean), vol.Optional("beendet"): vol.Any(None, cv.boolean),

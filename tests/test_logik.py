@@ -255,6 +255,28 @@ def test_suche_und_auszug(ergebnis):
     assert all(z["stand"] is not None for z in a["buchungen"])
 
 
+def test_auszug_alle_konten(ergebnis):
+    erg, _ = ergebnis
+    liste = erg["_buchungen"]
+    a = bu.auszug_alle(liste, "2026-11")
+    konten = {b["konto"] for b in liste}
+    einzeln = {k: bu.auszug(liste, k, "2026-11") for k in konten}
+    assert a["konto"] == "" and a["anzahl"] == sum(e["anzahl"] for e in einzeln.values()) == len(a["buchungen"])
+    assert a["konten"] > 1 and [z["datum"] for z in a["buchungen"]] == sorted(z["datum"] for z in a["buchungen"])
+    # je Konto dieselben Buchungen in derselben Folge mit demselben Stand wie im einzelnen Auszug
+    for k, e in einzeln.items():
+        assert [z for z in a["buchungen"] if z["konto"] == k] == e["buchungen"]
+    # Summen ohne Umbuchungen; mit ihnen ergeben sie die Summen der einzelnen Auszüge
+    umb = a["umbuchungen"]
+    assert umb["aus"]["anzahl"] > 0
+    assert round(a["ein"] + umb["ein"]["summe"], 2) == round(sum(e["ein"] for e in einzeln.values()), 2)
+    assert round(a["aus"] + umb["aus"]["summe"], 2) == round(sum(e["aus"] for e in einzeln.values()), 2)
+    s = bu.suchen(liste, {"von": "2026-11-01", "bis": "2026-11-30"})
+    assert (a["ein"], a["aus"], a["saldo"]) == (s["summe_ein"], s["summe_aus"], s["saldo"])
+    monate = sum(m["anzahl"] for e in bu.auszuege_liste(liste) for m in e["monate"] if m["monat"] == "2026-11")
+    assert monate == a["anzahl"]
+
+
 def test_neue_buchungs_ids_und_umbenanntes_konto():
     """Vergibt Finanzguru neue Buchungs-IDs (und heißt ein Konto anders), bleibt jede Buchung einmal da."""
     bestand: dict = {}

@@ -132,7 +132,6 @@ buchungen:
 auszug:
   fields:
     konto:
-      required: true
       selector:
         text:
     monat:

@@ -11,7 +11,7 @@
  */
 (() => {
   const TAG = "pebs-kontoauszuege-karte";
-  const VERSION = "1.36.1";
+  const VERSION = "1.37.0";
   if (customElements.get(TAG)) return;
   const DOMAIN = "pebs_kontoauszuege";
   const HERKUNFT = "peBs Kontoauszüge";
@@ -515,6 +515,7 @@
     .knoepfe button.kopiert, button.kopie.kopiert { color:${GRUEN}; }
     label.haken { display:block; margin:4px 0; }
     .marke { display:inline-block; font-size:.68rem; font-weight:600; padding:1px 6px; border-radius:8px; margin-left:4px; vertical-align:middle; background:rgba(30,136,229,.15); color:${BLAU}; }
+    .marke.konto { background:var(--primary-color); color:var(--text-primary-color, #fff); }
     .marke.rot { background:rgba(229,57,53,.15); color:${ROT}; } .marke.gruen { background:rgba(67,160,71,.15); color:${GRUEN}; }
     .marke.grau { background:rgba(127,127,127,.15); color:var(--secondary-text-color); } .marke.orange { background:rgba(251,140,0,.15); color:#fb8c00; }
     .u.best { display:flex; align-items:center; gap:4px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
@@ -3694,7 +3695,7 @@
         const url = URL.createObjectURL(blob);
         const link = document.createElement("a");
         link.href = url;
-        link.download = art === "auszug" ? `Kontoauszug_${(this._auszugKonto || "").replace(/[^\wäöüÄÖÜß-]+/g, "_")}_${this._auszugMonat}.csv` : "Buchungen.csv";
+        link.download = art === "auszug" ? `Kontoauszug_${(this._auszugKonto || "Alle Konten").replace(/[^\wäöüÄÖÜß-]+/g, "_")}_${this._auszugMonat}.csv` : "Buchungen.csv";
         link.click();
         setTimeout(() => URL.revokeObjectURL(url), 5000);
       } catch (e) {
@@ -3845,18 +3846,33 @@
       if (el) el.innerHTML = this._trefferHtml();
     }
 
+    // Monate mit Anzahl der Buchungen, neueste zuerst: eines Kontos oder („“) aller Konten zusammen
+    _auszugMonate(konto) {
+      const liste = this._d?.auszuege || [];
+      if (konto !== "") return liste.find((a) => a.konto === konto)?.monate || [];
+      const je = new Map();
+      for (const a of liste) for (const m of a.monate) je.set(m.monat, (je.get(m.monat) || 0) + m.anzahl);
+      return [...je].map(([monat, anzahl]) => ({ monat, anzahl })).sort((x, y) => (x.monat < y.monat ? 1 : -1));
+    }
+
     async _auszugLaden(neu) {
       const d = this._d;
       if (!d || !d.auszuege || !d.auszuege.length) return;
-      if (!this._auszugKonto || !d.auszuege.some((a) => a.konto === this._auszugKonto)) this._auszugKonto = d.auszuege[0].konto;
-      const konto = d.auszuege.find((a) => a.konto === this._auszugKonto);
-      if (!this._auszugMonat || !konto.monate.some((m) => m.monat === this._auszugMonat)) this._auszugMonat = konto.monate[0]?.monat;
+      // „“ = alle Konten (ab 1.37)
+      if (this._auszugKonto !== "" && !d.auszuege.some((a) => a.konto === this._auszugKonto)) this._auszugKonto = d.auszuege[0].konto;
+      const monate = this._auszugMonate(this._auszugKonto);
+      if (!this._auszugMonat || !monate.some((m) => m.monat === this._auszugMonat)) this._auszugMonat = monate[0]?.monat;
       if (!this._auszugMonat) return;
+      const konto = this._auszugKonto;
+      const monat = this._auszugMonat;
+      let auszug;
       try {
-        this._auszug = await this._dienst("auszug", { konto: this._auszugKonto, monat: this._auszugMonat });
+        auszug = await this._dienst("auszug", { konto, monat });
       } catch (e) {
-        this._auszug = { fehler: e.message || String(e) };
+        auszug = { fehler: e.message || String(e) };
       }
+      if (konto !== this._auszugKonto || monat !== this._auszugMonat) return; // inzwischen etwas anderes gewählt
+      this._auszug = auszug;
       if (neu || this._tab === "auszug") this._darstellen(false);
     }
 
@@ -3989,6 +4005,8 @@
         auszug: [
           "Der Monatsauszug eines Kontos mit laufendem Kontostand – wie ein Kontoauszug der Bank.",
           "<b>Buchungstext (neu in 1.31):</b> Unter jeder Buchung steht der Originaltext aus dem Kontoauszug (Verwendungszweck bzw. Buchungstext) auf höchstens zwei Zeilen; aufgeklappt ganz, bei Lastschriften mit Mandatsreferenz, Gläubiger-ID und End-to-End-Referenz.",
+          "<b>Unterschied zu „Buchungen“:</b> Der <b>Auszug</b> ist das Blatt der Bank – ein Monat vom ersten bis zum letzten Tag, mit laufendem Kontostand und allen Umbuchungen, gut zum Vergleichen und Ablegen. <b>Buchungen</b> ist zum Suchen und Auswerten – alle Konten über beliebige Zeiträume, mit Filtern und Summen, neueste zuerst. Es sind dieselben Buchungen.",
+          "<b>Alle Konten in einer Liste (neu in 1.37):</b> In der Kontoauswahl ganz oben „Alle Konten“ wählen. Dann stehen alle Buchungen des Monats untereinander, nach Tag sortiert; an jeder steht das <b>Konto als farbige Marke</b>, und „Stand“ ist der Stand dieses Kontos nach der Buchung. Umbuchungen stehen grau darin, zählen bei Gutschriften, Abbuchungen und Saldo aber nicht mit – sonst zählte Geld zwischen deinen eigenen Konten doppelt. Anfangs- und Endstand gibt es nur beim einzelnen Konto.",
           "Konto und Monat wählst du oben; „Als CSV herunterladen“ speichert den Auszug.",
           "<b>Farben der Beträge (neu in 1.21):</b> wie unter „Buchungen“ – Gutschriften <span class=\"plus\">grün</span>, Abbuchungen ab 100 € <span style=\"color:" + ORANGE + "\">orange</span>, ab 1.000 € <span class=\"minus\">rot</span>.",
           "<b>Umbuchungen (neu in 1.23):</b> Im Auszug stehen sie immer – wie bei der Bank, damit der laufende Kontostand nachvollziehbar bleibt –, aber blass auf grauem Grund, der Betrag in Klammern und ohne Farbe.",
@@ -4526,11 +4544,12 @@
       return [["Mandatsreferenz", b?.mandatsreferenz], ["Gläubiger-ID", b?.glaeubiger_id], ["End-to-End-Referenz", b?.eref]].filter(([, w]) => w);
     }
 
-    _buchungZeile(b, mitStand) {
+    _buchungZeile(b, mitStand, mitKonto) {
       const id = `b:${b.id}`;
       const auf = this._offen.has(id);
       this._gezeigt.set(b.id, b); // für „Kopieren“
       const marken = [
+        mitKonto ? `<span class="marke konto" title="Konto">${esc(b.konto)}</span>` : "", // Auszug „Alle Konten“ (ab 1.37)
         b.vertrag_name ? `<span class="marke">Vertrag</span>` : "",
         b.umbuchung ? `<span class="marke grau">Umbuchung</span>` : "",
         b.steuer ? `<span class="marke orange">Steuer</span>` : "",
@@ -4548,7 +4567,7 @@
       // Umbuchung (ab 1.23): Zeile grau und blass, Betrag in Klammern ohne Farbe – zählt in keiner Summe
       const umb = !!b.umbuchung;
       return `<div class="zeile klickbar${umb ? " umb" : ""}" data-aktion="umschalten|${esc(id)}">
-        <div><div class="n">${esc(name)}${b.name_eigen ? `<ha-icon class="eigen" icon="mdi:pencil-outline" title="${esc(`Eigener Name – im Export: ${original}`)}"></ha-icon>` : ""}${marken}</div><div class="u">${datum(b.datum)} · ${esc(b.kategorie)}${b.unterkategorie && b.unterkategorie !== b.kategorie ? ` / ${esc(b.unterkategorie)}` : ""} · ${esc(b.konto)}</div>${auf ? "" : this._textZeile(b)}${b.bestellung && (b.bestellung.artikel || []).length ? `<div class="u best"><ha-icon icon="mdi:cart-outline"></ha-icon>${esc(b.bestellung.artikel[0])}${b.bestellung.artikel.length + (b.bestellung.mehr || 0) > 1 ? ` <span class="klein">+${b.bestellung.artikel.length + (b.bestellung.mehr || 0) - 1}</span>` : ""}</div>` : ""}${b.google ? `<div class="u best"><ha-icon icon="${googleSymbol(b.google)}"></ha-icon>${esc(b.google.produkt || "Google")}${googleKurz(b.google) ? ` <span class="klein">· ${esc(googleKurz(b.google))}</span>` : ""}</div>` : b.google_ohne_beleg && !b.umbuchung ? `<div class="u best grau"><ha-icon icon="mdi:google"></ha-icon>kein Beleg im Postfach</div>` : ""}${this._paarZeile(b)}${b.einkauf && (b.einkauf.artikel || []).length ? `<div class="u best"><ha-icon icon="mdi:receipt-text-outline"></ha-icon>${esc(b.einkauf.artikel[0])}${(b.einkauf.anzahl || 0) > 1 ? ` <span class="klein">+${b.einkauf.anzahl - 1}</span>` : ""}</div>` : ""}${b.bon_teil ? `<div class="u best grau"><ha-icon icon="mdi:call-split"></ha-icon>Teil ${esc(b.bon_teil.nr)} von ${esc(b.bon_teil.anzahl)} · Kassenzettel ${esc(b.bon_teil.haendler || "")}</div>` : ""}</div>
+        <div><div class="n">${esc(name)}${b.name_eigen ? `<ha-icon class="eigen" icon="mdi:pencil-outline" title="${esc(`Eigener Name – im Export: ${original}`)}"></ha-icon>` : ""}${marken}</div><div class="u">${datum(b.datum)} · ${esc(b.kategorie)}${b.unterkategorie && b.unterkategorie !== b.kategorie ? ` / ${esc(b.unterkategorie)}` : ""}${mitKonto ? "" : ` · ${esc(b.konto)}`}</div>${auf ? "" : this._textZeile(b)}${b.bestellung && (b.bestellung.artikel || []).length ? `<div class="u best"><ha-icon icon="mdi:cart-outline"></ha-icon>${esc(b.bestellung.artikel[0])}${b.bestellung.artikel.length + (b.bestellung.mehr || 0) > 1 ? ` <span class="klein">+${b.bestellung.artikel.length + (b.bestellung.mehr || 0) - 1}</span>` : ""}</div>` : ""}${b.google ? `<div class="u best"><ha-icon icon="${googleSymbol(b.google)}"></ha-icon>${esc(b.google.produkt || "Google")}${googleKurz(b.google) ? ` <span class="klein">· ${esc(googleKurz(b.google))}</span>` : ""}</div>` : b.google_ohne_beleg && !b.umbuchung ? `<div class="u best grau"><ha-icon icon="mdi:google"></ha-icon>kein Beleg im Postfach</div>` : ""}${this._paarZeile(b)}${b.einkauf && (b.einkauf.artikel || []).length ? `<div class="u best"><ha-icon icon="mdi:receipt-text-outline"></ha-icon>${esc(b.einkauf.artikel[0])}${(b.einkauf.anzahl || 0) > 1 ? ` <span class="klein">+${b.einkauf.anzahl - 1}</span>` : ""}</div>` : ""}${b.bon_teil ? `<div class="u best grau"><ha-icon icon="mdi:call-split"></ha-icon>Teil ${esc(b.bon_teil.nr)} von ${esc(b.bon_teil.anzahl)} · Kassenzettel ${esc(b.bon_teil.haendler || "")}</div>` : ""}</div>
         <div><div class="b ${umb ? "umbb" : betragFarbe(b.betrag)}" ${umb ? `title="Umbuchung zwischen deinen Konten – zählt nicht mit"` : ""}>${umb ? `(${eurVz(b.betrag)})` : eurVz(b.betrag)}</div><div class="bu">${mitStand && ok(b.stand) ? `Stand ${eur(b.stand)}` : esc(b.umsatzart || "")}</div></div>
         ${auf ? `<div class="det" data-aktion="nichts">
           <div class="zweck"><span>${esc(b.zweck || "–")}</span>${b.zweck ? `<button class="kopie" data-aktion="kopieren|zweck|${esc(b.id)}" title="Verwendungszweck kopieren"><ha-icon icon="mdi:content-copy"></ha-icon></button>` : ""}</div>
@@ -4835,24 +4854,26 @@
       const d = this._d;
       const liste = d.auszuege || [];
       if (!liste.length) return `<div class="leer">Noch keine Buchungen</div>${this._ablageBox()}`;
-      const konto = liste.find((a) => a.konto === this._auszugKonto) || liste[0];
+      const alle = this._auszugKonto === "";
+      const konto = alle ? "" : (liste.find((a) => a.konto === this._auszugKonto) || liste[0]).konto;
       const a = this._auszug;
-      const monate = konto.monate.map((m) => `<option value="${m.monat}" ${m.monat === this._auszugMonat ? "selected" : ""}>${monatL(m.monat)} (${m.anzahl})</option>`).join("");
+      const ohneUmb = (x) => (x?.anzahl ? `ohne ${x.anzahl === 1 ? "1 Umbuchung" : `${zahlF(x.anzahl)} Umbuchungen`} (${eur(x.summe)})` : "");
+      const monate = this._auszugMonate(konto).map((m) => `<option value="${m.monat}" ${m.monat === this._auszugMonat ? "selected" : ""}>${monatL(m.monat)} (${m.anzahl})</option>`).join("");
       let tabelle = `<div class="lade">Auszug wird geladen …</div>`;
       if (a && a.fehler) tabelle = `<div class="fehler">${esc(a.fehler)}</div>`;
-      else if (a && a.konto === konto.konto) {
+      else if (a && a.konto === konto) {
         tabelle = `
           <div class="kpis">
-            ${this._kpi("mdi:ray-start", "Anfangsstand", eur(a.anfang), `1. ${monatL(a.monat)}`)}
-            ${this._kpi("mdi:arrow-up-bold", "Gutschriften", eur(a.ein), "", "plus")}
-            ${this._kpi("mdi:arrow-down-bold", "Abbuchungen", eur(a.aus), "", "minus")}
-            ${this._kpi("mdi:ray-end", "Endstand", eur(a.ende), `${a.anzahl} Buchungen`)}
+            ${alle ? this._kpi("mdi:counter", "Buchungen", zahlF(a.anzahl), `${a.konten === 1 ? "1 Konto" : `${a.konten} Konten`} · ${monatL(a.monat)}`) : this._kpi("mdi:ray-start", "Anfangsstand", eur(a.anfang), `1. ${monatL(a.monat)}`)}
+            ${this._kpi("mdi:arrow-up-bold", "Gutschriften", eur(a.ein), ohneUmb(a.umbuchungen?.ein), "plus")}
+            ${this._kpi("mdi:arrow-down-bold", "Abbuchungen", eur(a.aus), ohneUmb(a.umbuchungen?.aus), "minus")}
+            ${alle ? this._kpi("mdi:scale-balance", "Saldo", eurVz(a.saldo), "", vz(a.saldo)) : this._kpi("mdi:ray-end", "Endstand", eur(a.ende), `${a.anzahl} Buchungen`)}
           </div>
           <div class="knoepfe"><button data-aktion="csv|auszug">Als CSV herunterladen</button></div>
-          ${a.buchungen.map((b) => this._buchungZeile(b, true)).join("") || `<div class="leer">Keine Buchungen in diesem Monat</div>`}`;
+          ${a.buchungen.map((b) => this._buchungZeile(b, true, alle)).join("") || `<div class="leer">Keine Buchungen in diesem Monat</div>`}`;
       }
       return `<div class="filter">
-          <select data-auszug="konto">${liste.map((x) => `<option value="${esc(x.konto)}" ${x.konto === konto.konto ? "selected" : ""}>${esc(x.konto)}</option>`).join("")}</select>
+          <select data-auszug="konto"><option value="" ${alle ? "selected" : ""}>Alle Konten</option>${liste.map((x) => `<option value="${esc(x.konto)}" ${x.konto === konto ? "selected" : ""}>${esc(x.konto)}</option>`).join("")}</select>
           <select data-auszug="monat">${monate}</select>
         </div>${tabelle}`;
     }

@@ -568,6 +568,27 @@ def auszug(buchungen: list[dict[str, Any]], konto: str, m: str) -> dict[str, Any
             "aus": r2(aus), "anzahl": len(zeilen), "buchungen": zeilen}
 
 
+def auszug_alle(buchungen: list[dict[str, Any]], m: str) -> dict[str, Any]:
+    """Monatsauszug aller Konten in einer Liste (ab 1.37.0): nach Tag, je Buchung der Stand ihres eigenen Kontos.
+
+    Umbuchungen stehen darin, zählen in den Summen aber nicht – sonst zählte Geld zwischen eigenen Konten doppelt
+    (wie in ``suchen``). Anfangs- und Endstand gibt es nur je Konto."""
+    je: dict[str, list[dict[str, Any]]] = {}
+    for b in buchungen:
+        je.setdefault(b["konto"], []).append(b)
+    zeilen = [z for konto in sorted(je, key=str.casefold) for z in auszug(je[konto], konto, m)["buchungen"]]
+    zeilen.sort(key=lambda z: z["datum"])  # stabil: am selben Tag bleiben die Buchungen eines Kontos in ihrer Folge
+    zaehlen = [z["betrag"] for z in zeilen if not z.get("umbuchung")]
+    umb = [z["betrag"] for z in zeilen if z.get("umbuchung")]
+    ein = sum(x for x in zaehlen if x > 0)
+    aus = sum(-x for x in zaehlen if x < 0)
+    return {"konto": "", "monat": m, "anfang": None, "ende": None, "ein": r2(ein), "aus": r2(aus),
+            "saldo": r2(ein - aus), "anzahl": len(zeilen), "konten": len({z["konto"] for z in zeilen}),
+            "umbuchungen": {"ein": {"anzahl": sum(x > 0 for x in umb), "summe": r2(sum(x for x in umb if x > 0))},
+                            "aus": {"anzahl": sum(x < 0 for x in umb), "summe": r2(sum(-x for x in umb if x < 0))}},
+            "buchungen": zeilen}
+
+
 def auszuege_liste(buchungen: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Je Konto die Monate mit Buchungen (für die Auswahl des Monatsauszugs)."""
     je: dict[str, dict[str, Any]] = {}

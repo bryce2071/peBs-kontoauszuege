@@ -167,11 +167,11 @@
     },
     "auszug": {
       "name": "Monthly statement",
-      "description": "Transactions of one account in one month with opening, closing and running balance.",
+      "description": "Transactions of one account in one month with opening, closing and running balance – without an account, all accounts in one list.",
       "fields": {
         "konto": {
           "name": "Account",
-          "description": "Account name."
+          "description": "Account name. Empty = all accounts."
         },
         "monat": {
           "name": "Month",

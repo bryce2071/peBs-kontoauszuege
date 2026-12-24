@@ -54,6 +54,10 @@
   20.12.2026 in allen peBs-Karten mit diesem Baustein (nur hier mit `erledigen`); Versicherungen (ab 1.26.0) und
   Hausanalyse (ab 1.18.0) haben eigene Rückfragen mit eigenem „Antworten“. Ändern sich Dienst, Felder oder Antwort, im Assistenten (`kern._eintrag_erledigen`)
   mitziehen. Test: `test_gleiche_offene_hinweise_und_antworten_ohne_auswertung`.
+- Auszug für alle Konten (ab 1.37.0): `buchungen.auszug_alle` (Dienst `auszug` ohne `konto`, Antwort `konto` „“) – Zeilen je
+  Konto aus `auszug`, nach Tag gemischt, `stand` = Stand des jeweiligen Kontos; Summen ohne Umbuchungen. Karte:
+  `_auszugKonto` „“ = alle (null = noch nichts gewählt), Monate aus `_auszugMonate`, Konto als Marke
+  (`_buchungZeile(b, mitStand, mitKonto)`). Test: `test_auszug_alle_konten`.
 - Andere Integrationen nutzen `pebs_kontoauszuege.buchungen` (Suche, Zeitraum, Richtung, Betrag, `empfaenger`, `beleg`, `bestellung`, `ids`, `vertraege`, `gebuehren`, `auswertung`) mit `return_response`.
 - Eigener Zeitraum (ab 1.30.0): In der Karte ist „Eigener Zeitraum …“ (`zeitraum: "eigen"`) immer wählbar; darunter
   `_eigenHtml` mit Von/Bis (vorbelegt aus `_zeitraumGrenzen` des bisherigen Zeitraums), Betrag ± Abweichung
