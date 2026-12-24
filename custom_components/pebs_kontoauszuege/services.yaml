@@ -335,6 +335,17 @@ einstellungen:
           step: 1
           mode: box
 
+paypal_holen:
+  fields:
+    neu:
+      default: false
+      selector:
+        boolean:
+    warten:
+      default: false
+      selector:
+        boolean:
+
 google_holen:
   fields:
     neu:

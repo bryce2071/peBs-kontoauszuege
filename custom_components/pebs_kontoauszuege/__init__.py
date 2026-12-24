@@ -36,6 +36,7 @@ from .const import (
     DIENST_EINSTELLUNGEN,
     DIENST_GOOGLE,
     DIENST_IMPORTIEREN,
+    DIENST_PAYPAL,
     DIENST_PAYPAL_KONTO,
     DIENST_REGEL,
     DIENST_WARENGRUPPE,
@@ -64,7 +65,7 @@ TEILE = ("kennzahlen", "konten", "gesamtsaldo", "monate", "jahre", "kategorien",
          "empfaenger_namen", "haendler",
          "muster", "monatsverlauf", "prognose", "vertraege", "vertraege_zusammenfassung", "termine", "kalender",
          "hinweise", "pruefungen", "steuer", "erstattungen", "auszuege", "quellen", "status", "ablage", "importe",
-         "anpassungen", "einstellungen", "bestellungen", "google", "einkaeufe")
+         "anpassungen", "einstellungen", "bestellungen", "google", "paypal", "einkaeufe")
 STANDARD_TEILE = tuple(t for t in TEILE if t != "kalender")
 
 SCHEMA_IMPORT = vol.Schema({vol.Optional("datei"): cv.string, vol.Optional("neu_lesen", default=True): cv.boolean})
@@ -189,6 +190,9 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
             if t == "google":  # Zuordnung aus der letzten Auswertung, Stand des Abrufs live
                 return {**(erg.get("google") or {}), "abruf": ka.google_abruf()} if (
                     erg.get("google") is not None or ka.google_abruf()["verfuegbar"]) else None
+            if t == "paypal":  # ab 1.40.0, wie bei Google
+                abruf = ka.paypal_abruf()
+                return {**(erg.get("paypal") or {}), "abruf": abruf} if erg.get("paypal") or abruf["verfuegbar"] else None
             return erg.get(t)
 
         return {t: teil(t) for t in teile}
@@ -252,6 +256,9 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         return await _ka(hass).async_eintrag_erledigt(d["ziel"], d["auftrag"], d["grund"], d["antwort"],
                                                       d["rueckgaengig"], d["ziele"])
 
+    async def _paypal(call: ServiceCall) -> ServiceResponse:
+        return await _ka(hass).async_paypal_holen("Dienst", neu=call.data["neu"], warten=call.data["warten"])
+
     async def _google(call: ServiceCall) -> ServiceResponse:
         return await _ka(hass).async_google_holen("Dienst", neu=call.data["neu"], warten=call.data["warten"])
 
@@ -289,6 +296,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     anmelden(DIENST_EINTRAG_ERLEDIGT, _eintrag_erledigt, SCHEMA_EINTRAG_ERLEDIGT, optional)
     anmelden(DIENST_EINSTELLUNGEN, _einstellungen, SCHEMA_EINSTELLUNGEN, optional)
     anmelden(DIENST_GOOGLE, _google, SCHEMA_GOOGLE, optional)
+    anmelden(DIENST_PAYPAL, _paypal, SCHEMA_GOOGLE, optional)
     anmelden(DIENST_VERBUND_EINTRAEGE, _verbund_eintraege, None, nur)
     anmelden(DIENST_VERBUND_STATUS, _verbund_status, SCHEMA_VERBUND_STATUS, optional)
     anmelden(DIENST_VERBUND_SUCHEN, _verbund_suchen, SCHEMA_VERBUND_SUCHEN, nur)

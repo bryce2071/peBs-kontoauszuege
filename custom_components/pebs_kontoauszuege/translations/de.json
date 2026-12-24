@@ -403,6 +403,20 @@
         }
       }
     },
+    "paypal_holen": {
+      "name": "PayPal-Belege holen",
+      "description": "Belege von PayPal aus dem Postfach holen (über den peBs Assistenten) und den Buchungen zuordnen: Händler, Artikel, Raten, Mitteilung.",
+      "fields": {
+        "neu": {
+          "name": "Alle neu lesen",
+          "description": "Auch schon gelesene Mails noch einmal lesen."
+        },
+        "warten": {
+          "name": "Warten",
+          "description": "Erst antworten, wenn der Abruf fertig ist (sonst läuft er im Hintergrund weiter)."
+        }
+      }
+    },
     "google_holen": {
       "name": "Google-Belege holen",
       "description": "Belege von Google Play und PayPal-Belege über Zahlungen an Google aus dem Postfach holen (über den peBs Assistenten) und den Buchungen zuordnen.",

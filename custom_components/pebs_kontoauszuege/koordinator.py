@@ -20,7 +20,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from . import buchungen as bu
-from . import ablageorte, bestellungen, finanzguru, gesamt, google, hilfen, paare, pruefungen, quellen, verbund
+from . import ablageorte, bestellungen, finanzguru, gesamt, google, hilfen, paare, paypal_belege, pruefungen, quellen, verbund
 from . import kategorien as kat
 from .const import (
     ORDNER_THEMEN,
@@ -48,6 +48,9 @@ from .const import (
     GOOGLE_TEXT,
     GOOGLE_VORLAUF_TAGE,
     GOOGLE_WARTEN_S,
+    PAYPAL_RUNDEN,
+    PAYPAL_START_S,
+    PAYPAL_TEXT,
     LESER_VERSION,
     PLAY_AKTUALISIEREN,
     PLAY_DOMAIN,
@@ -92,6 +95,9 @@ LEER: dict[str, Any] = {
     # solche ohne Zahlung), leser (Version des Lesens), zeit, fehler, grund, neu_zuletzt, ordner; quelle „postfach“
     # oder „google_play“ (ab 1.19: Belege von peBs Google Play, play_stand = deren letzter Abruf)
     "google": {},
+    # PayPal-Belege aus dem Postfach (ab 1.40.0, paypal_belege.py): belege {id: Beleg}, gelesen {uid: id oder ""}, leser,
+    # zeit, fehler, grund, neu_zuletzt
+    "paypal": {},
     # Kassenzettel aus peBs Einkäufe (ab 1.26.0): zuordnung {uid: Bon} der letzten Auswertung (gilt weiter, wenn peBs
     # Einkäufe gerade nicht antwortet), zeit
     "einkaeufe": {},
@@ -125,6 +131,7 @@ class Kontoauszuege:
         self._bestell_nachlauf: Any = None
         self._einkauf_nachlauf: Any = None
         self._google_task: asyncio.Task[dict[str, Any]] | None = None
+        self._paypal_task: asyncio.Task[dict[str, Any]] | None = None
 
     # ------------------------------------------------------------------ Grundlagen
 
@@ -166,6 +173,10 @@ class Kontoauszuege:
         self._abmelden.append(async_call_later(self.hass, GOOGLE_START_S, self._google_zeitplan))
         self._abmelden.append(async_track_time_interval(self.hass, self._google_zeitplan,
                                                         dt.timedelta(hours=GOOGLE_INTERVALL_H)))
+        # ab 1.40.0: PayPal-Belege aus dem Postfach – etwas später, damit nicht beide Abrufe zugleich laufen
+        self._abmelden.append(async_call_later(self.hass, PAYPAL_START_S, self._paypal_zeitplan))
+        self._abmelden.append(async_track_time_interval(self.hass, self._paypal_zeitplan,
+                                                        dt.timedelta(hours=GOOGLE_INTERVALL_H, minutes=5)))
         # peBs Google Play meldet neue Belege – dann gleich übernehmen
         self._abmelden.append(self.hass.bus.async_listen(PLAY_EREIGNIS, self._play_neu))
         # peBs Einkäufe meldet geänderte Bons – kurz sammeln, dann neu zuordnen und aufteilen
@@ -183,8 +194,9 @@ class Kontoauszuege:
         if self._einkauf_nachlauf:
             self._einkauf_nachlauf()
             self._einkauf_nachlauf = None
-        if self._google_task and not self._google_task.done():
-            self._google_task.cancel()
+        for task in (self._google_task, self._paypal_task):
+            if task and not task.done():
+                task.cancel()
         await self.speicher.async_save(self.daten)
 
     async def _zeitplan(self, _jetzt: Any = None) -> None:
@@ -453,8 +465,9 @@ class Kontoauszuege:
             await self.async_google_holen("Zeitplan")
 
     async def _google_beenden(self, _ereignis: Event | None = None) -> None:
-        if self._google_task and not self._google_task.done():
-            self._google_task.cancel()
+        for task in (self._google_task, self._paypal_task):
+            if task and not task.done():
+                task.cancel()
         self._speichern_spaeter()
 
     async def async_google_holen(self, grund: str, neu: bool = False, warten: bool = False,
@@ -571,6 +584,87 @@ class Kontoauszuege:
         return {"ok": not fehler, "fehler": fehler, "gelesen_jetzt": len(belege or {}), "neu": neue,
                 "quelle": "google_play"}
 
+    # ------------------------------------------------------------------ PayPal-Belege aus dem Postfach (ab 1.40.0)
+
+    def _postfach_da(self) -> bool:
+        return self.hass.services.has_service(ASSISTENT_DOMAIN, ASSISTENT_POSTFACH)
+
+    def paypal_abruf(self) -> dict[str, Any]:
+        """Stand des Abrufs für Karte und Diagnose (ohne Inhalte)."""
+        g = self.daten.get("paypal") or {}
+        return {"verfuegbar": self._postfach_da(), "laeuft": bool(self._paypal_task and not self._paypal_task.done()),
+                "zeit": g.get("zeit"), "fehler": g.get("fehler"), "grund": g.get("grund"),
+                "gelesen": len(g.get("gelesen") or {}), "belege": len(g.get("belege") or {}),
+                "neu_zuletzt": g.get("neu_zuletzt") or 0, "intervall_h": GOOGLE_INTERVALL_H}
+
+    async def _paypal_zeitplan(self, _jetzt: Any = None) -> None:
+        if self._postfach_da() and not self.hass.is_stopping:
+            await self.async_paypal_holen("Zeitplan")
+
+    async def async_paypal_holen(self, grund: str, neu: bool = False, warten: bool = False,
+                                 zeitlimit: float | None = GOOGLE_WARTEN_S) -> dict[str, Any]:
+        """Neue PayPal-Belege holen – wie ``async_google_holen``: läuft im Hintergrund, ``warten`` höchstens
+        ``zeitlimit`` Sekunden."""
+        if not self._postfach_da():
+            return {"ok": False, "fehler": "Der peBs Assistent mit E-Mail-Postfach ist nicht eingerichtet – über ihn "
+                                           "kommen die Belege.", **self.paypal_abruf()}
+        if self.hass.is_stopping:
+            return {"ok": False, "fehler": "Home Assistant wird gerade beendet.", **self.paypal_abruf()}
+        if not self._paypal_task or self._paypal_task.done():
+            self._paypal_task = self.entry.async_create_background_task(
+                self.hass, self._paypal_lauf(grund, neu), f"{DOMAIN}_paypal")
+            async_dispatcher_send(self.hass, SIGNAL_NEU)
+        if not warten:
+            return {"ok": True, **self.paypal_abruf()}
+        try:
+            erg = await asyncio.wait_for(asyncio.shield(self._paypal_task), zeitlimit)
+        except TimeoutError:
+            return {"ok": True, "im_hintergrund": True, **self.paypal_abruf()}
+        return {**erg, **self.paypal_abruf()}
+
+    async def _paypal_lauf(self, grund: str, neu: bool) -> dict[str, Any]:
+        g = self.daten.setdefault("paypal", {})
+        if neu or g.get("leser") != paypal_belege.LESER_VERSION:
+            g.update({"belege": {}, "gelesen": {}, "leser": paypal_belege.LESER_VERSION})
+        ab = self._google_ab().isoformat()
+        neue, gelesen, fehler = 0, 0, None
+        try:
+            for _runde in range(PAYPAL_RUNDEN):
+                if self.hass.is_stopping:
+                    break
+                antwort = await self.hass.services.async_call(
+                    ASSISTENT_DOMAIN, ASSISTENT_POSTFACH,
+                    {**paypal_belege.SUCHE, "ab": ab, "bekannte": list(g["gelesen"])[-5000:], "max": GOOGLE_PAKET,
+                     "text_len": PAYPAL_TEXT, "textart": "einfach"}, blocking=True, return_response=True)
+                if not isinstance(antwort, dict) or not antwort.get("ok"):
+                    fehler = str((antwort or {}).get("fehler") or "Postfach nicht lesbar")[:200]
+                    break
+                mails = [m for m in antwort.get("mails") or [] if isinstance(m, dict) and m.get("uid")]
+                belege = await self.hass.async_add_executor_job(
+                    lambda ms=mails: [(str(m["uid"]), paypal_belege.lesen(m)) for m in ms])
+                for uid, beleg in belege:
+                    g["gelesen"][uid] = beleg["id"] if beleg else ""
+                    if beleg:
+                        g["belege"][beleg["id"]] = beleg
+                        neue += 1
+                gelesen += len(mails)
+                self._speichern_spaeter()  # Fortschritt sichern – ein Neustart fängt nicht von vorn an
+                if len(mails) < GOOGLE_PAKET:
+                    break
+        except asyncio.CancelledError:
+            self._speichern_spaeter()
+            raise
+        except Exception as err:  # noqa: BLE001 – dann gelten die gespeicherten Belege
+            _LOGGER.warning("PayPal-Belege nicht abrufbar: %s", err)
+            fehler = f"Postfach nicht erreichbar ({str(err)[:150]})"
+        g.update({"zeit": self._jetzt(), "fehler": fehler, "grund": grund, "neu_zuletzt": neue})
+        self._speichern_spaeter()
+        if neue or neu:
+            await self.async_berechnen("PayPal-Belege")
+        else:
+            async_dispatcher_send(self.hass, SIGNAL_NEU)
+        return {"ok": not fehler, "fehler": fehler, "gelesen_jetzt": gelesen, "neu": neue}
+
     # ------------------------------------------------------------------ Auswertung
 
     def _kontext(self, bestell: dict[str, Any] | None = None, bons: list[dict[str, Any]] | None = None
@@ -593,6 +687,8 @@ class Kontoauszuege:
         return {"heute": self._heute(), "stand": self.daten.get("stand"),
                 # Google-Belege aus dem Postfach – mit dem peBs Assistenten (sonst nur, wenn schon welche da sind)
                 "google": {"belege": belege} if belege or self._google_verfuegbar() else None,
+                # PayPal-Belege aus dem Postfach (ab 1.40.0) – None, solange noch nie welche geholt wurden
+                "paypal": list(((self.daten.get("paypal") or {}).get("belege") or {}).values()) or None,
                 "anpassungen": copy.deepcopy(self.daten["anpassungen"]),
                 "antworten": copy.deepcopy(self.daten["antworten"]),
                 "bekannte_vertraege": copy.deepcopy(self.daten["vertraege_bekannt"]),

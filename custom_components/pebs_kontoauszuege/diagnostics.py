@@ -35,6 +35,12 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: ConfigE
                          ("frisch", "zeilen", "buchungen", "zugeordnet", "umbuchungen", "mit_kategorie", "ohne",
                           "allgemein")},
         "warengruppen_eigen": len((ka.daten.get("anpassungen") or {}).get("warengruppen") or []),
+        # PayPal-Belege aus dem Postfach (nur Zahlen)
+        "paypal": {"abruf": {k: v for k, v in ka.paypal_abruf().items() if k != "fehler"},
+                   "fehler": bool(ka.paypal_abruf().get("fehler")),
+                   **{k: (e.get("paypal") or {}).get(k) for k in
+                      ("belege", "zahlungen", "zahlungen_mit", "abbuchungen", "abbuchungen_mit", "fremde", "fremde_mit",
+                       "ohne", "ohne_fremd")}},
         # Google-Belege aus dem Postfach (nur Zahlen, ohne Artikel, Beträge oder Bestellnummern)
         "google": {"abruf": {k: v for k, v in ka.google_abruf().items() if k != "fehler"},
                    "fehler": bool(ka.google_abruf().get("fehler")),

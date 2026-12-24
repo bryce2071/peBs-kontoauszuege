@@ -403,6 +403,20 @@
         }
       }
     },
+    "paypal_holen": {
+      "name": "Fetch PayPal receipts",
+      "description": "Fetch PayPal receipts from the mailbox (via peBs Assistent) and match them to bookings: merchant, item, instalments, note.",
+      "fields": {
+        "neu": {
+          "name": "Re-read all",
+          "description": "Also read mails that were read before."
+        },
+        "warten": {
+          "name": "Wait",
+          "description": "Answer only when fetching is done (otherwise it continues in the background)."
+        }
+      }
+    },
     "google_holen": {
       "name": "Fetch Google receipts",
       "description": "Fetch Google Play receipts and PayPal receipts for payments to Google from the mailbox (via peBs Assistent) and match them to the bookings.",

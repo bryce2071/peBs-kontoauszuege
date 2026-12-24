@@ -345,6 +345,9 @@ def _passt(b: dict[str, Any], f: dict[str, Any], woerter: list[tuple[bool, str, 
         g = b.get("_google") or {}
         artikel = " ".join([*(best.get("artikel") or []), str(best.get("nr") or ""), str(best.get("warengruppe") or ""),
                             *(str(g.get(k) or "") for k in ("produkt", "artikel", "app", "entwickler", "nr", "code"))])
+        pp = b.get("_paypal_beleg") or {}  # ab 1.40.0: Händler, Artikel und Mitteilung aus dem PayPal-Beleg
+        artikel += " ".join(["", *(str(pp.get(k) or "") for k in ("haendler", "artikel", "mitteilung", "nr", "code")),
+                             *((pp.get("kauf") or {}).get("artikel") or [])])
         text = text_norm(f"{b.get('gegenpartei')} {b.get('_name_eigen') or ''} {b.get('zweck')} {b.get('_haupt')} "
                          f"{b.get('_unter')} {b.get('notiz')} {b.get('_notiz')} {b.get('konto')} {b.get('tags')} "
                          f"{belege} {artikel} {b['betrag']:.2f}".replace(".", ","))
@@ -404,6 +407,10 @@ def kurz(b: dict[str, Any]) -> dict[str, Any]:
             "paypal_bleibt": dict(b["_paypal_bleibt"]) if b.get("_paypal_bleibt") else None,
             # ab 1.38.0: abgebucht über das Mandat eines anderen PayPal-Kontos {mandat, name} (paare.fremde_mandate)
             "paypal_fremd": dict(b["_paypal_fremd"]) if b.get("_paypal_fremd") else None,
+            # ab 1.40.0: wofür die Zahlung war, laut Mail von PayPal (paypal_belege.py); ohne_beleg = PayPal nennt keinen
+            # Händler, und im Postfach liegt kein Beleg
+            "paypal_beleg": dict(b["_paypal_beleg"]) if b.get("_paypal_beleg") else None,
+            "paypal_ohne_beleg": bool(b.get("_paypal_ohne_beleg")),
             # Kassenzettel aus peBs Einkäufe (ab 1.26.0): Bon an der Kartenzahlung, Teile nach Kategorien
             "einkauf": dict(b["_einkauf"]) if b.get("_einkauf") else None,
             "bon_teil": dict(b["_bon_teil"]) if b.get("_bon_teil") else None,

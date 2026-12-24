@@ -6,7 +6,7 @@ from typing import Any
 
 DOMAIN = "pebs_kontoauszuege"
 NAME = "peBs Kontoauszüge"
-VERSION = "1.39.0"
+VERSION = "1.40.0"
 REPO = "https://github.com/bryce2071/peBs-kontoauszuege"
 
 # Ändert sich das Lesen des Exports so, dass alte Ergebnisse falsch wären: erhöhen → alle Exporte neu lesen
@@ -55,6 +55,10 @@ GOOGLE_RUNDEN = 15  # Abrufe je Quelle und Lauf (beim ersten Mal kommen so bis z
 GOOGLE_TEXT = 5000  # Zeichen je Mail (Artikel, Preis und Zahlungsart stehen weit vorne)
 GOOGLE_VORLAUF_TAGE = 30  # Mails ab so vielen Tagen vor der ersten Buchung
 GOOGLE_WARTEN_S = 25  # so lange wartet der Dienst mit „warten“ nicht – danach läuft es im Hintergrund weiter
+# PayPal-Belege (ab 1.40.0, paypal_belege.py): gleicher Weg, eigener Abruf – auch mit peBs Google Play
+PAYPAL_START_S = 420  # nach dem Abruf der Google-Belege
+PAYPAL_RUNDEN = 40  # Abrufe je Lauf (je GOOGLE_PAKET Mails)
+PAYPAL_TEXT = 3500  # Zeichen je Mail
 # peBs Google Play (ab 1.19): liest selbst alle Mails von Google Play – ist sie eingerichtet, kommen die Belege von dort
 # (Dienst „kaeufe“, nach neuen Belegen das Ereignis) und diese Integration liest das Postfach nicht mehr selbst
 # peBs Einkäufe (ab 1.26.0): Kassenzettel mit Positionen – Bon ↔ Kartenzahlung, Buchung nach Kategorien aufteilen
@@ -98,6 +102,7 @@ DIENST_VERBUND_SUCHEN = "verbund_suchen"
 VERBUND_STATUS = ("offen", "erledigt", "ignoriert", "spaeter")
 VERBUND_EREIGNIS = "pebs_verbund_geaendert"  # nach jeder Auswertung: die Zentrale holt die Einträge neu
 VERBUND_ZENTRALE = ("pebs_assistent", "verbund_status")  # eigene Antworten dorthin melden
+DIENST_PAYPAL = "paypal_holen"  # ab 1.40.0: PayPal-Belege aus dem Postfach holen (paypal_belege.py)
 DIENST_GOOGLE = "google_holen"  # Google-Belege aus dem Postfach holen (über den peBs Assistenten)
 
 # Ansicht der Karte: Einträge pro Seite in der Buchungsliste (Standard, wenn nichts gespeichert ist)

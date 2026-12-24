@@ -5,7 +5,8 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from . import auswertung, bestellungen, einkaeufe, google as google_belege, paare, pruefungen, verbund, vertraege, wissen
+from . import auswertung, bestellungen, einkaeufe, google as google_belege, paare, paypal_belege, pruefungen, verbund, \
+    vertraege, wissen
 from .buchungen import aktiv, auszuege_liste, echt, empfaenger_namen, fuer_analyse, salden
 from .hilfen import name_norm, plus_tage, r2, tage, text_norm
 from .kategorien import (
@@ -319,6 +320,8 @@ def berechnen(bestand: dict[str, dict[str, Any]], kontext: dict[str, Any]) -> di
     if kontext.get("einkaeufe") is not None:
         einkauf = dict(kontext["einkaeufe"])
     buchungen = vorbereiten(alle, anpassungen, bestell, google, einkauf)
+    # ab 1.40.0: PayPal-Belege aus dem Postfach – wofür die Zahlung war (nur Anzeige und Suche, nach allen anderen)
+    paypal = paypal_belege.anwenden(buchungen, kontext["paypal"]) if kontext.get("paypal") else None
     k = {"stand": stand, "heute": heute}
 
     # Verträge (Bank-Sicht). Ab 1.28.0 ohne die Gegenbuchungen von Zahlungen mit PayPal (paare.spiegel): Den Vertrag
@@ -448,6 +451,7 @@ def berechnen(bestand: dict[str, dict[str, Any]], kontext: dict[str, Any]) -> di
         "quellen": wissen.QUELLEN,
         "bestellungen": bestell_uebersicht(buchungen, bestell, anpassungen, stand) if bestell is not None else None,
         "google": google_belege.uebersicht(buchungen, google["belege"], stand) if google is not None else None,
+        "paypal": paypal,
         "einkaeufe": {"zuordnung": einkaeufe.zuordnung_fuer_einkaeufe(buchungen, einkauf.get("neu") or {}),
                       **einkaeufe.uebersicht(buchungen, einkauf.get("bons") or list((einkauf.get("alt") or {}).values()),
                                              einkauf.get("neu") or {}, stand),

@@ -11,7 +11,7 @@
  */
 (() => {
   const TAG = "pebs-kontoauszuege-karte";
-  const VERSION = "1.39.0";
+  const VERSION = "1.40.0";
   if (customElements.get(TAG)) return;
   const DOMAIN = "pebs_kontoauszuege";
   const HERKUNFT = "peBs Kontoauszüge";
@@ -3177,7 +3177,7 @@
         this._d = await this._dienst("daten");
         this._fehler = null;
         clearTimeout(this._googleTimer);
-        if (this._d?.google?.abruf?.laeuft) this._googleTimer = setTimeout(() => this._laden(true), 15000);
+        if (this._d?.google?.abruf?.laeuft || this._d?.paypal?.abruf?.laeuft) this._googleTimer = setTimeout(() => this._laden(true), 15000);
       } catch (e) {
         this._fehler = `Daten nicht lesbar: ${e.message || e}`;
       }
@@ -3624,7 +3624,7 @@
     async _a_kopieren(art, uid, knopf) {
       const b = this._gezeigt.get(uid);
       if (!b) return;
-      const text = art === "zweck" ? b.zweck || "" : art === "gnr" ? b.google?.nr || "" : art === "gcode" ? b.google?.code || "" : this._buchungText(b);
+      const text = art === "zweck" ? b.zweck || "" : art === "gnr" ? b.google?.nr || "" : art === "gcode" ? b.google?.code || "" : art === "pcode" ? b.paypal_beleg?.code || "" : art === "pnr" ? b.paypal_beleg?.nr || "" : this._buchungText(b);
       if (!text || !(await this._inZwischenablage(text))) {
         this._meldung("Kopieren ging hier nicht – den Text lange antippen bzw. mit der Maus markieren und kopieren.");
         return;
@@ -3964,6 +3964,7 @@
         "<b>Mitgliedsbeiträge und fremde Bestellungen (neu in 1.32):</b> Amazon zieht Prime-Beitrag und Bestellungen über dasselbe Lastschrift-Mandat ein. Der Beitrag („… AMZNPrime DE …“) bekommt jetzt nie mehr einen Artikel aus der Bestellliste, der zufällig gleich viel kostet, und eine Bestellnummer im Buchungstext gilt allein – steht sie nicht in deiner Bestellliste, wird die Buchung keinem anderen Artikel über den Betrag zugeordnet. Verträge trennt die Erkennung bei Amazon &amp; Co. nach der Art laut Buchungstext; wechselt ein Vertrag das Konto bzw. Mandat (gleicher Betrag, nahtlos), bleibt er ein Vertrag mit Kontowechsel – statt „Neu erkannt“ steht dann der Hinweis „Anderes Konto: …“.",
         "<b>Einkäufe sind keine Verträge (neu in 1.34):</b> Zahlungen für lauter verschiedene Bestellungen gelten nicht mehr als Vertrag, auch wenn Betrag und Abstand zufällig passen – etwa fünf Amazon-Käufe zu je rund 17 € alle zwei Monate (laut Bestellliste jedes Mal andere Artikel) oder Lastschriften mit jedes Mal neuer Bestellnummer und verschiedenen Beträgen. Das Lastschrift-Mandat des Händlers allein macht bei Bestellungen keinen Vertrag mehr. Ein Spar-Abo mit immer demselben Artikel und Mitgliedsbeiträge wie Prime bleiben Verträge.",
         "<b>Claude antworten und abhaken lassen (neu in 1.33):</b> Unter der letzten Antwort von Claude steht <b>Antworten</b> – das Feld öffnet sich genau dort, du musst nirgends hinspringen. Schreibst du bei einem offenen Hinweis, dass die Sache für dich erledigt oder in Ordnung ist („passt so“, „hab ich gesehen“), hakt Claude den Hinweis selbst ab, dazu offene Hinweise derselben Art mit genau demselben Titel (z. B. zwei Abos, die beide gleich teurer wurden). Unter der Antwort steht dann „… als erledigt markiert – von Claude“ mit <b>Rückgängig</b>, der Hinweis steht unter „Erledigt und ignoriert“ mit der Marke „erledigt · von Claude“, und die Rückfrage gilt auch im peBs Assistenten als gelesen. Ist eine Frage offen oder etwas unklar, hakt Claude nichts ab. Braucht peBs Assistent ab 1.68.0; mit der Zentrale (peBs-Verbund) gilt das Abhaken auch dort, wo dieselbe Sache steht.",
+        "<b>PayPal-Belege aus dem Postfach (neu in 1.40):</b> PayPal schickt zu fast jeder Zahlung eine Mail. Diese Integration liest sie über den peBs Assistenten (nur lesend) und schreibt an die Buchung, wofür sie war: Händler, Artikel, Rate mit offenem Rest und dem Kauf dahinter, Mitteilung bei Geld an Personen. Stand und „Jetzt holen“ im Tab „Import &amp; Hilfe“.",
         "<b>Anderes PayPal-Konto (neu in 1.38):</b> Bucht noch ein PayPal-Konto von deinem Bankkonto ab (z. B. das deines Partners), schreibt Finanzguru auch dessen Zahlungen deinem PayPal-Konto zu – in deinen PayPal-Aktivitäten findest du sie dann nicht. Die Integration erkennt das jetzt am SEPA-Mandat und schreibt „PayPal (anderes PayPal-Konto)“ dazu. Einen Namen dafür vergibst du im Tab „Prüfungen“.",
         "<b>Datum mit Jahr (neu in 1.36.1):</b> Ein Datum ohne Jahr ist immer aus diesem Jahr. Liegt es in einem anderen Jahr, steht das Jahr dabei – an den Verträgen („beendet · zuletzt 15.11.2025“, „nächste 03.01.2027“, „gekündigt zum …“), bei „Nächste Abbuchung“, „tiefster Stand“ und an PayPal-Zahlungen; unter den Diagrammen kurz („12.03.25“), im Kalender trägt der Januar das Jahr. Bisher fehlte es immer, und ein Tag aus dem Vorjahr sah aus wie einer von diesem Jahr.",
         "<b>Ansicht bleibt stehen (neu in 1.25):</b> Was du antippst, bleibt an seiner Stelle auf dem Bildschirm – auch wenn die Karte neu zeichnet oder kurz lädt. Verschwindet es (etwa weil es erledigt ist), rückt das Nächste an seinen Platz. Aufgeklapptes rollt nur so weit ins Bild, dass sein Anfang zu sehen ist – nie mehr von selbst ganz nach oben. Sobald du selbst rollst, hält die Karte nichts mehr fest.",
@@ -3990,6 +3991,7 @@
           "<b>Summen in den Kacheln (ab 1.19.1):</b> Abbuchungen, Gutschriften, Saldo und die Balken je Kategorie zählen jede Zahlung einmal. Umbuchungen zwischen deinen eigenen Konten stehen mit der Marke „Umbuchung“ in der Liste, zählen aber nicht mit – etwa die Abbuchung von Bank oder Karte, mit der PayPal eine Zahlung bezahlt (die Zahlung selbst steht im PayPal-Konto), oder ein Übertrag aufs Tagesgeld. Wie viele es waren und wie viel, steht klein unter der Kachel („ohne 1 Umbuchung …“). Bei aufgeteilten Buchungen zählen die Teile statt des Originals. Unter 1.000 € stehen die Summen auf den Cent.",
           "<b>Umbuchungen zugeklappt (neu in 1.23):</b> Umbuchungen zwischen deinen eigenen Konten (z. B. die Abbuchung, mit der PayPal eine Zahlung bezahlt, oder ein Übertrag aufs Tagesgeld) sind in der Liste zugeklappt – über der Liste steht, wie viele es sind. „Aufklappen“ zeigt sie, „Zuklappen“ blendet sie wieder aus; „Filter zurücksetzen“ und jedes neue Öffnen der Karte klappen sie wieder zu. Aufgeklappt stehen sie blass auf grauem Grund, der Betrag in Klammern und ohne Farbe – sie zählen in keiner Summe. Die Kacheln bleiben beim Auf- und Zuklappen gleich; „Als CSV herunterladen“ nimmt nur, was in der Liste steht. Zeigt die Liste genau bestimmte Buchungen – aus einem Hinweis, „Beide zeigen“ oder die Zahlungen eines Vertrags –, stehen die Umbuchungen immer darin (grau), dann ohne Schalter.",
           "<b>Empfänger bei PayPal (neu in 1.27):</b> Bucht PayPal bei der Bank oder Karte ab („PayPal“ im Text, z. B. „Ihr Einkauf bei …“), steht unter dem Namen „⇄ Empfänger: PayPal (dein PayPal-Konto) · für …“ – das Geld ging an dein PayPal-Konto, der Händler bekommt es von dort. Gehört die Abbuchung zu einer Zahlung im PayPal-Konto, ist sie eine Umbuchung; fehlt die Zahlung dort, zählt die Abbuchung selbst – aufgeklappt steht, warum. Andere peBs-Integrationen (z. B. der Assistent beim Abgleich der Rechnungen) zeigen denselben Empfänger.",
+          "<b>PayPal-Belege aus dem Postfach (neu in 1.40):</b> Mit dem Brief-Symbol steht unter der Buchung, wofür die Zahlung laut PayPal-Mail war – auch bei Raten und „Bezahlung nach 30 Tagen“, bei denen die Bank keinen Händler nennt. Aufgeklappt stehen Datum, Transaktionscode, Bestellnummer, offener Rest und der Kauf dazu. Händler, Artikel und Mitteilung findet auch die Suche. „Kein PayPal-Beleg im Postfach“ heißt: PayPal nennt bei der Bank keinen Händler, und eine Mail dazu gibt es in deinem Postfach nicht – meist, weil die Zahlung über ein anderes PayPal-Konto lief.",
           "<b>Anderes PayPal-Konto (neu in 1.38):</b> Steht unter dem Namen „Empfänger: PayPal (anderes PayPal-Konto)“, lief die Zahlung nicht über das PayPal-Konto aus deinem Export, sondern über ein zweites, das auch hier abbucht. Such sie in den Aktivitäten dieses anderen Kontos. Erkannt wird es am SEPA-Mandat: Jedes PayPal-Konto hat sein eigenes, und zu diesem passt (fast) keine Zahlung in deinem PayPal-Konto. Die Abbuchung zählt als Ausgabe – seit 1.39 auch ohne Händler (Geld an Personen, Raten), denn die Zahlungen des anderen Kontos stehen in keinem Export. Soll eine nicht zählen: aufklappen und „Doch als Umbuchung“.",
           "<b>Zahlung im PayPal-Konto fehlt (neu in 1.29):</b> Steht im PayPal-Konto zu einer Abbuchung nur die „Automatische Aufladung“, aber keine Zahlung an den Händler, zählt die Abbuchung als Ausgabe, auch wenn Finanzguru sie als Umbuchung führt – sonst ginge der Einkauf verloren. Unter dem Namen steht dann „· Zahlung im PayPal-Konto fehlt“, aufgeklappt das Datum der Aufladung und der Knopf „Doch als Umbuchung“. Umbuchung bleiben: Raten und „Später bezahlen“ (die Abbuchung nennt PayPal selbst statt eines Händlers), Geld an Personen (kein Händler) und Abbuchungen, zu denen im PayPal-Konto eine Zahlung ohne eigene Abbuchung passt – mit gleichem Betrag oder beim selben Händler mit höchstens 5 % Unterschied (Umrechnung aus einer anderen Währung), bis 45 Tage vor der Abbuchung. Dort steht „Doch mitzählen“. Die Lastschriften von PayPal erkennt die Integration auch ohne „PayPal“ im Text, am Mandat von PayPal und am Zweck „Ihr Einkauf bei …“.",
           "<b>PayPal – dieselbe Zahlung zweimal im Export (neu in 1.20):</b> Bezahlt PayPal mit der Kreditkarte oder per Lastschrift vom Girokonto, steht ein Einkauf zweimal da: als Zahlung im PayPal-Konto (z. B. „Google Play Store“) und als Abbuchung bei Karte oder Bank (z. B. mit dem Namen der App). Finanzguru markiert die Abbuchung meist als Umbuchung, aber nicht immer. Die Integration verbindet beide, wenn der Betrag gleich ist, sie höchstens ein paar Tage auseinanderliegen und es dafür einen Beleg gibt: derselbe Google-Beleg an beiden, „PayPal“ im Text der Abbuchung oder – bei der Kreditkarte – derselbe Händler. „Google“ allein genügt nur, wenn es zu keiner der beiden einen Beleg gibt und die Karte höchstens einen Tag neben der Zahlung im PayPal-Konto bucht – Käufe mit Karte und mit PayPal sehen sonst gleich aus; trägt eine der beiden einen Beleg, entscheidet der. Die Abbuchung bekommt dann die Marke „Umbuchung“ und zählt in Summen und Auswertungen nicht mit; gezählt wird die Zahlung im PayPal-Konto. Unter dem Namen steht ⇄ mit der jeweils anderen Buchung („Abbuchung für PayPal: …“ bzw. „bezahlt über …“), aufgeklappt woran es erkannt wurde, „Beide zeigen“ und „Abbuchung doch mitzählen“ – falls es doch zwei Einkäufe waren. „Wieder automatisch“ hebt das auf. Hat eine Zahlung im PayPal-Konto schon ihre Abbuchung, bekommt sie keine zweite.",
@@ -4066,6 +4068,7 @@
           "<b>Finanzguru-Ordner aus peBs Ordnerstruktur (neu in 1.13):</b> Ist nichts eingetragen, fragt diese Integration peBs Ordnerstruktur nach dem Ordner für Konten (gemeinsame Bereiche zuerst) – in einem Bereich, der dort noch keine Struktur hat (etwa ein gemeinsamer Ordner vor dem Aufräumen), nach dem vorhandenen Ordner, der zu Konten bzw. Finanzen passt. Liegt dort ein Unterordner mit „finanzguru“ im Namen oder schon ein Export, wird er die Ablage – so findet sie den Ordner auch, nachdem peBs Ordnerstruktur ihn beim Aufräumen verschoben hat. Sonst bleibt es beim bisher gefundenen Ordner; gibt es noch keinen, wird der Konten-Ordner aus peBs Ordnerstruktur die Ablage. Ein eingetragener Ordner geht immer vor.",
           "Hier stehen Ordner, Dateien und der Stand der Prüfung – immer der aktuelle Stand, auch wenn nichts Neues kam. „Jetzt prüfen“ sieht sofort nach, „Alle Exporte neu einlesen“ liest alles noch einmal – solange dreht sich das ⟳ am Knopf, danach steht dort kurz „Geprüft“ bzw. „Eingelesen“ mit ✓ (oder rot der Grund).",
           "Nach jedem Import rechnen peBs Strom &amp; Wasser und peBs Versicherungen &amp; Verträge neu.",
+          "<b>PayPal-Belege aus dem Postfach (neu in 1.40):</b> Zum Aufklappen: wie viele Zahlungen einen Beleg haben, wann zuletzt geholt wurde (alle 3 Stunden) und welche Abbuchungen ohne Händler und ohne Beleg bleiben. Für ein anderes PayPal-Konto (z. B. das deines Partners) kommen Belege nur an, wenn dort die Mails von PayPal automatisch an dein Postfach weitergeleitet werden – mit unverändertem Absender. Dann ordnet die Integration sie am Namen in der Anrede dem anderen Konto zu.",
           "<b>Google-Belege aus dem Postfach (neu in 1.17, zum Aufklappen):</b> wie viele Zahlungen an Google einen Beleg haben, wann zuletzt geholt wurde (alle 3 Stunden; Fehler rot) und wie viele Mails und Belege gelesen sind. „Jetzt holen“ liest nur neue Mails, „Alle neu lesen“ alles noch einmal (dauert ein paar Minuten, läuft notfalls im Hintergrund weiter – die Karte zeigt den Stand, sobald er fertig ist); solange dreht sich das ⟳ am Knopf. „Wofür Google Geld bekam“ listet die Produkte mit Anzahl, Summe und letzter Zahlung – antippen zeigt die Buchungen. „Belege ohne Buchung“ sind Zahlungen, die in keinem Konto aus Finanzguru stehen. Darunter die Links, um selbst bei Google, YouTube und PayPal nachzusehen. Ohne peBs Assistent mit Postfach kommen keine neuen Belege; die geholten bleiben. Mit peBs Google Play (ab 1.19) heißt der Abschnitt „Google-Belege von peBs Google Play“: „Jetzt holen“ lässt peBs Google Play neue Mails holen und übernimmt die Belege; neu gelesen wird dort.",
         ],
       };
@@ -4570,7 +4573,7 @@
       // Umbuchung (ab 1.23): Zeile grau und blass, Betrag in Klammern ohne Farbe – zählt in keiner Summe
       const umb = !!b.umbuchung;
       return `<div class="zeile klickbar${umb ? " umb" : ""}" data-aktion="umschalten|${esc(id)}">
-        <div><div class="n">${esc(name)}${b.name_eigen ? `<ha-icon class="eigen" icon="mdi:pencil-outline" title="${esc(`Eigener Name – im Export: ${original}`)}"></ha-icon>` : ""}${marken}</div><div class="u">${datum(b.datum)} · ${esc(b.kategorie)}${b.unterkategorie && b.unterkategorie !== b.kategorie ? ` / ${esc(b.unterkategorie)}` : ""}${mitKonto ? "" : ` · ${esc(b.konto)}`}</div>${auf ? "" : this._textZeile(b)}${b.bestellung && (b.bestellung.artikel || []).length ? `<div class="u best"><ha-icon icon="mdi:cart-outline"></ha-icon>${esc(b.bestellung.artikel[0])}${b.bestellung.artikel.length + (b.bestellung.mehr || 0) > 1 ? ` <span class="klein">+${b.bestellung.artikel.length + (b.bestellung.mehr || 0) - 1}</span>` : ""}</div>` : ""}${b.google ? `<div class="u best"><ha-icon icon="${googleSymbol(b.google)}"></ha-icon>${esc(b.google.produkt || "Google")}${googleKurz(b.google) ? ` <span class="klein">· ${esc(googleKurz(b.google))}</span>` : ""}</div>` : b.google_ohne_beleg && !b.umbuchung ? `<div class="u best grau"><ha-icon icon="mdi:google"></ha-icon>kein Beleg im Postfach</div>` : ""}${this._paarZeile(b)}${b.einkauf && (b.einkauf.artikel || []).length ? `<div class="u best"><ha-icon icon="mdi:receipt-text-outline"></ha-icon>${esc(b.einkauf.artikel[0])}${(b.einkauf.anzahl || 0) > 1 ? ` <span class="klein">+${b.einkauf.anzahl - 1}</span>` : ""}</div>` : ""}${b.bon_teil ? `<div class="u best grau"><ha-icon icon="mdi:call-split"></ha-icon>Teil ${esc(b.bon_teil.nr)} von ${esc(b.bon_teil.anzahl)} · Kassenzettel ${esc(b.bon_teil.haendler || "")}</div>` : ""}</div>
+        <div><div class="n">${esc(name)}${b.name_eigen ? `<ha-icon class="eigen" icon="mdi:pencil-outline" title="${esc(`Eigener Name – im Export: ${original}`)}"></ha-icon>` : ""}${marken}</div><div class="u">${datum(b.datum)} · ${esc(b.kategorie)}${b.unterkategorie && b.unterkategorie !== b.kategorie ? ` / ${esc(b.unterkategorie)}` : ""}${mitKonto ? "" : ` · ${esc(b.konto)}`}</div>${auf ? "" : this._textZeile(b)}${b.bestellung && (b.bestellung.artikel || []).length ? `<div class="u best"><ha-icon icon="mdi:cart-outline"></ha-icon>${esc(b.bestellung.artikel[0])}${b.bestellung.artikel.length + (b.bestellung.mehr || 0) > 1 ? ` <span class="klein">+${b.bestellung.artikel.length + (b.bestellung.mehr || 0) - 1}</span>` : ""}</div>` : ""}${b.google ? `<div class="u best"><ha-icon icon="${googleSymbol(b.google)}"></ha-icon>${esc(b.google.produkt || "Google")}${googleKurz(b.google) ? ` <span class="klein">· ${esc(googleKurz(b.google))}</span>` : ""}</div>` : b.google_ohne_beleg && !b.umbuchung ? `<div class="u best grau"><ha-icon icon="mdi:google"></ha-icon>kein Beleg im Postfach</div>` : ""}${this._ppBelegZeile(b)}${this._paarZeile(b)}${b.einkauf && (b.einkauf.artikel || []).length ? `<div class="u best"><ha-icon icon="mdi:receipt-text-outline"></ha-icon>${esc(b.einkauf.artikel[0])}${(b.einkauf.anzahl || 0) > 1 ? ` <span class="klein">+${b.einkauf.anzahl - 1}</span>` : ""}</div>` : ""}${b.bon_teil ? `<div class="u best grau"><ha-icon icon="mdi:call-split"></ha-icon>Teil ${esc(b.bon_teil.nr)} von ${esc(b.bon_teil.anzahl)} · Kassenzettel ${esc(b.bon_teil.haendler || "")}</div>` : ""}</div>
         <div><div class="b ${umb ? "umbb" : betragFarbe(b.betrag)}" ${umb ? `title="Umbuchung zwischen deinen Konten – zählt nicht mit"` : ""}>${umb ? `(${eurVz(b.betrag)})` : eurVz(b.betrag)}</div><div class="bu">${mitStand && ok(b.stand) ? `Stand ${eur(b.stand)}` : esc(b.umsatzart || "")}</div></div>
         ${auf ? `<div class="det" data-aktion="nichts">
           <div class="zweck"><span>${esc(b.zweck || "–")}</span>${b.zweck ? `<button class="kopie" data-aktion="kopieren|zweck|${esc(b.id)}" title="Verwendungszweck kopieren"><ha-icon icon="mdi:content-copy"></ha-icon></button>` : ""}</div>
@@ -4581,6 +4584,7 @@
           ${this._einkaufHtml(b)}
           ${this._bestellungHtml(b)}
           ${this._googleHtml(b)}
+          ${this._ppBelegHtml(b)}
           ${this._paarHtml(b)}
           ${b.kategorie_hinweis ? `<div class="klein hinweis-kat"><ha-icon icon="mdi:information-outline"></ha-icon> ${esc(b.kategorie_hinweis)}</div>` : ""}
           ${ok(b.kontostand) ? `<div class="klein">Kontostand danach: ${eur(b.kontostand)}</div>` : ""}
@@ -4619,6 +4623,7 @@
         ...(b.einkauf?.teile || []).map((t) => `Teil: ${t.kategorie.replace("/", " / ")} ${eurVz(t.betrag)}`),
         b.bestellung ? `Bestellung ${b.bestellung.shop || ""}${b.bestellung.nr ? ` ${b.bestellung.nr}` : ""} vom ${datum(b.bestellung.datum)}: ${(b.bestellung.artikel || []).join("; ")}${b.bestellung.mehr ? ` (+${b.bestellung.mehr})` : ""}` : "",
         b.google ? `Google: ${b.google.produkt || ""}${GOOGLE_ART[b.google.art] ? ` (${GOOGLE_ART[b.google.art]})` : ""}${b.google.nr ? ` · Bestellnr. ${b.google.nr}` : ""}${b.google.code ? ` · PayPal-Transaktionscode ${b.google.code}` : ""}` : "",
+        b.paypal_beleg && !b.google ? `PayPal-Beleg: ${this._ppBelegText(b.paypal_beleg)}${b.paypal_beleg.nr ? ` · Nr. ${b.paypal_beleg.nr}` : ""}${b.paypal_beleg.code ? ` · Transaktionscode ${b.paypal_beleg.code}` : ""}` : "",
       ].filter(Boolean).join("\n");
     }
 
@@ -4633,6 +4638,46 @@
         ? `Kategorie aus der Warengruppe „${esc(x.warengruppe || "–")}“: ${esc(kat)}${x.kategorien > 1 && ok(x.anteil) ? ` (${pct(x.anteil)} des Betrags; die Bestellung hat Artikel aus ${x.kategorien} Kategorien)` : ""}${b.kategorie_quelle === "eigen" ? " – deine eigene Kategorie dieser Buchung geht vor" : ""}.`
         : `Die Warengruppe „${esc(x.warengruppe || "–")}“ gibt keine Kategorie vor – es bleibt die bisherige.`;
       return `<div class="bestellung"><div class="klein"><ha-icon icon="mdi:cart-outline"></ha-icon> <b>Bestellung</b> ${esc(x.shop || "")}${x.nr ? ` · Nr. ${esc(x.nr)}` : ""} vom ${datum(x.datum)}${art ? ` – zugeordnet ${art}` : ""}</div><ul>${artikel}</ul><div class="klein">${herkunft} <a href="#" data-aktion="zubestell">Warengruppen einordnen</a></div></div>`;
+    }
+
+    // PayPal-Beleg aus dem Postfach (ab 1.40, paypal_belege.py): wofür die Zahlung war – kurz in einer Zeile
+    _ppBelegText(x) {
+      const wer = x.haendler || (x.art === "person" ? "per Link gesendet" : "PayPal");
+      const was = x.artikel || (x.mitteilung ? `„${x.mitteilung}“` : "") || (x.kauf?.artikel || [])[0] || "";
+      const mehr = !x.artikel && !x.mitteilung && (x.kauf?.artikel || []).length > 1 ? ` +${x.kauf.artikel.length - 1}` : "";
+      const vor = { rate: "Rate: ", spaeter: "Bezahlung nach 30 Tagen: ", person: x.haendler ? "Geld an " : "Geld ", eingang: "Geld von ", erstattung: "Erstattung: " }[x.art] || "";
+      return `${vor}${wer}${was ? ` – ${was}${mehr}` : ""}${x.art === "rate" && ok(x.offen) ? ` · offen vorher ${eur(x.offen, 2)}` : ""}`;
+    }
+
+    _ppBelegZeile(b) {
+      const x = b.paypal_beleg;
+      if (b.google || (x && b.bestellung && x.art !== "rate" && x.art !== "spaeter")) return ""; // steht schon da, genauer
+      if (x) return `<div class="u best"><ha-icon icon="mdi:email-check-outline"></ha-icon>${esc(this._ppBelegText(x))}</div>`;
+      return b.paypal_ohne_beleg ? `<div class="u best grau"><ha-icon icon="mdi:email-off-outline"></ha-icon>kein PayPal-Beleg im Postfach</div>` : "";
+    }
+
+    _ppBelegHtml(b) {
+      const x = b.paypal_beleg;
+      const aktiv = `<a href="https://www.paypal.com/myaccount/activities/" target="_blank" rel="noreferrer">PayPal-Aktivitäten</a>`;
+      if (!x) {
+        if (!b.paypal_ohne_beleg) return "";
+        const wo = b.paypal_fremd
+          ? `Die Zahlung lief über ${b.paypal_fremd.name ? `das PayPal-Konto „${esc(b.paypal_fremd.name)}“` : "ein anderes PayPal-Konto"}, dessen Mails nicht in dein Postfach kommen. Nachsehen geht nur dort in den Aktivitäten. Automatisch geht es, wenn die Mails von PayPal von dort an dein Postfach weitergeleitet werden (Tab „Import &amp; Hilfe“).`
+          : `Vielleicht ist die Mail gelöscht oder noch nicht geholt. Selbst nachsehen: ${aktiv}`;
+        return `<div class="bestellung"><div class="klein"><ha-icon icon="mdi:email-off-outline"></ha-icon> <b>Kein PayPal-Beleg im Postfach</b></div><div class="klein">PayPal nennt bei der Bank keinen Händler, und im Postfach liegt keine passende Mail. ${wo}</div></div>`;
+      }
+      const art = { karte: "bezahlt mit der PayPal Card", bestellt: "autorisiert", person: "Geld an eine Person", eingang: "Geld erhalten", erstattung: "Erstattung", rate: "Ratenzahlung", spaeter: "Bezahlung nach 30 Tagen" }[x.art] || "Zahlung";
+      const kopie = (w, art2, t) => `${esc(w)}<button class="kopie" data-aktion="kopieren|${art2}|${esc(b.id)}" title="${t} kopieren"><ha-icon icon="mdi:content-copy"></ha-icon></button>`;
+      const k = x.kauf;
+      const zeilen = [
+        x.artikel ? `Gekauft: ${esc(x.artikel)}` : "",
+        x.mitteilung ? `Mitteilung: ${esc(x.mitteilung)}` : "",
+        x.art === "rate" && ok(x.offen) ? `Vor dieser Rate waren noch ${eur(x.offen, 2)} offen${x.raten ? ` (${x.raten === 1 ? "letzte Rate" : `${zahlF(x.raten)} Raten mit dieser`})` : ""}` : "",
+        k ? `Der Kauf dazu: ${datum(k.datum)}, ${eur(k.betrag, 2)}${k.nr ? `, Bestellnr. ${esc(k.nr)}` : ""}${(k.artikel || []).length ? ` – ${esc(k.artikel.join("; "))}` : ""}${k.id ? ` <a href="#" data-aktion="paarzeigen|${esc(b.id)}|${esc(k.id)}">Beide zeigen</a>` : ""}` : "",
+        `PayPal-Mail ${x.art === "rate" || x.art === "spaeter" ? "zur Abbuchung am" : "vom"} ${datum(x.datum)} – ${x.zuordnung === "paar" ? "gehört zur Zahlung im PayPal-Konto, diese Buchung ist deren Abbuchung" : "zugeordnet über Betrag und Datum"}`,
+        [x.nr ? `Bestellnr. ${kopie(x.nr, "pnr", "Bestellnummer")}` : "", x.code ? `Transaktionscode ${kopie(x.code, "pcode", "Transaktionscode")}` : ""].filter(Boolean).join(" · "),
+      ].filter(Boolean).map((z) => `<li>${z}</li>`).join("");
+      return `<div class="bestellung"><div class="klein"><ha-icon icon="mdi:email-check-outline"></ha-icon> <b>${esc(x.haendler || "PayPal")}</b> – ${art}</div><ul class="klein">${zeilen}</ul><div class="klein">Selbst nachsehen: ${aktiv}</div></div>`;
     }
 
     // PayPal (ab 1.20): Zahlung im PayPal-Konto und Abbuchung bei Karte oder Bank sind dieselbe Zahlung (paare.py) –
@@ -5205,6 +5250,50 @@
           }).join("")}`).join("")}`;
     }
 
+    // PayPal-Belege aus dem Postfach (ab 1.40): Stand des Abrufs, Knöpfe, was ohne Beleg bleibt
+    _paypalBox() {
+      const g = this._d?.paypal;
+      if (!g) return "";
+      const a = g.abruf || {};
+      const auf = this._offen.has("imp:paypal");
+      const stand = a.laeuft ? "Abruf läuft …" : a.zeit ? `geholt ${zeit(a.zeit)}` : a.verfuegbar ? "noch nicht geholt" : "";
+      const kopf = `<div class="zeile klickbar" data-aktion="umschalten|imp:paypal"><div><div class="n"><ha-icon icon="mdi:email-check-outline"></ha-icon> PayPal-Belege aus dem Postfach${a.fehler ? ` <span class="marke rot">Fehler</span>` : ""}</div><div class="u">${zahlF(g.zahlungen_mit || 0)} von ${zahlF(g.zahlungen || 0)} Zahlungen im PayPal-Konto mit Beleg${g.ohne ? ` · ${zahlF(g.ohne)} Abbuchungen ungeklärt` : ""}${stand ? ` · ${esc(stand)}` : ""}</div></div><div><ha-icon icon="mdi:chevron-${auf ? "up" : "down"}"></ha-icon></div>`;
+      if (!auf) return `<div class="box bestellbox">${kopf}</div></div>`;
+      const aus = a.verfuegbar ? "" : "disabled";
+      const andere = g.fremde
+        ? `<div class="klein"><b>Anderes PayPal-Konto:</b> ${zahlF(g.fremde)} Abbuchungen laufen über ein anderes PayPal-Konto, ${zahlF(g.fremde_mit || 0)} davon haben einen Beleg${(g.andere_inhaber || []).length ? ` (Belege von ${esc(g.andere_inhaber.join(", "))})` : ""}. Die Mails dazu gehen an das Postfach des anderen Kontos. Leitet es Mails von service@paypal.de automatisch an dein Postfach weiter (Filter im Mailkonto, der Absender muss gleich bleiben), kommen die Belege auch hier an.</div>`
+        : "";
+      return `<div class="box bestellbox">${kopf}
+        <div class="det" data-aktion="nichts">
+          ${a.verfuegbar ? "" : `<div class="klein minus">Der peBs Assistent mit E-Mail-Postfach ist nicht eingerichtet – nur über ihn kommen neue Belege. Es gelten die bisher geholten.</div>`}
+          ${a.fehler ? `<div class="klein minus">Letzter Abruf fehlgeschlagen: ${esc(a.fehler)}</div>` : ""}
+          <div class="klein">PayPal-Aktivitäten lassen sich bei Privatkonten nicht automatisch abfragen. Zu fast jeder Zahlung schickt PayPal aber eine Mail – die liest diese Integration über den peBs Assistenten (nur lesend) und ordnet sie den Buchungen zu. ${zahlF(a.gelesen || 0)} Mails gelesen, daraus ${zahlF(a.belege || 0)} Belege${g.ab ? ` ab ${datum(g.ab)}` : ""}. Neue holt sie etwa alle ${a.intervall_h || 3} Stunden${a.zeit ? `, zuletzt ${zeit(a.zeit)}${a.neu_zuletzt ? ` (${zahlF(a.neu_zuletzt)} neu)` : ""}` : ""}. Was du bei Google gekauft hast, kommt weiter aus den Google-Belegen.</div>
+          <div class="knoepfe"><button class="k haupt" data-aktion="paypalholen" data-pebs-ak data-pebs-ak-text="Wird geholt …|Geholt|Nicht geholt" ${aus}><ha-icon icon="mdi:refresh"></ha-icon> Jetzt holen</button><button data-aktion="paypalholen|neu" data-pebs-ak data-pebs-ak-text="Wird gelesen …|Gelesen|Nicht gelesen" ${aus}><ha-icon icon="mdi:refresh"></ha-icon> Alle neu lesen</button>${(g.mit_ids || []).length ? `<button data-aktion="ppbelege|mit">Mit Beleg zeigen</button>` : ""}${g.ohne ? `<button data-aktion="ppbelege|ohne">${zahlF(g.ohne)} ungeklärte zeigen</button>` : ""}</div>
+          ${andere}
+        </div></div></div>`;
+    }
+
+    _a_ppbelege(art) {
+      const g = this._d?.paypal || {};
+      this._zuBuchungen({ ids: (art === "mit" ? g.mit_ids : g.ohne_ids) || [], hinweis: art === "mit" ? "Mit PayPal-Beleg" : "PayPal: ohne Händler und ohne Beleg", zeitraum: "alle" });
+    }
+
+    async _a_paypalholen(neu, _x, knopf) {
+      return PebsAktualisieren.anbinden(this.shadowRoot).aktualisieren(knopf, async () => {
+        this._meldung(neu ? "Alle PayPal-Belege werden neu gelesen – das dauert ein paar Minuten …" : "Neue PayPal-Belege werden geholt …");
+        try {
+          const r = await this._dienst("paypal_holen", { warten: true, neu: !!neu });
+          if (r && r.ok === false) throw new Error(r.fehler || "nicht geholt");
+          this._meldung(r?.im_hintergrund ? "Der Abruf läuft im Hintergrund weiter – die Karte zeigt das Ergebnis, sobald er fertig ist." : `${zahlF(r?.gelesen_jetzt || 0)} Mails gelesen, ${zahlF(r?.neu || 0)} neue Belege.`);
+          await this._laden();
+          return true;
+        } catch (e) {
+          this._meldung(`Abruf fehlgeschlagen: ${e.message || e}`);
+          return String(e.message || e);
+        }
+      });
+    }
+
     // Google-Belege aus dem Postfach: Stand des Abrufs, Knöpfe, wofür Google Geld bekam, Belege ohne Buchung
     _googleBox() {
       const g = this._d?.google;
@@ -5252,6 +5341,7 @@
           </ol>
         </div>
         <div class="knoepfe"><button class="k haupt" data-aktion="pruefen" data-pebs-ak data-pebs-ak-text="Wird geprüft …|Geprüft|Nicht geprüft"><ha-icon icon="mdi:refresh"></ha-icon> Jetzt prüfen</button><button data-aktion="pruefen|neu" data-pebs-ak data-pebs-ak-text="Wird eingelesen …|Eingelesen|Nicht eingelesen"><ha-icon icon="mdi:refresh"></ha-icon> Alle Exporte neu einlesen</button></div>
+        ${this._paypalBox()}
         ${this._googleBox()}
         <h3><ha-icon icon="mdi:information-outline"></ha-icon>Status</h3>
         <table>

@@ -151,6 +151,14 @@
   `_paypal_ausgabe.fuer` „“) und stehen in der Übersicht nur unter `fremd`. Namen: `anpassungen.paypal_konten` (Dienst `paypal_konto`). In
   `buchungen.kurz` als `paypal_fremd`, Übersicht `paypal_paare.fremd`, Karte `_paypalFremd`. Test:
   `tests/test_paypal_fremd.py` (erfundene Daten).
+- PayPal-Belege (ab 1.40.0, `paypal_belege.py`): `lesen` (Mail → Beleg; Arten zahlung, karte, person, bestellt, eingang,
+  erstattung, rate, spaeter, plan), `anwenden` in `gesamt.berechnen` nach `vorbereiten` – nur Anzeige und Suche, ändert
+  weder Umbuchung noch Kategorie oder Verträge. Setzt `_paypal_beleg` (mit `kauf` bei Raten), `_paypal_ohne_beleg` und
+  fehlendes `_paypal_fuer`. Belege mit anderem Namen in der Anrede gehören nur zu Abbuchungen mit `_paypal_fremd`.
+  Abruf `koordinator._paypal_lauf` (eigener Speicher `daten["paypal"]`, auch neben peBs Google Play), Dienst
+  `paypal_holen`, Teil `paypal` von `daten`; in `kurz` `paypal_beleg`/`paypal_ohne_beleg`. Karte: `_ppBelegZeile`,
+  `_ppBelegHtml`, `_paypalBox`. Ändert sich das Lesen: `paypal_belege.LESER_VERSION` erhöhen. Test:
+  `tests/test_paypal_belege.py` (erfundene Mails).
 - Ende eines Vertrags (ab 1.24, `vertraege._ende_anwenden`, aus `anpassen` mit `stand`): `anpassungen.vertraege[id].beendet`
   = Tag der letzten Zahlung beim Markieren (Dienst `vertrag` mit `beendet: true` – den Tag setzt
   `koordinator.async_vertrag` aus dem letzten Ergebnis) → Status „beendet“, `naechste` None, `beendet_eigen`; eine
