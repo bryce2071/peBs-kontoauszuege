@@ -330,6 +330,7 @@ def ausgaben_ohne_zahlung(buchungen: list[dict[str, Any]]) -> int:
     - ``zahlung``: Im PayPal-Konto steht eine Zahlung ohne eigene Abbuchung (kein Paar) mit genau diesem Betrag – oder
       beim selben Händler mit höchstens ``AUSGABE_AEHNLICH`` anderem Betrag (Währung) –, ``AUSGABE_NACHHER`` Tage vor
       bis ``AUSGABE_VORHER`` Tage nach der Abbuchung: vermutlich derselbe Einkauf (mit id, datum, name, betrag, konto).
+    Ab 1.39.0 zählen Abbuchungen für ein anderes PayPal-Konto (``fremde_mandate``) immer, auch ohne Händler.
     Eine eigene Angabe (Umbuchung ja oder nein) geht immer vor. Rückgabe: Zahl der Abbuchungen, die jetzt zählen."""
     frei = sorted(((_tag(p["datum"]), p) for p in buchungen
                    if ist_paypal_konto(p) and (p.get("betrag") or 0) < 0 and not p.get("split") and not p.get("_paar")),
@@ -346,7 +347,11 @@ def ausgaben_ohne_zahlung(buchungen: list[dict[str, Any]]) -> int:
             continue
         fuer = _haendler_name(f)
         woerter = set() if PAYPAL_TEXT.search(text_norm(fuer)) else _woerter(fuer)
-        if not woerter:
+        if not woerter and f.get("_paypal_fremd"):
+            # ab 1.39.0: Geld an Personen, Raten o. Ä. über ein anderes PayPal-Konto – dessen Zahlungen stehen in keinem
+            # Export, die Abbuchung ist also die einzige Spur und zählt als Ausgabe
+            fuer = "" if PAYPAL_TEXT.search(text_norm(fuer)) else fuer
+        elif not woerter:
             f["_paypal_bleibt"] = {"grund": "paypal"}
             continue
         t, c = _tag(f["datum"]), _cent(f)
@@ -518,7 +523,9 @@ def uebersicht(buchungen: list[dict[str, Any]]) -> dict[str, Any]:
                            "ausgabe": 0, "summe_ausgabe": 0.0, "ausgabe_ids": [],
                            "bleibt": 0, "summe_bleibt": 0.0, "bleibt_ids": [], "bleibt_gruende": {}}
     for b in sorted(buchungen, key=lambda x: (x["datum"], x["uid"])):
-        if b.get("_paypal_ausgabe"):
+        if b.get("_paypal_fremd"):
+            pass  # ab 1.39.0 nur in „fremd“: Dort fehlt keine Zahlung im eigenen PayPal-Konto
+        elif b.get("_paypal_ausgabe"):
             aus["ausgabe"] += 1
             aus["summe_ausgabe"] += abs(b["betrag"])
             aus["ausgabe_ids"].append(b["uid"])

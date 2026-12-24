@@ -147,7 +147,8 @@
   PayPal ohne passende Zahlungen im PayPal-Konto des Exports (`FREMD_MIND`, `FREMD_PAARE`; nur neben einem eigenen
   Mandat, `EIGEN_PAARE`; ohne Mandat über „PP.1234“ im Zweck) → `_paypal_fremd` {mandat, name}. Solche Abbuchungen
   bekommen nie ein Paar und kein `_paypal_bleibt` „zahlung“; `_empfaenger` „PayPal (<Name> bzw. anderes
-  PayPal-Konto)“. Ohne Händler bleiben sie Umbuchung. Namen: `anpassungen.paypal_konten` (Dienst `paypal_konto`). In
+  PayPal-Konto)“. Sie zählen immer als Ausgabe (ab 1.39.0 auch ohne Händler,
+  `_paypal_ausgabe.fuer` „“) und stehen in der Übersicht nur unter `fremd`. Namen: `anpassungen.paypal_konten` (Dienst `paypal_konto`). In
   `buchungen.kurz` als `paypal_fremd`, Übersicht `paypal_paare.fremd`, Karte `_paypalFremd`. Test:
   `tests/test_paypal_fremd.py` (erfundene Daten).
 - Ende eines Vertrags (ab 1.24, `vertraege._ende_anwenden`, aus `anpassen` mit `stand`): `anpassungen.vertraege[id].beendet`

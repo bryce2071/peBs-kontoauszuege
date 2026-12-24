@@ -50,12 +50,19 @@ def test_zufaellig_gleicher_betrag_wird_kein_paar():
     assert not b["fg:F1"]["_umbuchung"]
 
 
-def test_ohne_haendler_bleibt_umbuchung():
-    roh = _roh()
-    roh.append(_ab(21, 33.0, "", "FX", "MD-FREMD", "2222"))
+def test_ohne_haendler_zaehlt_nur_beim_anderen_konto_als_ausgabe():
+    """Ab 1.39.0: Geld an Personen oder Raten – beim anderen PayPal-Konto die einzige Spur, beim eigenen Umbuchung."""
+    roh = [*_roh(), _ab(21, 33.0, "", "FX", "MD-FREMD", "2222"), _ab(21, 44.0, "", "EX", "MD-EIGEN", "1111"),
+           _ab(22, 35.0, "PayPal (Europe) S.a r.l.", "FP", "MD-FREMD", "2222")]
     erg, b = _lauf(roh)
-    assert b["fg:FX"]["_paypal_fremd"] and b["fg:FX"]["_umbuchung"]
-    assert erg["pruefungen"]["paypal_paare"]["fremd"][0]["summe_umbuchung"] == 33.0
+    x, k = bu.kurz(b["fg:FX"]), erg["pruefungen"]["paypal_paare"]
+    assert not x["umbuchung"] and x["paypal_ausgabe"] and x["paypal_bleibt"] is None and x["paypal_fuer"] == ""
+    assert not b["fg:FP"]["_umbuchung"] and b["fg:FP"]["_paypal_ausgabe"]["fuer"] == ""
+    assert b["fg:EX"]["_umbuchung"] and b["fg:EX"]["_paypal_bleibt"] == {"grund": "paypal"}
+    assert k["fremd"][0]["umbuchung"] == 0 and k["ausgabe"] == 0 and k["bleibt"] == 1
+    # eine eigene Angabe geht vor
+    erg, b = _lauf(roh, {"buchungen": {"fg:FX": {"umbuchung": True}}})
+    assert b["fg:FX"]["_umbuchung"] and erg["pruefungen"]["paypal_paare"]["fremd"][0]["summe_umbuchung"] == 33.0
 
 
 def test_nicht_ohne_eigenes_mandat_und_nicht_bei_wenigen():

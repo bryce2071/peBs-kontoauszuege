@@ -96,7 +96,8 @@ vielen Auswertungen, Gegenprüfungen, Diagrammen und Vorschlägen.
 - **Anderes PayPal-Konto** (ab 1.38): Bucht neben dem PayPal-Konto aus dem Export noch ein zweites vom selben Bankkonto
   ab (z. B. das des Partners), schreibt Finanzguru dessen Zahlungen dem eigenen zu. Die Integration erkennt es am
   SEPA-Mandat (mindestens 10 Abbuchungen, höchstens 5 % passen zu Zahlungen im eigenen PayPal-Konto) und nennt als
-  Empfänger „PayPal (anderes PayPal-Konto)“. Namen dafür im Tab „Prüfungen“ (Dienst `pebs_kontoauszuege.paypal_konto`).
+  Empfänger „PayPal (anderes PayPal-Konto)“. Diese Abbuchungen zählen als
+  Ausgabe, ab 1.39 auch ohne Händler (Geld an Personen, Raten). Namen dafür im Tab „Prüfungen“ (Dienst `pebs_kontoauszuege.paypal_konto`).
 - **PayPal zählt einmal** (ab 1.20): Bezahlt PayPal mit der Kreditkarte oder per Lastschrift vom Girokonto, steht ein
   Einkauf zweimal im Export – als Zahlung im PayPal-Konto und als Abbuchung bei Karte oder Bank. Finanzguru markiert
   die Abbuchung meist als Umbuchung, aber nicht immer. Die Integration verbindet beide bei gleichem Betrag, höchstens
