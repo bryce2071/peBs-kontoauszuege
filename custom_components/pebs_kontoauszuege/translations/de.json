@@ -162,6 +162,10 @@
         "bestellung": {
           "name": "Bestellung",
           "description": "Amazon & Co. und Google: mit = einer Bestellung aus peBs Bestellliste oder einem Google-Beleg aus dem Postfach zugeordnet, ohne = Einkauf ohne passende Bestellung bzw. Google-Buchung ohne Beleg; google bzw. google_ohne = nur Zahlungen an Google mit bzw. ohne Beleg (ohne Umbuchungen)."
+        },
+        "zweck": {
+          "name": "Zweck",
+          "description": "unklar = nur Buchungen, bei denen weder die Bank noch ein Beleg, Vertrag oder die Kategorie sagt, wofür sie waren."
         }
       }
     },

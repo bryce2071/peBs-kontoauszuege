@@ -9,6 +9,7 @@ from collections import Counter
 from typing import Any
 
 from .finanzguru import ohne_iban
+from . import zweck
 from .hilfen import kurz_id, monat, monate_zwischen, r2, text_norm
 from .verbund import deutung
 
@@ -320,6 +321,8 @@ def _passt(b: dict[str, Any], f: dict[str, Any], woerter: list[tuple[bool, str, 
         return False
     if not f.get("umbuchungen", True) and b.get("_umbuchung"):
         return False
+    if f.get("zweck") == "unklar" and zweck.fund(b)["art"] != "unklar":
+        return False
     if f.get("beleg") == "mit" and not b.get("_belege") or f.get("beleg") == "ohne" and b.get("_belege"):
         return False
     # Amazon & Co.: mit = einer Bestellung aus peBs Bestellliste zugeordnet, ohne = Einkauf ohne passende Bestellung;
@@ -348,7 +351,8 @@ def _passt(b: dict[str, Any], f: dict[str, Any], woerter: list[tuple[bool, str, 
         pp = b.get("_paypal_beleg") or {}  # ab 1.40.0: Händler, Artikel und Mitteilung aus dem PayPal-Beleg
         artikel += " ".join(["", *(str(pp.get(k) or "") for k in ("haendler", "artikel", "mitteilung", "nr", "code")),
                              *((pp.get("kauf") or {}).get("artikel") or []),
-                             *(str((b.get("_haendler_beleg") or {}).get(k) or "") for k in ("artikel", "nr"))])
+                             *(str((b.get("_haendler_beleg") or {}).get(k) or "") for k in ("artikel", "nr")),
+                             zweck.such_text(b)])
         text = text_norm(f"{b.get('gegenpartei')} {b.get('_name_eigen') or ''} {b.get('zweck')} {b.get('_haupt')} "
                          f"{b.get('_unter')} {b.get('notiz')} {b.get('_notiz')} {b.get('konto')} {b.get('tags')} "
                          f"{belege} {artikel} {b['betrag']:.2f}".replace(".", ","))
@@ -414,6 +418,8 @@ def kurz(b: dict[str, Any]) -> dict[str, Any]:
             "paypal_ohne_beleg": bool(b.get("_paypal_ohne_beleg")),
             # ab 1.41.0: was GitHub laut eigener Mail abgerechnet hat (haendler_belege.py)
             "haendler_beleg": dict(b["_haendler_beleg"]) if b.get("_haendler_beleg") else None,
+            # ab 1.43.0: wofür die Buchung war {art, text, quelle, grund} – auch wenn die Bank nichts nennt (zweck.py)
+            "zweck_fund": dict(zweck.fund(b)),
             # Kassenzettel aus peBs Einkäufe (ab 1.26.0): Bon an der Kartenzahlung, Teile nach Kategorien
             "einkauf": dict(b["_einkauf"]) if b.get("_einkauf") else None,
             "bon_teil": dict(b["_bon_teil"]) if b.get("_bon_teil") else None,

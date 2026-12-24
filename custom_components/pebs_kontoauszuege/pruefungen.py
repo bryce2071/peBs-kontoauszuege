@@ -458,3 +458,23 @@ SCHWERE = {"hoch": 0, "mittel": 1, "info": 2}
 def sortieren(hinweise: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return sorted(hinweise, key=lambda h: (not h.get("offen", True), SCHWERE.get(h["schwere"], 3),
                                            -(abs(h.get("betrag") or 0))))
+
+
+def zweck_unklar(buchungen: list[dict[str, Any]], stand: str) -> list[dict[str, Any]]:
+    """Ab 1.43.0: je Monat (laufender und voriger) ein Hinweis mit den Buchungen, deren Zweck sich nicht finden ließ."""
+    aus = []
+    for m in (monat(stand), monat_plus(monat(stand), -1)):
+        liste = [b for b in buchungen if b["datum"][:7] == m and not b.get("_bon_teil") and not b.get("_umbuchung")
+                 and (b.get("_zweck_fund") or {}).get("art") == "unklar"]
+        if not liste:
+            continue
+        liste.sort(key=lambda b: (-abs(b["betrag"]), b["uid"]))
+        namen = ", ".join(f"{b.get('_paypal_fuer') or b.get('_name') or b.get('gegenpartei') or 'ohne Namen'} "
+                          f"({eur(abs(b['betrag']))})" for b in liste[:4])
+        aus.append(_h("zweck_unklar", m, "info", "Prüfung",
+                      f"Zweck unklar: {len(liste)} {'Buchung' if len(liste) == 1 else 'Buchungen'} im {monatsname(m)}",
+                      f"Weder die Bank noch ein Beleg sagt, wofür {'sie war' if len(liste) == 1 else 'sie waren'}: {namen}"
+                      f"{' und weitere' if len(liste) > 4 else ''}. Weißt du es, trag es bei der Buchung unter „Notiz“ ein – "
+                      "dann steht es dort als Zweck.",
+                      datum=max(b["datum"] for b in liste), filter={"ids": [b["uid"] for b in liste]}))
+    return aus

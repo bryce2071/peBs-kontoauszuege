@@ -6,7 +6,7 @@ from typing import Any
 
 DOMAIN = "pebs_kontoauszuege"
 NAME = "peBs Kontoauszüge"
-VERSION = "1.42.0"
+VERSION = "1.43.0"
 REPO = "https://github.com/bryce2071/peBs-kontoauszuege"
 
 # Ändert sich das Lesen des Exports so, dass alte Ergebnisse falsch wären: erhöhen → alle Exporte neu lesen
@@ -58,7 +58,7 @@ GOOGLE_WARTEN_S = 25  # so lange wartet der Dienst mit „warten“ nicht – da
 # PayPal-Belege (ab 1.40.0, paypal_belege.py): gleicher Weg, eigener Abruf – auch mit peBs Google Play
 PAYPAL_START_S = 420  # nach dem Abruf der Google-Belege
 PAYPAL_RUNDEN = 40  # Abrufe je Lauf (je GOOGLE_PAKET Mails)
-PAYPAL_TEXT = 3500  # Zeichen je Mail
+PAYPAL_TEXT = 6000  # Zeichen je Mail
 # peBs Google Play (ab 1.19): liest selbst alle Mails von Google Play – ist sie eingerichtet, kommen die Belege von dort
 # (Dienst „kaeufe“, nach neuen Belegen das Ereignis) und diese Integration liest das Postfach nicht mehr selbst
 # peBs Einkäufe (ab 1.26.0): Kassenzettel mit Positionen – Bon ↔ Kartenzahlung, Buchung nach Kategorien aufteilen

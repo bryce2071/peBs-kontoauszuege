@@ -11,7 +11,7 @@
  */
 (() => {
   const TAG = "pebs-kontoauszuege-karte";
-  const VERSION = "1.42.0";
+  const VERSION = "1.43.0";
   if (customElements.get(TAG)) return;
   const DOMAIN = "pebs_kontoauszuege";
   const HERKUNFT = "peBs Kontoauszüge";
@@ -523,6 +523,8 @@
     .zeile .bu { text-align:right; font-size:.76rem; color:var(--secondary-text-color); white-space:nowrap; }
     .zeile .u.zt { display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; white-space:normal; word-break:break-word; margin-top:1px; }
     .zeile .u.zt.ganz { display:block; }
+    .zeile .u.bankt { font-size:.72rem; display:-webkit-box; -webkit-line-clamp:1; -webkit-box-orient:vertical; overflow:hidden; white-space:normal; word-break:break-all; }
+    .zeile .u.bankt.ganz { display:block; word-break:break-word; }
     .zeile .u.zt, .h-details .h-text { font-size:.84rem; font-weight:500; color:var(--info-color, #039be5); color:color-mix(in srgb, var(--info-color, #039be5) 70%, var(--primary-text-color, #212121)); }
     .zeile .u.zt.fehlt, .h-details .h-text.fehlt { color:${ROT}; }
     .zeile .u .technik, .h-details .technik { font-size:.72rem; font-weight:400; color:var(--secondary-text-color); }
@@ -3068,7 +3070,7 @@
       this._tab = "uebersicht";
       // ids, vertraege, gebuehren, auswertung und hinweis kommen nur über „Buchungen“ unter einem Hinweis; von/bis
       // (Zeitraum „eigen“) auch von dort, ab 1.30 auch selbst gewählt – mit Betrag ± Abweichung und Empfänger
-      this._f = { suche: "", konto: "", kategorie: "", richtung: "", zeitraum: "12m", seite: 1, sortierung: "datum_ab", vertrag: "", steuer: "", beleg: "", bestellung: "", einkauf: "", ids: null, vertraege: null, gebuehren: false, auswertung: false, von: "", bis: "", betrag: "", abweichung: "", empfaenger: "", hinweis: "", umb: false }; // umb: Umbuchungen aufgeklappt (Standard zu)
+      this._f = { suche: "", konto: "", kategorie: "", richtung: "", zeitraum: "12m", seite: 1, sortierung: "datum_ab", vertrag: "", steuer: "", beleg: "", bestellung: "", einkauf: "", zweck: "", ids: null, vertraege: null, gebuehren: false, auswertung: false, von: "", bis: "", betrag: "", abweichung: "", empfaenger: "", hinweis: "", umb: false }; // umb: Umbuchungen aufgeklappt (Standard zu)
       this._proSeiteJetzt = null; // in dieser Ansicht gewählt; sonst gilt der gespeicherte Standard
       this._zeitraum = "12m";
       this._offen = new Set();
@@ -3367,7 +3369,7 @@
 
     // Filter der Buchungsliste neu setzen: alles leer bzw. Vorgabe, außer werte (die Sortierung bleibt)
     _filterSetzen(werte) {
-      Object.assign(this._f, { suche: "", konto: "", kategorie: "", richtung: "", vertrag: "", steuer: "", beleg: "", bestellung: "", einkauf: "", ids: null, vertraege: null, gebuehren: false, auswertung: false, von: "", bis: "", betrag: "", abweichung: "", empfaenger: "", hinweis: "", umb: false, seite: 1, zeitraum: "12m" }, werte);
+      Object.assign(this._f, { suche: "", konto: "", kategorie: "", richtung: "", vertrag: "", steuer: "", beleg: "", bestellung: "", einkauf: "", zweck: "", ids: null, vertraege: null, gebuehren: false, auswertung: false, von: "", bis: "", betrag: "", abweichung: "", empfaenger: "", hinweis: "", umb: false, seite: 1, zeitraum: "12m" }, werte);
     }
 
     /* Zeitraum gewählt. „Eigener Zeitraum …“ (ab 1.30) zeigt darunter Von/Bis, Betrag ± Abweichung und Empfänger.
@@ -3749,7 +3751,7 @@
 
     _filterDaten() {
       const f = this._f;
-      const d = { suche: f.suche || null, konto: f.konto || null, kategorie: f.kategorie || null, richtung: f.richtung || null, vertrag: f.vertrag || null, steuer: f.steuer || null, beleg: f.beleg || null, bestellung: f.bestellung || null, einkauf: f.einkauf || null, sortierung: f.sortierung, ids: Array.isArray(f.ids) ? f.ids : null, vertraege: Array.isArray(f.vertraege) ? f.vertraege : null, gebuehren: f.gebuehren ? true : null, auswertung: f.auswertung ? true : null, umbuchungen: f.umb || this._umbImmer() ? null : false };
+      const d = { suche: f.suche || null, konto: f.konto || null, kategorie: f.kategorie || null, richtung: f.richtung || null, vertrag: f.vertrag || null, steuer: f.steuer || null, beleg: f.beleg || null, bestellung: f.bestellung || null, einkauf: f.einkauf || null, zweck: f.zweck || null, sortierung: f.sortierung, ids: Array.isArray(f.ids) ? f.ids : null, vertraege: Array.isArray(f.vertraege) ? f.vertraege : null, gebuehren: f.gebuehren ? true : null, auswertung: f.auswertung ? true : null, umbuchungen: f.umb || this._umbImmer() ? null : false };
       const g = this._zeitraumGrenzen(f.zeitraum);
       d.von = g.von || null;
       d.bis = g.bis || null;
@@ -4003,6 +4005,7 @@
         "<b>Einkäufe sind keine Verträge (neu in 1.34):</b> Zahlungen für lauter verschiedene Bestellungen gelten nicht mehr als Vertrag, auch wenn Betrag und Abstand zufällig passen – etwa fünf Amazon-Käufe zu je rund 17 € alle zwei Monate (laut Bestellliste jedes Mal andere Artikel) oder Lastschriften mit jedes Mal neuer Bestellnummer und verschiedenen Beträgen. Das Lastschrift-Mandat des Händlers allein macht bei Bestellungen keinen Vertrag mehr. Ein Spar-Abo mit immer demselben Artikel und Mitgliedsbeiträge wie Prime bleiben Verträge.",
         "<b>Claude antworten und abhaken lassen (neu in 1.33):</b> Unter der letzten Antwort von Claude steht <b>Antworten</b> – das Feld öffnet sich genau dort, du musst nirgends hinspringen. Schreibst du bei einem offenen Hinweis, dass die Sache für dich erledigt oder in Ordnung ist („passt so“, „hab ich gesehen“), hakt Claude den Hinweis selbst ab, dazu offene Hinweise derselben Art mit genau demselben Titel (z. B. zwei Abos, die beide gleich teurer wurden). Unter der Antwort steht dann „… als erledigt markiert – von Claude“ mit <b>Rückgängig</b>, der Hinweis steht unter „Erledigt und ignoriert“ mit der Marke „erledigt · von Claude“, und die Rückfrage gilt auch im peBs Assistenten als gelesen. Ist eine Frage offen oder etwas unklar, hakt Claude nichts ab. Braucht peBs Assistent ab 1.68.0; mit der Zentrale (peBs-Verbund) gilt das Abhaken auch dort, wo dieselbe Sache steht.",
         "<b>PayPal-Belege aus dem Postfach (neu in 1.40):</b> PayPal schickt zu fast jeder Zahlung eine Mail. Diese Integration liest sie über den peBs Assistenten (nur lesend) und schreibt an die Buchung, wofür sie war: Händler, Artikel, Rate mit offenem Rest und dem Kauf dahinter, Mitteilung bei Geld an Personen. Stand und „Jetzt holen“ im Tab „Import &amp; Hilfe“.",
+        "<b>Zweck unklar? (neu in 1.43):</b> Oft nennt die Bank nur den Laden, eine Nummer oder nichts. Dann sucht die Karte selbst, wofür die Buchung war: deine Notiz, Belege (Google, peBs Bestellliste, Bestellbestätigungen von Amazon, PayPal, GitHub, Kassenzettel, Rechnungen), der Name der Buchung, der erkannte Vertrag und zuletzt die Kategorie. Das steht farbig unter dem Empfänger, dahinter klein die Quelle, darunter grau der Text der Bank. „laut Kategorie“ heißt: Nur die Art ist bekannt, nicht was gekauft wurde. Findet sich nichts, steht „Zweck unklar“ mit dem Grund in Rot da. Weißt du es, trag es unter „Notiz“ ein und speichere – dann steht es dort. Alle unklaren zeigt der Filter „nur Zweck unklar“ und der Tab „Prüfungen“ (Wofür waren die Buchungen?); dazu kommt dort je Monat ein Hinweis.",
         "<b>GitHub: wofür die Zahlung war (neu in 1.41):</b> Kontoauszug und PayPal nennen nur „GitHub“. Was bezahlt wurde (z. B. das Sponsoring eines Projekts oder ein Abo), steht in der Mail „Payment Receipt“ von GitHub. Sie kommt über den peBs Assistenten aus deinem Postfach – ein Login bei GitHub ist nicht nötig. Der Posten steht mit dem Brief-Symbol unter der Buchung und lässt sich suchen. GitHub rechnet in Dollar ab, deshalb wird über Datum und einen passenden Kurs zugeordnet. Fehlt die Mail eines Monats, steht dort der Posten der Monate davor und danach mit dem Zusatz „vermutlich“. Geholt wird mit den PayPal-Belegen (alle 3 Stunden oder „Jetzt holen“ im Tab „Import &amp; Hilfe“).",
         "<b>Anderes PayPal-Konto (neu in 1.38):</b> Bucht noch ein PayPal-Konto von deinem Bankkonto ab (z. B. das deines Partners), schreibt Finanzguru auch dessen Zahlungen deinem PayPal-Konto zu – in deinen PayPal-Aktivitäten findest du sie dann nicht. Die Integration erkennt das jetzt am SEPA-Mandat und schreibt „PayPal (anderes PayPal-Konto)“ dazu. Einen Namen dafür vergibst du im Tab „Prüfungen“.",
         "<b>Datum mit Jahr (neu in 1.36.1):</b> Ein Datum ohne Jahr ist immer aus diesem Jahr. Liegt es in einem anderen Jahr, steht das Jahr dabei – an den Verträgen („beendet · zuletzt 15.11.2025“, „nächste 03.01.2027“, „gekündigt zum …“), bei „Nächste Abbuchung“, „tiefster Stand“ und an PayPal-Zahlungen; unter den Diagrammen kurz („12.03.25“), im Kalender trägt der Januar das Jahr. Bisher fehlte es immer, und ein Tag aus dem Vorjahr sah aus wie einer von diesem Jahr.",
@@ -4022,6 +4025,7 @@
           "Diagramme: Einnahmen und Ausgaben je Monat, Kontostände im Verlauf, Ausgaben diesen Monat und die Prognose des Girokontos für 90 Tage aus den erwarteten Buchungen. Ein Tipp auf einen Balken, Punkt oder Ring zeigt die Werte in einem Zettel zum Markieren und Kopieren.",
         ],
         buchungen: [
+          "<b>Zweck unklar? (neu in 1.43):</b> Oft nennt die Bank nur den Laden, eine Nummer oder nichts. Dann sucht die Karte selbst, wofür die Buchung war: deine Notiz, Belege (Google, peBs Bestellliste, Bestellbestätigungen von Amazon, PayPal, GitHub, Kassenzettel, Rechnungen), der Name der Buchung, der erkannte Vertrag und zuletzt die Kategorie. Das steht farbig unter dem Empfänger, dahinter klein die Quelle, darunter grau der Text der Bank. „laut Kategorie“ heißt: Nur die Art ist bekannt, nicht was gekauft wurde. Findet sich nichts, steht „Zweck unklar“ mit dem Grund in Rot da. Weißt du es, trag es unter „Notiz“ ein und speichere – dann steht es dort. Alle unklaren zeigt der Filter „nur Zweck unklar“ und der Tab „Prüfungen“ (Wofür waren die Buchungen?); dazu kommt dort je Monat ein Hinweis.",
           "<b>Empfänger und Verwendungszweck immer sichtbar (neu in 1.42):</b> Bei jeder Buchung steht der Empfänger (bei Geldeingang der Absender) fett in einer eigenen Zeile, darunter farbig der Verwendungszweck. Nummern ohne Aussage, z. B. vom Kartenterminal, stehen klein und grau dahinter. Hat die Bank keinen Verwendungszweck geliefert, steht das in Rot da. Bei Kartenzahlungen liefert die Bank nur Laden, Ort und Uhrzeit. Aufgeklappt steht alles ganz da, mit Kopier-Symbol.",
           "Die Suche findet Händler, eigene Namen, Verwendungszweck, Beträge und den Titel zugeordneter Rechnungen; mit -wort schließt du etwas aus. „In den Kontoauszügen ansehen“ im peBs Assistenten springt hierher und sucht die Zahlung gleich (alle Zeiträume). Filter nach Konto, Kategorie, Einnahmen oder Ausgaben und Zeitraum, dazu die Sortierung; „Filter zurücksetzen“ hebt sie auf.",
           "<b>Eigener Zeitraum mit Betrag und Empfänger (neu in 1.30):</b> In der Zeitraum-Auswahl ganz unten „Eigener Zeitraum …“ wählen. Darunter stehen dann <b>Von</b> und <b>Bis</b> – zuerst mit dem bisher gewählten Zeitraum bis heute, die Liste bleibt also gleich, bis du ein Datum änderst – und, wenn du willst, <b>Betrag</b>, <b>± Abweichung</b> und <b>Empfänger</b>. Leere Felder grenzen nichts ein; ohne Von und Bis sucht die Karte in allen Buchungen. Liegt Von nach Bis, werden beide getauscht.<ul><li><b>Betrag</b> ohne Vorzeichen, für Abbuchungen und Gutschriften (mit „nur Abbuchungen“ eingrenzen): 49,90 mit ± 5 findet alles von 44,90 € bis 54,90 €, ohne Abweichung genau 49,90 €. Komma oder Punkt gehen beide, „1.500“ sind 1.500 €.</li><li><b>Empfänger</b> sucht nur im Namen – Gegenpartei, eigener Name und bei PayPal der Händler –, nicht im Verwendungszweck (dafür ist die Suche oben da). Bei Gutschriften ist es der Absender. Beim Tippen schlägt die Karte Namen aus deinen Buchungen vor (die häufigsten zuerst); Wörter gelten wie in der Suche – kurze nur am Wortanfang, mit -wort ausschließen. Zahlungen über PayPal findest du auf beiden Seiten: die Zahlung im PayPal-Konto und die Abbuchung bei Bank oder Karte dafür (unter „Umbuchungen“, zugeklappt).</li><li>Die Zeile darunter zeigt, wonach gerade gesucht wird – ein unlesbarer Betrag steht dort rot, das Feld ist rot umrandet.</li><li>Betrag und Empfänger gelten nur, solange „Eigener Zeitraum“ gewählt ist. Wählst du zwischendurch einen anderen Zeitraum, bleiben die Angaben gemerkt und kommen mit „Eigener Zeitraum“ zurück; „Filter zurücksetzen“ löscht sie.</li></ul>",
@@ -4048,6 +4052,7 @@
         ],
         auszug: [
           "Der Monatsauszug eines Kontos mit laufendem Kontostand – wie ein Kontoauszug der Bank.",
+          "<b>Zweck unklar? (neu in 1.43):</b> Oft nennt die Bank nur den Laden, eine Nummer oder nichts. Dann sucht die Karte selbst, wofür die Buchung war: deine Notiz, Belege (Google, peBs Bestellliste, Bestellbestätigungen von Amazon, PayPal, GitHub, Kassenzettel, Rechnungen), der Name der Buchung, der erkannte Vertrag und zuletzt die Kategorie. Das steht farbig unter dem Empfänger, dahinter klein die Quelle, darunter grau der Text der Bank. „laut Kategorie“ heißt: Nur die Art ist bekannt, nicht was gekauft wurde. Findet sich nichts, steht „Zweck unklar“ mit dem Grund in Rot da. Weißt du es, trag es unter „Notiz“ ein und speichere – dann steht es dort. Alle unklaren zeigt der Filter „nur Zweck unklar“ und der Tab „Prüfungen“ (Wofür waren die Buchungen?); dazu kommt dort je Monat ein Hinweis.",
           "<b>Empfänger und Verwendungszweck immer sichtbar (neu in 1.42):</b> Bei jeder Buchung steht der Empfänger (bei Geldeingang der Absender) fett in einer eigenen Zeile, darunter farbig der Verwendungszweck. Nummern ohne Aussage, z. B. vom Kartenterminal, stehen klein und grau dahinter. Hat die Bank keinen Verwendungszweck geliefert, steht das in Rot da. Bei Kartenzahlungen liefert die Bank nur Laden, Ort und Uhrzeit. Aufgeklappt steht alles ganz da, mit Kopier-Symbol.",
           "<b>Unterschied zu „Buchungen“:</b> Der <b>Auszug</b> ist das Blatt der Bank – ein Monat vom ersten bis zum letzten Tag, mit laufendem Kontostand und allen Umbuchungen, gut zum Vergleichen und Ablegen. <b>Buchungen</b> ist zum Suchen und Auswerten – alle Konten über beliebige Zeiträume, mit Filtern und Summen, neueste zuerst. Es sind dieselben Buchungen.",
           "<b>Alle Konten in einer Liste (neu in 1.37):</b> In der Kontoauswahl ganz oben „Alle Konten“ wählen. Dann stehen alle Buchungen des Monats untereinander, nach Tag sortiert; an jeder steht das <b>Konto als farbige Marke</b>, und „Stand“ ist der Stand dieses Kontos nach der Buchung. Umbuchungen stehen grau darin, zählen bei Gutschriften, Abbuchungen und Saldo aber nicht mit – sonst zählte Geld zwischen deinen eigenen Konten doppelt. Anfangs- und Endstand gibt es nur beim einzelnen Konto.",
@@ -4332,7 +4337,7 @@
             const best = b.bestellung && (b.bestellung.artikel || []).length ? `<div class="klein">Bestellung: ${esc(b.bestellung.artikel.join(", "))}${b.bestellung.nr ? ` (${esc(b.bestellung.nr)})` : ""}</div>` : "";
             const nr = b.bestellnr && b.bestellnr_fremd ? `<div class="klein warn">Bestellnummer ${esc(b.bestellnr)} steht nicht in deiner Bestellliste</div>` : "";
             const belege = (b.belege || []).map((x) => `<div class="klein">Beleg: ${esc(x.titel || x.art || "Dokument")}</div>`).join("");
-            return `<div class="h-buchung"><div><b>${datum(b.datum)}</b> · ${esc(b.konto)} · <b class="${b.betrag < 0 ? "minus" : "plus"}">${eur(b.betrag)}</b>${b.deutung ? ` · ${esc(b.deutung)}` : ""}</div><div>${b.betrag > 0 ? "Absender" : "Empfänger"}: <b>${esc(b.empfaenger || b.gegenpartei || "nicht angegeben")}</b></div><div class="h-text${zt.text ? "" : " fehlt"}">${esc(zt.text || "Kein Verwendungszweck angegeben")}${zt.technik ? ` <span class="technik">${esc(zt.technik)}</span>` : ""}</div>${sepa ? `<div class="klein">${sepa}</div>` : ""}${nr}${best}${belege}</div>`;
+            return `<div class="h-buchung"><div><b>${datum(b.datum)}</b> · ${esc(b.konto)} · <b class="${b.betrag < 0 ? "minus" : "plus"}">${eur(b.betrag)}</b>${b.deutung ? ` · ${esc(b.deutung)}` : ""}</div><div>${b.betrag > 0 ? "Absender" : "Empfänger"}: <b>${esc(b.empfaenger || b.gegenpartei || "nicht angegeben")}</b></div>${b.zweck_fund?.text ? `<div class="h-text">${esc(b.zweck_fund.text)} <span class="technik">${esc(b.zweck_fund.quelle)}</span></div>` : ""}<div class="${b.zweck_fund?.text ? "klein" : `h-text${zt.text ? "" : " fehlt"}`}">${esc(zt.text || "Kein Verwendungszweck angegeben")}${zt.technik ? ` <span class="technik">${esc(zt.technik)}</span>` : ""}</div>${sepa ? `<div class="klein">${sepa}</div>` : ""}${nr}${best}${belege}</div>`;
           }).join("") || `<div class="klein">Keine Buchungen gefunden.</div>`;
           if (st.anzahl > (st.liste || []).length) buch += `<div class="klein">… und ${st.anzahl - st.liste.length} weitere – „Buchungen“ zeigt alle.</div>`;
         }
@@ -4473,6 +4478,7 @@
           <select data-filter="kategorie"><option value="">Alle Kategorien</option>${kats}</select>
           <select data-filter="richtung"><option value="">Ein- und Ausgänge</option><option value="aus" ${f.richtung === "aus" ? "selected" : ""}>nur Abbuchungen</option><option value="ein" ${f.richtung === "ein" ? "selected" : ""}>nur Gutschriften</option></select>
           ${this._bestellFilter()}
+          ${d.pruefungen?.zweck || f.zweck ? `<select data-filter="zweck"><option value="">Mit und ohne Zweck</option><option value="unklar" ${f.zweck === "unklar" ? "selected" : ""}>nur Zweck unklar</option></select>` : ""}
           ${d.einkaeufe?.zugeordnet || f.einkauf ? `<select data-filter="einkauf"><option value="">Mit und ohne Kassenzettel</option><option value="mit" ${f.einkauf === "mit" ? "selected" : ""}>nur mit Kassenzettel</option></select>` : ""}
           ${d.anpassungen?.belege || f.beleg ? `<select data-filter="beleg"><option value="">Mit und ohne Rechnung</option><option value="mit" ${f.beleg === "mit" ? "selected" : ""}>nur mit Rechnung</option><option value="ohne" ${f.beleg === "ohne" ? "selected" : ""}>nur ohne Rechnung</option></select>` : ""}
           <select data-filter="zeitraum">${zeitraeume.map(([k, n]) => `<option value="${k}" ${f.zeitraum === k ? "selected" : ""}>${n}</option>`).join("")}</select>
@@ -4583,8 +4589,19 @@
 
     // Verwendungszweck farbig in eigener Zeile (ab 1.42), technische Nummern grau dahinter; fehlt er, steht das in Rot da.
     // Zugeklappt höchstens drei Zeilen, aufgeklappt ganz und mit Kopier-Symbol.
+    // Ab 1.43 steht zuerst, wofür die Buchung wirklich war (zweck_fund, zweck.py) mit Quelle, der Text der Bank darunter;
+    // findet sich nichts, steht „Zweck unklar“ mit Grund in Rot da.
     _zweckZeile(b, auf) {
       const { text, technik } = zweckTeile(b);
+      const fund = b.zweck_fund;
+      if (fund && (fund.text || fund.art === "unklar")) {
+        const bank = [text, technik].filter(Boolean).join(" ");
+        const oben = fund.art === "unklar"
+          ? `<div class="u zt fehlt${auf ? " ganz" : ""}">Zweck unklar${fund.grund ? ` <span class="technik">${esc(fund.grund)}</span>` : ""}</div>`
+          : `<div class="u zt${auf ? " ganz" : ""}" title="${esc(`${fund.text} (${fund.quelle})`)}">${esc(fund.text)} <span class="technik">${esc(fund.quelle)}</span></div>`;
+        const kop = auf && b.zweck ? ` <button class="kopie" data-aktion="kopieren|zweck|${esc(b.id)}" title="Text der Bank kopieren"><ha-icon icon="mdi:content-copy"></ha-icon></button>` : "";
+        return `${oben}${bank ? `<div class="u bankt${auf ? " ganz" : ""}" title="${esc(bank)}">Bank: ${esc(bank)}${kop}</div>` : ""}`;
+      }
       const grau = technik ? ` <span class="technik">${esc(technik)}</span>` : "";
       const kopie = auf && b.zweck ? ` <button class="kopie" data-aktion="kopieren|zweck|${esc(b.id)}" title="Verwendungszweck kopieren"><ha-icon icon="mdi:content-copy"></ha-icon></button>` : "";
       return `<div class="u zt${text ? "" : " fehlt"}${auf ? " ganz" : ""}" title="${esc(b.zweck || "")}">${text ? esc(text) : "Kein Verwendungszweck angegeben"}${grau}${kopie}</div>`;
@@ -4617,8 +4634,9 @@
       const katText = `${b.kategorie}${b.unterkategorie && b.unterkategorie !== b.kategorie ? `/${b.unterkategorie}` : ""}`;
       // Umbuchung (ab 1.23): Zeile grau und blass, Betrag in Klammern ohne Farbe – zählt in keiner Summe
       const umb = !!b.umbuchung;
+      const imZweck = b.zweck_fund?.art === "beleg"; // Artikel aus dem Beleg stehen schon in der Zweck-Zeile (ab 1.43)
       return `<div class="zeile klickbar${umb ? " umb" : ""}" data-aktion="umschalten|${esc(id)}">
-        <div><div class="n">${esc(name)}${b.name_eigen ? `<ha-icon class="eigen" icon="mdi:pencil-outline" title="${esc(`Eigener Name – im Export: ${original}`)}"></ha-icon>` : ""}${marken}</div><div class="u">${datum(b.datum)} · ${esc(b.kategorie)}${b.unterkategorie && b.unterkategorie !== b.kategorie ? ` / ${esc(b.unterkategorie)}` : ""}${mitKonto ? "" : ` · ${esc(b.konto)}`}</div>${this._empfaengerZeile(b)}${this._zweckZeile(b, auf)}${b.bestellung && (b.bestellung.artikel || []).length ? `<div class="u best"><ha-icon icon="mdi:cart-outline"></ha-icon>${esc(b.bestellung.artikel[0])}${b.bestellung.artikel.length + (b.bestellung.mehr || 0) > 1 ? ` <span class="klein">+${b.bestellung.artikel.length + (b.bestellung.mehr || 0) - 1}</span>` : ""}</div>` : ""}${b.google ? `<div class="u best"><ha-icon icon="${googleSymbol(b.google)}"></ha-icon>${esc(b.google.produkt || "Google")}${googleKurz(b.google) ? ` <span class="klein">· ${esc(googleKurz(b.google))}</span>` : ""}</div>` : b.google_ohne_beleg && !b.umbuchung ? `<div class="u best grau"><ha-icon icon="mdi:google"></ha-icon>kein Beleg im Postfach</div>` : ""}${this._ppBelegZeile(b)}${this._paarZeile(b)}${b.einkauf && (b.einkauf.artikel || []).length ? `<div class="u best"><ha-icon icon="mdi:receipt-text-outline"></ha-icon>${esc(b.einkauf.artikel[0])}${(b.einkauf.anzahl || 0) > 1 ? ` <span class="klein">+${b.einkauf.anzahl - 1}</span>` : ""}</div>` : ""}${b.bon_teil ? `<div class="u best grau"><ha-icon icon="mdi:call-split"></ha-icon>Teil ${esc(b.bon_teil.nr)} von ${esc(b.bon_teil.anzahl)} · Kassenzettel ${esc(b.bon_teil.haendler || "")}</div>` : ""}</div>
+        <div><div class="n">${esc(name)}${b.name_eigen ? `<ha-icon class="eigen" icon="mdi:pencil-outline" title="${esc(`Eigener Name – im Export: ${original}`)}"></ha-icon>` : ""}${marken}</div><div class="u">${datum(b.datum)} · ${esc(b.kategorie)}${b.unterkategorie && b.unterkategorie !== b.kategorie ? ` / ${esc(b.unterkategorie)}` : ""}${mitKonto ? "" : ` · ${esc(b.konto)}`}</div>${this._empfaengerZeile(b)}${this._zweckZeile(b, auf)}${!imZweck && b.bestellung && (b.bestellung.artikel || []).length ? `<div class="u best"><ha-icon icon="mdi:cart-outline"></ha-icon>${esc(b.bestellung.artikel[0])}${b.bestellung.artikel.length + (b.bestellung.mehr || 0) > 1 ? ` <span class="klein">+${b.bestellung.artikel.length + (b.bestellung.mehr || 0) - 1}</span>` : ""}</div>` : ""}${b.google && imZweck && !googleKurz(b.google) ? "" : b.google ? `<div class="u best"><ha-icon icon="${googleSymbol(b.google)}"></ha-icon>${esc(b.google.produkt || "Google")}${googleKurz(b.google) ? ` <span class="klein">· ${esc(googleKurz(b.google))}</span>` : ""}</div>` : b.google_ohne_beleg && !b.umbuchung ? `<div class="u best grau"><ha-icon icon="mdi:google"></ha-icon>kein Beleg im Postfach</div>` : ""}${imZweck && b.paypal_beleg?.art !== "rate" ? "" : this._ppBelegZeile(b)}${this._paarZeile(b)}${!imZweck && b.einkauf && (b.einkauf.artikel || []).length ? `<div class="u best"><ha-icon icon="mdi:receipt-text-outline"></ha-icon>${esc(b.einkauf.artikel[0])}${(b.einkauf.anzahl || 0) > 1 ? ` <span class="klein">+${b.einkauf.anzahl - 1}</span>` : ""}</div>` : ""}${b.bon_teil ? `<div class="u best grau"><ha-icon icon="mdi:call-split"></ha-icon>Teil ${esc(b.bon_teil.nr)} von ${esc(b.bon_teil.anzahl)} · Kassenzettel ${esc(b.bon_teil.haendler || "")}</div>` : ""}</div>
         <div><div class="b ${umb ? "umbb" : betragFarbe(b.betrag)}" ${umb ? `title="Umbuchung zwischen deinen Konten – zählt nicht mit"` : ""}>${umb ? `(${eurVz(b.betrag)})` : eurVz(b.betrag)}</div><div class="bu">${mitStand && ok(b.stand) ? `Stand ${eur(b.stand)}` : esc(b.umsatzart || "")}</div></div>
         ${auf ? `<div class="det" data-aktion="nichts">
           ${b.name_eigen ? `<div class="klein">Im Export: ${esc(original)}${fuerAlle ? " · eigener Name gilt für alle Buchungen davon" : ""}</div>` : ""}
@@ -4658,6 +4676,7 @@
       const betrag = ok(b.betrag) ? `${b.betrag < 0 ? "-" : "+"}${zahlF(Math.abs(b.betrag), 2)} €` : "";
       return [
         [datum(b.datum), b.name_eigen || original, betrag].filter(Boolean).join(" · "),
+        b.zweck_fund?.text ? `Zweck: ${b.zweck_fund.text} (${b.zweck_fund.quelle})` : "",
         b.zweck || "",
         this._sepaTeile(b).map(([n, w]) => `${n}: ${w}`).join(" · "),
         b.name_eigen && b.name_eigen !== original ? `Im Export: ${original}` : "",
@@ -4700,12 +4719,19 @@
       return `${h.haendler}: ${h.artikel}${h.zuordnung === "serie" ? " (vermutlich)" : ""}`;
     }
 
+    // Bestellbestätigung von Amazon (ab 1.43) – Bestellungen, die peBs Bestellliste nicht kennt
+    _hbAmazonHtml(h) {
+      const wie = { nummer: "über die Bestellnummer im Verwendungszweck", betrag: "über den Endbetrag", paar: "über die Zahlung im PayPal-Konto" }[h.zuordnung] || "";
+      return `<div class="bestellung"><div class="klein"><ha-icon icon="mdi:email-check-outline"></ha-icon> <b>Bestellung bei Amazon</b> · Nr. ${esc(h.nr || "")}</div><div class="klein">${esc(h.artikel)}</div><ul class="klein"><li>Bestellbestätigung vom ${datum(h.datum)}${ok(h.summe) ? `, zusammen ${eur(h.summe, 2)}` : ""} – zugeordnet ${wie}</li>${h.teil ? "<li>Diese Buchung ist ein Teil der Bestellung – welche Artikel genau, sagt Amazon nicht.</li>" : ""}</ul></div>`;
+    }
+
     _hbHtml(b) {
       const h = b.haendler_beleg;
       if (!h) return "";
       const woher = h.zuordnung === "serie"
         ? "Für diesen Monat liegt keine Mail von GitHub im Postfach. Der Posten stammt aus den Belegen davor und danach – beide sind gleich."
         : `Mail von ${esc(h.haendler)} vom ${datum(h.datum)}, abgerechnet ${zahlF(h.dollar, 2)} $ – ${h.zuordnung === "paar" ? "gehört zur Zahlung im PayPal-Konto, diese Buchung ist deren Abbuchung" : "zugeordnet über das Datum"}`;
+      if (h.haendler === "Amazon") return this._hbAmazonHtml(h);
       return `<div class="bestellung"><div class="klein"><ha-icon icon="mdi:email-check-outline"></ha-icon> <b>${esc(h.artikel)}</b></div><ul class="klein"><li>${woher}</li>${h.nr ? `<li>Transaktion ${esc(h.nr)}</li>` : ""}</ul><div class="klein">Selbst nachsehen oder kündigen: <a href="https://github.com/settings/billing" target="_blank" rel="noreferrer">GitHub-Abrechnung</a></div></div>`;
     }
 
@@ -5214,6 +5240,7 @@
         <div class="box klein">${ab.beide || 0} Verträge erkennen beide. ${(ab.nur_pebs || []).length} nur peBs, ${(ab.nur_finanzguru || []).length} nur Finanzguru.</div>
         ${(ab.nur_pebs || []).length ? `<div class="klein"><b>Nur von peBs erkannt:</b> ${ab.nur_pebs.map((v) => `${esc(v.name)} (${eur(v.betrag)} ${esc(v.zyklus)})`).join(", ")}</div>` : ""}
         ${(ab.nur_finanzguru || []).length ? `<div class="klein"><b>Nur Finanzguru:</b> ${ab.nur_finanzguru.map((v) => `${esc(v.name)} (${eur(v.betrag)} ${esc(v.zyklus)})`).join(", ")}</div>` : ""}
+        ${this._zweckAbschnitt(p.zweck)}
         ${this._paypalPaare(p.paypal_paare)}
         <h3><ha-icon icon="mdi:cash-refund"></ha-icon>Erstattungen und Gutschriften (12 Monate)</h3>${erst || `<div class="leer">Keine</div>`}
         <h3><ha-icon icon="mdi:tag-multiple-outline"></ha-icon>Kategorien</h3>
@@ -5221,6 +5248,26 @@
         ${regeln ? `<div style="margin-top:6px"><b class="klein">Eigene Regeln</b>${regeln}</div>` : `<div class="klein">Eigene Regeln entstehen beim Ändern einer Kategorie in der Buchungsliste („als Regel“).</div>`}
         <h3><ha-icon icon="mdi:rename-box"></ha-icon>Eigene Namen<span class="r">${(d.anpassungen?.namen || []).length || ""}</span></h3>
         ${namen || `<div class="klein">Namen für alle Buchungen einer Gegenpartei entstehen in der Buchungsliste: Buchung antippen, „Name (Überschrift)“ ändern und „Name für alle Buchungen von …“ anhaken. Namen einzelner Buchungen stehen nur dort.</div>`}`;
+    }
+
+    // Tab „Prüfungen“ (ab 1.43): Haben alle Buchungen einen wirklichen Zweck? Die unklaren je Empfänger (zweck.uebersicht)
+    _zweckAbschnitt(x) {
+      if (!x?.gesamt) return "";
+      const a = x.arten || {};
+      const klar = (a.beleg || 0) + (a.bank || 0) + (a.name || 0) + (a.vertrag || 0) + (a.notiz || 0);
+      const auf = this._offen.has("pr:zweck");
+      const zeilen = (x.gruppen || []).map((g, i) => `<div class="zeile klickbar" data-aktion="zweckzeigen|${i}"><div><div class="n">${esc(g.name)}</div><div class="u">${g.anzahl === 1 ? `eine Buchung am ${datum(g.von)}` : `${zahlF(g.anzahl)} Buchungen · ${datum(g.von)} – ${datum(g.bis)}`}</div></div><div class="b">${eur(g.summe, 2)}</div></div>`).join("");
+      return `<h3><ha-icon icon="mdi:help-circle-outline"></ha-icon>Wofür waren die Buchungen?<span class="r">${zahlF(x.unklar)} unklar</span></h3>
+        <div class="box klein">Von ${zahlF(x.gesamt)} Buchungen steht bei ${zahlF(klar)} der Zweck da (Bank, Beleg, Vertrag, Name oder deine Notiz). Bei ${zahlF(a.kategorie || 0)} nennt die Bank nur den Laden – dort steht die Kategorie, z. B. „Lebensmittel“.${a.umbuchung ? ` ${zahlF(a.umbuchung)} sind Umbuchungen.` : ""} <b>${zahlF(x.unklar)} bleiben unklar</b>, ${zahlF(x.unklar_12m)} davon seit ${datum(x.ab_12m)}. Weißt du es, trag es bei der Buchung unter „Notiz“ ein.
+          <div class="knoepfe"><button data-aktion="zweckzeigen|12m">Unklare der letzten 12 Monate</button><button data-aktion="zweckzeigen|alle">Alle unklaren</button>${zeilen ? `<button data-aktion="umschalten|pr:zweck">${auf ? "Empfänger zuklappen" : "Nach Empfänger"}</button>` : ""}</div></div>
+        ${auf ? `${zeilen}${x.gruppen_mehr ? `<div class="klein">… und ${zahlF(x.gruppen_mehr)} weitere Empfänger</div>` : ""}` : ""}`;
+    }
+
+    _a_zweckzeigen(was) {
+      const x = this._d?.pruefungen?.zweck || {};
+      const g = (x.gruppen || [])[Number(was)];
+      if (g) this._zuBuchungen({ zweck: "unklar", zeitraum: "eigen", von: g.von, bis: g.bis, empfaenger: g.name });
+      else this._zuBuchungen({ zweck: "unklar", zeitraum: was === "alle" ? "alle" : "12m" });
     }
 
     // Tab „Prüfungen“ (ab 1.20): Abbuchungen bei Karte oder Bank, die zu einer Zahlung im PayPal-Konto gehören

@@ -6,7 +6,7 @@ import re
 from typing import Any
 
 from . import auswertung, bestellungen, einkaeufe, google as google_belege, haendler_belege, paare, paypal_belege, pruefungen, verbund, \
-    vertraege, wissen
+    vertraege, wissen, zweck
 from .buchungen import aktiv, auszuege_liste, echt, empfaenger_namen, fuer_analyse, salden
 from .hilfen import name_norm, plus_tage, r2, tage, text_norm
 from .kategorien import (
@@ -348,6 +348,8 @@ def berechnen(bestand: dict[str, dict[str, Any]], kontext: dict[str, Any]) -> di
         if v:
             b["_vertrag"], b["_vertrag_name"] = v["id"], v["name"]
 
+    zweck.setzen(buchungen)  # ab 1.43.0: wofür war die Buchung – nach Belegen, Kategorien und Verträgen
+
     # Auswertungen
     s = salden(buchungen)
     konten = auswertung.konten(buchungen, s, stand)
@@ -367,7 +369,8 @@ def berechnen(bestand: dict[str, dict[str, Any]], kontext: dict[str, Any]) -> di
                 + pruefungen.luecken(s, stand)
                 + pruefungen.konto_hinweise(konten, monate, puffer, stand, prog)
                 + pruefungen.gebuehren(buchungen, stand)
-                + pruefungen.ausreisser(kat, buchungen, stand))
+                + pruefungen.ausreisser(kat, buchungen, stand)
+                + pruefungen.zweck_unklar(buchungen, stand))
     pruefungen.antworten_anwenden(hinweise, kontext.get("antworten") or {}, heute)
     hinweise = pruefungen.sortieren(hinweise)
     # peBs-Verbund (ab 1.32.0): Angaben unter dem Hinweis (Deutung, wessen Konto) und Bezüge für die Zentrale
@@ -448,6 +451,7 @@ def berechnen(bestand: dict[str, dict[str, Any]], kontext: dict[str, Any]) -> di
             "ohne_kontostand": [k["name"] for k in konten if k.get("kontostand") is None],
             "kategorie_quellen": _zaehlen(b["_kat_quelle"] for b in buchungen),
             "paypal_paare": paare.uebersicht(buchungen),
+            "zweck": zweck.uebersicht(buchungen, stand),
         },
         "steuer": auswertung.steuer(buchungen, stand),
         "erstattungen": auswertung.erstattungen(buchungen, stand),

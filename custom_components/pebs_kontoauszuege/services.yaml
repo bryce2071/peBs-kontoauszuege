@@ -107,6 +107,11 @@ buchungen:
             - "ohne"
             - "google"
             - "google_ohne"
+    zweck:
+      selector:
+        select:
+          options:
+            - "unklar"
     sortierung:
       selector:
         select:

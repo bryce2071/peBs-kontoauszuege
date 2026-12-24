@@ -162,6 +162,10 @@
         "bestellung": {
           "name": "Order",
           "description": "Amazon & co. and Google: mit = matched to an order from peBs Bestellliste or a Google receipt from the mailbox, ohne = purchase without a matching order or Google booking without a receipt; google or google_ohne = only payments to Google with or without a receipt (without transfers)."
+        },
+        "zweck": {
+          "name": "Purpose",
+          "description": "unklar = only bookings for which neither the bank nor a receipt, contract or category tells what they were for."
         }
       }
     },

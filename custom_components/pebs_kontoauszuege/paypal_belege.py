@@ -25,9 +25,9 @@ from .hilfen import tage, text_norm
 
 # Erhöhen, wenn gespeicherte Belege nach einer Änderung am Lesen falsch wären – dann wird alles neu gelesen
 LESER_VERSION = 1
-# Ab 1.41.0 kommen die Belege von GitHub mit (haendler_belege.py) – { } heißt in Gmail „eins davon“
+# Ab 1.41.0 kommen die Belege von GitHub (ab 1.43.0 auch Amazon) mit (haendler_belege.py) – { } heißt in Gmail „eins davon“
 SUCHE = {"suche": "{from:service@paypal.de from:service@paypal.com from:service@intl.paypal.com "
-                  f"({haendler_belege.SUCHE})}}",
+                  f"{haendler_belege.SUCHE}}}",
          "absender": ["paypal.de", "paypal.com", *haendler_belege.ABSENDER]}
 
 FENSTER = (-2, 5)  # Tage vom Beleg bis zur Buchung im PayPal-Konto

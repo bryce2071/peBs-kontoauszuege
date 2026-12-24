@@ -37,3 +37,45 @@ def test_zwei_verschiedene_am_selben_tag_bleiben_offen():
     b = [_b("a", "2026-05-18")]
     hb.anwenden(b, [hb.lesen(_mail("1", "2026-05-17")), hb.lesen(_mail("2", "2026-05-17", "Musterplan"))])
     assert "_haendler_beleg" not in b[0]
+
+
+def _amazon():
+    return {"uid": "9", "datum": "2026-05-10T10:00+02:00", "von": "Amazon.de <bestellbestaetigung@amazon.de>", "betreff": "x",
+            "text": """Bestellung # 301-1111111-1111111
+Bestellung # 301-2222222-2222222
+Guten Tag,
+Bestellnummer # 301-1111111-1111111
+Endbetrag:
+EUR 12,40
+Gewählte Zahlungsart:
+Bankeinzug
+Musterlampe rot
+Zustand: Neu
+Verkauft von: Muster
+EUR 12,40
+Bestellnummer # 301-2222222-2222222
+Endbetrag inkl. USt.:
+EUR 30,00
+2 x Musterkabel
+Verkauft von: Muster
+EUR 5,00
+Musterregal
+Zustand: Neu
+Verkauft von: Muster
+EUR 20,00
+Wenn du ein mobiles Gerät verwendest"""}
+
+
+def test_amazon_lesen_und_zuordnen():
+    x = hb.lesen(_amazon())
+    assert [(o["nr"][-1], o["summe"], [p[0] for p in o["posten"]]) for o in x["bestellungen"]] == [
+        ("1", 12.4, ["Musterlampe rot"]), ("2", 30.0, ["2 x Musterkabel", "Musterregal"])]
+    neu = hb.lesen({**_amazon(), "text": "Bestellung #\n301-3333333-3333333\nBestelldetails anzeigen\nMusterbuch...\n"
+                    "Verkauft von: Muster\nMenge: 1\nEUR 17,99\nEndbetrag inkl. USt.:\nEUR 16,99\nGewählte Zahlungsart:"})
+    assert neu["bestellungen"] == [{"nr": "301-3333333-3333333", "summe": 16.99, "posten": [["Musterbuch...", 17.99]]}]
+    b = [_b("a", "2026-05-12", -20.0, "Amazon", zweck="301-2222222-2222222 AMZN Mktp DE"),
+         _b("b", "2026-05-13", -12.4, "Amazon"), _b("c", "2026-05-13", -12.4, "Musterladen"),
+         _b("d", "2026-05-12", -7.0, "Amazon", zweck="301-9999999-9999999 AMZN")]
+    hb.anwenden(b, [x])
+    assert [(y.get("_haendler_beleg") or {}).get("artikel") for y in b] == ["Musterregal", "Musterlampe rot", None, None]
+    assert b[0]["_haendler_beleg"]["zuordnung"] == "nummer" and b[1]["_haendler_beleg"]["zuordnung"] == "betrag"

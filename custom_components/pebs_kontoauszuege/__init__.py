@@ -84,6 +84,7 @@ SCHEMA_BUCHUNGEN = vol.Schema({
     vol.Optional("beleg"): vol.Any(None, "", vol.In(("mit", "ohne"))),
     vol.Optional("bestellung"): vol.Any(None, "", vol.In(("mit", "ohne", "google", "google_ohne"))),
     vol.Optional("einkauf"): vol.Any(None, "", vol.In(("mit", "teile"))),
+    vol.Optional("zweck"): vol.Any(None, "", vol.In(("unklar",))),
     vol.Optional("sortierung"): vol.Any(None, vol.In(("datum_ab", "datum_auf", "betrag_ab", "betrag_auf"))),
     vol.Optional("seite", default=1): vol.Coerce(int), vol.Optional("pro_seite", default=100): vol.Coerce(int),
 })

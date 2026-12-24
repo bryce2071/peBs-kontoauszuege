@@ -165,6 +165,15 @@
   trennt sie von den PayPal-Belegen. `anwenden` setzt `_haendler_beleg` (haendler, artikel, dollar, datum, nr,
   zuordnung „datum“/„paar“/„serie“), in `kurz` als `haendler_beleg` – nur Anzeige und Suche. Karte: `_hbText`,
   `_hbHtml`, Vorrang in `_ppBelegZeile`. Test: `tests/test_haendler_belege.py` (erfundene Mails).
+- Amazon-Bestellbestätigungen (ab 1.43.0, `haendler_belege._amazon`/`_amazon_anwenden`): `bestellungen` [{nr, summe,
+  posten [[Artikel, Preis]]}] je Mail; zugeordnet über die Bestellnummer im Verwendungszweck („nummer“), sonst Endbetrag
+  („betrag“, `FENSTER_AMAZON`); was peBs Bestellliste zugeordnet hat (`_bestellung`), bleibt.
+- Wofür war die Buchung (ab 1.43.0, `zweck.py`): `setzen` in `gesamt.berechnen` nach den Verträgen → `_zweck_fund` {art
+  notiz|beleg|bank|name|vertrag|kategorie|umbuchung|unklar, text, quelle, grund}; Text „“ bei art „bank“ (dann zeigt die
+  Karte den Verwendungszweck). `kurz` gibt `zweck_fund` über `zweck.fund` (Belege des Assistenten zählen ohne neue
+  Auswertung). Filter `zweck: unklar`, Übersicht `pruefungen.zweck`, Hinweis `pruefungen.zweck_unklar` (je Monat, Kennung am
+  Monat). Karte: `_zweckZeile`, `_zweckAbschnitt`. Neue Belegquelle: in `zweck._beleg` ergänzen. Tests:
+  `tests/test_zweck.py`, `tests/test_haendler_belege.py`.
 - Ende eines Vertrags (ab 1.24, `vertraege._ende_anwenden`, aus `anpassen` mit `stand`): `anpassungen.vertraege[id].beendet`
   = Tag der letzten Zahlung beim Markieren (Dienst `vertrag` mit `beendet: true` – den Tag setzt
   `koordinator.async_vertrag` aus dem letzten Ergebnis) → Status „beendet“, `naechste` None, `beendet_eigen`; eine

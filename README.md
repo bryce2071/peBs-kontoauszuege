@@ -99,6 +99,10 @@ vielen Auswertungen, Gegenprüfungen, Diagrammen und Vorschlägen.
   Buchung, wofür sie war – Händler, Artikel, Bestellnummer, Mitteilung, bei Raten und „Bezahlung nach 30 Tagen“ den offenen
   Rest und den Kauf dahinter. Alle 3 Stunden, „Jetzt holen“ im Tab „Import & Hilfe“. Für ein anderes PayPal-Konto
   müssen dessen Mails automatisch an dieses Postfach weitergeleitet werden.
+- **Wofür war die Buchung?** (ab 1.43): Nennt die Bank nur Laden, Nummer oder nichts, sucht die Integration selbst – eigene
+  Notiz, Belege (Google, Bestellliste, Bestellbestätigungen von Amazon, PayPal, GitHub, Kassenzettel, Rechnungen), Name,
+  Vertrag, zuletzt die Kategorie – und zeigt das mit Quelle unter dem Empfänger. Sonst steht „Zweck unklar“ mit Grund da:
+  Filter „nur Zweck unklar“, Übersicht je Empfänger im Tab „Prüfungen“ und je Monat ein Hinweis.
 - **GitHub: wofür die Zahlung war** (ab 1.41): liest im selben Abruf die Mails „Payment Receipt“ von GitHub und zeigt den
   Posten an der Buchung (Sponsoring eines Projekts, Abo). Ohne Login bei GitHub. Zugeordnet über Datum und einen
   passenden Dollarkurs; fehlt die Mail eines Monats, gilt der gleiche Posten davor und danach („vermutlich“).
