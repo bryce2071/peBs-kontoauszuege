@@ -97,6 +97,9 @@ vielen Auswertungen, Gegenprüfungen, Diagrammen und Vorschlägen.
   Buchung, wofür sie war – Händler, Artikel, Bestellnummer, Mitteilung, bei Raten und „Bezahlung nach 30 Tagen“ den offenen
   Rest und den Kauf dahinter. Alle 3 Stunden, „Jetzt holen“ im Tab „Import & Hilfe“. Für ein anderes PayPal-Konto
   müssen dessen Mails automatisch an dieses Postfach weitergeleitet werden.
+- **GitHub: wofür die Zahlung war** (ab 1.41): liest im selben Abruf die Mails „Payment Receipt“ von GitHub und zeigt den
+  Posten an der Buchung (Sponsoring eines Projekts, Abo). Ohne Login bei GitHub. Zugeordnet über Datum und einen
+  passenden Dollarkurs; fehlt die Mail eines Monats, gilt der gleiche Posten davor und danach („vermutlich“).
 - **Anderes PayPal-Konto** (ab 1.38): Bucht neben dem PayPal-Konto aus dem Export noch ein zweites vom selben Bankkonto
   ab (z. B. das des Partners), schreibt Finanzguru dessen Zahlungen dem eigenen zu. Die Integration erkennt es am
   SEPA-Mandat (mindestens 10 Abbuchungen, höchstens 5 % passen zu Zahlungen im eigenen PayPal-Konto) und nennt als

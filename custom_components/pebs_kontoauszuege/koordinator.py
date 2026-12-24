@@ -20,7 +20,8 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from . import buchungen as bu
-from . import ablageorte, bestellungen, finanzguru, gesamt, google, hilfen, paare, paypal_belege, pruefungen, quellen, verbund
+from . import ablageorte, bestellungen, finanzguru, gesamt, google, haendler_belege, hilfen, paare, paypal_belege, \
+    pruefungen, quellen, verbund
 from . import kategorien as kat
 from .const import (
     ORDNER_THEMEN,
@@ -641,7 +642,7 @@ class Kontoauszuege:
                     break
                 mails = [m for m in antwort.get("mails") or [] if isinstance(m, dict) and m.get("uid")]
                 belege = await self.hass.async_add_executor_job(
-                    lambda ms=mails: [(str(m["uid"]), paypal_belege.lesen(m)) for m in ms])
+                    lambda ms=mails: [(str(m["uid"]), haendler_belege.lesen(m) or paypal_belege.lesen(m)) for m in ms])
                 for uid, beleg in belege:
                     g["gelesen"][uid] = beleg["id"] if beleg else ""
                     if beleg:

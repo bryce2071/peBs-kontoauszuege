@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from . import auswertung, bestellungen, einkaeufe, google as google_belege, paare, paypal_belege, pruefungen, verbund, \
+from . import auswertung, bestellungen, einkaeufe, google as google_belege, haendler_belege, paare, paypal_belege, pruefungen, verbund, \
     vertraege, wissen
 from .buchungen import aktiv, auszuege_liste, echt, empfaenger_namen, fuer_analyse, salden
 from .hilfen import name_norm, plus_tage, r2, tage, text_norm
@@ -321,7 +321,11 @@ def berechnen(bestand: dict[str, dict[str, Any]], kontext: dict[str, Any]) -> di
         einkauf = dict(kontext["einkaeufe"])
     buchungen = vorbereiten(alle, anpassungen, bestell, google, einkauf)
     # ab 1.40.0: PayPal-Belege aus dem Postfach – wofür die Zahlung war (nur Anzeige und Suche, nach allen anderen)
-    paypal = paypal_belege.anwenden(buchungen, kontext["paypal"]) if kontext.get("paypal") else None
+    # ab 1.41.0 dazu die Belege von GitHub (haendler_belege.py), aus demselben Abruf
+    mails = kontext.get("paypal") or []
+    pp = [x for x in mails if x.get("art") != haendler_belege.ART]
+    paypal = paypal_belege.anwenden(buchungen, pp) if pp else None
+    haendler_belege.anwenden(buchungen, [x for x in mails if x.get("art") == haendler_belege.ART])
     k = {"stand": stand, "heute": heute}
 
     # Verträge (Bank-Sicht). Ab 1.28.0 ohne die Gegenbuchungen von Zahlungen mit PayPal (paare.spiegel): Den Vertrag

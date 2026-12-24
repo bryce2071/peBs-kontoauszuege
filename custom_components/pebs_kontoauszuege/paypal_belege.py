@@ -19,14 +19,16 @@ from collections import Counter
 import re
 from typing import Any
 
-from . import paare
+from . import haendler_belege, paare
 from .google import _MONATE, _preise, _zeilen, datum_lesen
 from .hilfen import tage, text_norm
 
 # Erhöhen, wenn gespeicherte Belege nach einer Änderung am Lesen falsch wären – dann wird alles neu gelesen
 LESER_VERSION = 1
-SUCHE = {"suche": "from:(service@paypal.de OR service@paypal.com OR service@intl.paypal.com)",
-         "absender": ["paypal.de", "paypal.com"]}
+# Ab 1.41.0 kommen die Belege von GitHub mit (haendler_belege.py) – { } heißt in Gmail „eins davon“
+SUCHE = {"suche": "{from:service@paypal.de from:service@paypal.com from:service@intl.paypal.com "
+                  f"({haendler_belege.SUCHE})}}",
+         "absender": ["paypal.de", "paypal.com", *haendler_belege.ABSENDER]}
 
 FENSTER = (-2, 5)  # Tage vom Beleg bis zur Buchung im PayPal-Konto
 FENSTER_BANK = (-1, 8)  # … bis zur Abbuchung bei Bank oder Karte

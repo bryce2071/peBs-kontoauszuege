@@ -159,6 +159,11 @@
   `paypal_holen`, Teil `paypal` von `daten`; in `kurz` `paypal_beleg`/`paypal_ohne_beleg`. Karte: `_ppBelegZeile`,
   `_ppBelegHtml`, `_paypalBox`. Ändert sich das Lesen: `paypal_belege.LESER_VERSION` erhöhen. Test:
   `tests/test_paypal_belege.py` (erfundene Mails).
+- Belege von GitHub (ab 1.41.0, `haendler_belege.py`): Mails „Payment Receipt“ kommen im Abruf der PayPal-Belege mit
+  (`paypal_belege.SUCHE`) und liegen in `daten["paypal"]["belege"]` mit `art` „haendler“ (id „hb<uid>“); `gesamt.berechnen`
+  trennt sie von den PayPal-Belegen. `anwenden` setzt `_haendler_beleg` (haendler, artikel, dollar, datum, nr,
+  zuordnung „datum“/„paar“/„serie“), in `kurz` als `haendler_beleg` – nur Anzeige und Suche. Karte: `_hbText`,
+  `_hbHtml`, Vorrang in `_ppBelegZeile`. Test: `tests/test_haendler_belege.py` (erfundene Mails).
 - Ende eines Vertrags (ab 1.24, `vertraege._ende_anwenden`, aus `anpassen` mit `stand`): `anpassungen.vertraege[id].beendet`
   = Tag der letzten Zahlung beim Markieren (Dienst `vertrag` mit `beendet: true` – den Tag setzt
   `koordinator.async_vertrag` aus dem letzten Ergebnis) → Status „beendet“, `naechste` None, `beendet_eigen`; eine
