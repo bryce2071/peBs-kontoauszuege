@@ -277,5 +277,7 @@
   selbst ganz nach oben. `{ oben: true }` nur für Sprünge aus einer anderen Karte (Link mit Parameter).
 - `_darstellen` ersetzt über `_inKarte` nur den Inhalt der `ha-card`, nie die `ha-card` selbst (ab 1.42.0): Eine neue
   `ha-card` (Lit) ist bis zum nächsten Microtask leer, die Seite rollt dann nach oben, und `PebsPosition` findet nichts zum
-  Halten. `PebsPosition.tippen` nimmt ab 1.42.0 zuerst Elemente mit `data-…`/`id` und erst dann nur mit Klassen –
-  beides in den anderen peBs-Karten noch nachziehen.
+  Halten. `PebsPosition.tippen` nimmt ab 1.42.0 zuerst Elemente mit `data-…`/`id` und erst dann nur mit Klassen.
+- `PebsPosition` ab 1.43.2: fängt `wurzel.innerHTML = …` ab und hält die Höhe der Karte, bis die neue `ha-card` ihren
+  Inhalt zeigt (Lit zeichnet erst im nächsten Microtask – vorher rollte die Seite beim Tippen ganz nach oben); beim
+  Tippen gelten zuerst Elemente mit `data-…`/`id`, dann erst Klassen. Gleich in allen peBs-Karten (seit 24.12.2026).
