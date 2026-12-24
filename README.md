@@ -85,6 +85,8 @@ vielen Auswertungen, Gegenprüfungen, Diagrammen und Vorschlägen.
   Vorzeichen, z. B. 49,90 ± 5 → 44,90 € bis 54,90 €; ohne Abweichung genau der Betrag) und **Empfänger** (nur im
   Namen – Gegenpartei, eigener Name, bei PayPal der Händler –, nicht im Verwendungszweck; Vorschläge aus den häufigsten
   Namen). Leere Felder grenzen nichts ein.
+- **Empfänger und Verwendungszweck** (ab 1.42): bei jeder Buchung der Empfänger fett in eigener Zeile, darunter farbig der
+  Verwendungszweck, technische Nummern grau dahinter; fehlt er, steht das in Rot da.
 - **Buchungstext gleich sichtbar** (ab 1.31): Unter Datum und Kategorie steht bei jeder Buchung der Originaltext aus
   dem Kontoauszug – Verwendungszweck bzw. Buchungstext (IBANs verdeckt), bei eigenem Namen mit dem Namen aus dem
   Export davor; zugeklappt auf höchstens zwei Zeilen, aufgeklappt ganz mit Kopier-Symbol. Bei Lastschriften stehen

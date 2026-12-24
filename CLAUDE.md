@@ -36,8 +36,9 @@
   Konten-Ordner die Ablage (`daten["ordner"]["quelle"] = "ordnerstruktur"`, in `ablage()` als `quelle`).
 - Buchungstext (ab 1.31.0): `buchungen.kurz` gibt `mandatsreferenz`, `glaeubiger_id`, `eref` nur, wenn vorhanden
   (`sepa_angaben`: IBANs verdeckt, Platzhalter wie „NOTPROVIDED“ weg; `mandat` bleibt bool für andere Integrationen).
-  Karte: `_textZeile` (zugeklappt unter Datum/Kategorie, zwei Zeilen per `-webkit-line-clamp`, bei eigenem Namen die
-  Gegenpartei aus dem Export davor; aufgeklappt nicht – dann steht der Zweck oben im Detail), `_sepaTeile` im Detail,
+  Karte (ab 1.42.0): `_empfaengerZeile` (fett; bei PayPal `empfaenger` · für `paypal_fuer`, bei Eingang „Absender“) und
+  darunter `_zweckZeile` (farbig, fehlt er: rot) – immer, auf- und zugeklappt; `zweckTeile` trennt technische Nummern ab
+  (grau dahinter, nichts geht verloren), auch in den Details unter Hinweisen. `_sepaTeile` im Detail,
   in `_buchungText` (Kopieren) und als letzte drei CSV-Spalten. Test: `tests/test_buchungstext.py`.
 - Claude hakt ab (ab 1.33.0, peBs Assistent ab 1.68.0): Dienst `eintrag_erledigt` (`koordinator.async_eintrag_erledigt`;
   ziel `hinweis:<id>`, auftrag, grund, antwort, rueckgaengig, ziele → ok, text, ziele) hakt den Hinweis und die offenen
@@ -265,3 +266,7 @@
 - Von selbst rollt die Karte nur über `PebsPosition.zeigen(el)`: nur so weit, dass der Anfang zu sehen ist
   (`{ ganz: true }`: das ganze Element, wenn es passt) – kein `scrollIntoView` mit `block: "start"`/`"center"`, nie von
   selbst ganz nach oben. `{ oben: true }` nur für Sprünge aus einer anderen Karte (Link mit Parameter).
+- `_darstellen` ersetzt über `_inKarte` nur den Inhalt der `ha-card`, nie die `ha-card` selbst (ab 1.42.0): Eine neue
+  `ha-card` (Lit) ist bis zum nächsten Microtask leer, die Seite rollt dann nach oben, und `PebsPosition` findet nichts zum
+  Halten. `PebsPosition.tippen` nimmt ab 1.42.0 zuerst Elemente mit `data-…`/`id` und erst dann nur mit Klassen –
+  beides in den anderen peBs-Karten noch nachziehen.
