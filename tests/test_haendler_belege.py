@@ -79,3 +79,11 @@ def test_amazon_lesen_und_zuordnen():
     hb.anwenden(b, [x])
     assert [(y.get("_haendler_beleg") or {}).get("artikel") for y in b] == ["Musterregal", "Musterlampe rot", None, None]
     assert b[0]["_haendler_beleg"]["zuordnung"] == "nummer" and b[1]["_haendler_beleg"]["zuordnung"] == "betrag"
+
+
+def test_amazon_neues_format():
+    x = hb.lesen({**_amazon(), "text": "Bestellt: „Musterlampe...“\nBestellnr. \u202b301-4444444-4444444\nBestellung ansehen oder ändern\n"
+                  "Musterlampe rot...\nVerkauf durch Muster\nZustand: Neu\nMenge: 1\n1.007\n99\n€\n1.007 99 €\n"
+                  "Musterkabel\nVerkauf durch Muster\nZustand: Neu\nMenge: 2\n5\n00\n€\n5 00 €\nSumme\n1,017.99€\nAmazon.de ist"})
+    assert x["bestellungen"] == [{"nr": "301-4444444-4444444", "summe": 1017.99,
+                                  "posten": [["Musterlampe rot...", 1007.99], ["Musterkabel", 5.0]]}]

@@ -61,7 +61,14 @@ def _amazon(mail: dict[str, Any], zeilen: list[str], datum: str) -> dict[str, An
                 je[nr]["posten"][-1][1] = wert
             continue
         weiter = zeilen[i + 1] if i + 1 < len(zeilen) else ""
-        if re.match(r"(?:Zustand|Verkauft von)\s*:", weiter) and not re.match(r"(?:Zustand|Verkauft von|EUR)\b", z):
+        # Format ab 2025: „7 99 €“ je Artikel, am Ende „Summe“ und „37.96€“ (über alle Bestellungen der Mail)
+        if (m := re.fullmatch(r"(\d[\d.]*) (\d{2}) €", z)) and je[nr]["posten"] and je[nr]["posten"][-1][1] is None:
+            je[nr]["posten"][-1][1] = float(f"{m.group(1).replace('.', '')}.{m.group(2)}")
+            continue
+        if z == "Summe" and len(je) == 1 and (m := re.fullmatch(r"(\d[\d,]*\.\d{2})\s*€", weiter)):
+            je[nr]["summe"] = float(m.group(1).replace(",", ""))
+            break
+        if re.match(r"(?:Zustand|Verkauft von)\s*:|Verkauf durch ", weiter) and not re.match(r"(?:Zustand|Verkauft von|Verkauf durch|EUR)\b", z):
             je[nr]["posten"].append([z[:160], None])
     best = [x for x in je.values() if x["posten"]]
     return {"id": f"hb{mail.get('uid')}", "art": ART, "haendler": "Amazon", "datum": datum,
