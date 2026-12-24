@@ -48,6 +48,10 @@ AUSGABE_VORHER = 7  # so viele Tage darf die Abbuchung vor der Zahlung im PayPal
 AUSGABE_NACHHER = 45  # … und so viele danach („Später bezahlen“ bucht nach 30 Tagen ab)
 AUSGABE_AEHNLICH = 0.05  # derselbe Händler mit höchstens 5 % anderem Betrag (Umrechnung aus einer anderen Währung)
 AUFLADUNG_TAGE = 3  # „Automatische Aufladung“ im PayPal-Konto zur Abbuchung: höchstens so viele Tage auseinander
+# Ab 1.38.0 (fremde_mandate): ab wann ein Mandat von PayPal zu einem anderen PayPal-Konto gehört
+FREMD_MIND = 10  # so viele Abbuchungen braucht es mindestens (auch: so viele Paare beim eigenen Mandat)
+FREMD_PAARE = 0.05  # höchstens dieser Anteil passt (zufällig) zu Zahlungen im PayPal-Konto des Exports
+EIGEN_PAARE = 0.3  # ein Mandat des PayPal-Kontos im Export: mindestens dieser Anteil passt
 QUELLEN = ("Kreditkarte", "Girokonto")  # womit PayPal bezahlt
 PAYPAL_TEXT = re.compile(r"paypal|\bpp\s?\*|\bpp\.\d")
 NICHT_PAYPAL = re.compile(r"zettle|izettle")  # Kartenzahlung an einem Kartenleser von PayPal – kein PayPal-Konto
@@ -141,8 +145,9 @@ def _zahlung(b: dict[str, Any]) -> bool:
 
 
 def _abbuchung(b: dict[str, Any]) -> bool:
-    """Kann diese Buchung die Abbuchung zu einer PayPal-Zahlung sein (Konto, Betrag, nicht aufgeteilt)?"""
-    return bool(b.get("betrag")) and not b.get("split") and not b.get("_paar") and _quelle(b) is not None
+    """Kann diese Buchung die Abbuchung zu einer PayPal-Zahlung sein (Konto, Betrag, nicht aufgeteilt)? Nicht, wenn
+    sie zu einem anderen PayPal-Konto gehört (ab 1.38.0, ``fremde_mandate``)."""
+    return not b.get("_paypal_fremd") and bool(b.get("betrag")) and not b.get("split") and not b.get("_paar") and _quelle(b) is not None
 
 
 def _name(b: dict[str, Any]) -> str:
@@ -225,6 +230,62 @@ def erkennen(buchungen: list[dict[str, Any]]) -> int:
     return neu
 
 
+_KENNUNG = re.compile(r"\bpp\.(\d{3,})", re.IGNORECASE)  # „…/PP.1234.PP/…“ im Zweck, je Mandat gleich
+
+
+def _mandat(b: dict[str, Any]) -> tuple[str, str, str]:
+    return str(b.get("konto")), str(b.get("glaeubiger") or ""), str(b.get("mandat") or "")
+
+
+def fremde_mandate(buchungen: list[dict[str, Any]], namen: dict[str, str] | None = None) -> int:
+    """Ab 1.38.0: Abbuchungen erkennen, die zu einem anderen PayPal-Konto gehören als dem im Export – etwa dem des
+    Partners, das vom selben Girokonto abbucht. Finanzguru schreibt auch sie dem eigenen PayPal-Konto zu und erfindet
+    dort eine „Automatische Aufladung“; in den Aktivitäten von PayPal sucht man sie dann vergeblich.
+
+    Jedes PayPal-Konto hat bei der Bank sein eigenes SEPA-Mandat. Fremd ist ein Mandat, wenn von mindestens
+    ``FREMD_MIND`` Abbuchungen (seit der ersten Zahlung im PayPal-Konto des Exports) höchstens ``FREMD_PAARE`` zu einer
+    Zahlung dort passen – aber nur, wenn es daneben ein eigenes gibt (``FREMD_MIND`` Paare, ``EIGEN_PAARE``). Sonst
+    fehlen vielleicht nur die Zahlungen im Export. Abbuchungen ohne Mandat zählen über die Kennung „PP.1234“ im Zweck
+    dazu, wenn sie beim selben Konto nur bei fremden Mandaten vorkommt.
+
+    Läuft vor ``erkennen`` und setzt ``_paypal_fremd`` {mandat, name}; ``namen``: eigene Namen je Mandat (Dienst
+    ``paypal_konto``). Probiert die Paare an Kopien aus, die Buchungen selbst bleiben sonst unverändert."""
+    probe = [dict(b) for b in buchungen if ist_paypal_konto(b) or _quelle(b) is not None]
+    ab = min((b["datum"] for b in probe if _zahlung(b)), default=None)
+    if ab is None:
+        return 0
+    erkennen(probe)
+    je: dict[tuple[str, str, str], list[int]] = {}
+    for b in probe:
+        if b.get("mandat") and (b.get("betrag") or 0) < 0 and b["datum"] >= ab and _paypal_lastschrift(b):
+            z = je.setdefault(_mandat(b), [0, 0])
+            z[0] += 1
+            z[1] += int(bool(b.get("_paar")))
+    if not any(p >= FREMD_MIND and p >= EIGEN_PAARE * n for n, p in je.values()):
+        return 0
+    fremd = {m for m, (n, p) in je.items() if n >= FREMD_MIND and p <= FREMD_PAARE * n}
+    if not fremd:
+        return 0
+    kennungen: dict[tuple[str, str], set[tuple[str, str, str]]] = {}
+    for b in probe:
+        if b.get("mandat") and _paypal_lastschrift(b):
+            for k in _KENNUNG.findall(str(b.get("zweck") or "")):
+                kennungen.setdefault((str(b["konto"]), k), set()).add(_mandat(b))
+    anzahl = 0
+    for b in buchungen:
+        if (b.get("betrag") or 0) >= 0 or not _paypal_lastschrift(b):
+            continue
+        m: tuple[str, str, str] | None = _mandat(b)
+        if not b.get("mandat"):
+            treffer = {x for k in _KENNUNG.findall(str(b.get("zweck") or ""))
+                       for x in kennungen.get((str(b["konto"]), k), ())}
+            m = min(treffer) if treffer and treffer <= fremd else None
+        if m in fremd:
+            b["_paypal_fremd"] = {"mandat": m[2], "name": str((namen or {}).get(m[2]) or "")}
+            anzahl += 1
+    return anzahl
+
+
 _EINKAUF_BEI = re.compile(r"ihr einkauf bei\s+(.+?)\s*(?:,|$)", re.IGNORECASE)
 
 
@@ -293,7 +354,7 @@ def ausgaben_ohne_zahlung(buchungen: list[dict[str, Any]]) -> int:
         passend = [(_cent(p) != c, abs(tp - t), p["uid"], p) for tp, p in frei[von:bis]
                    if _cent(p) == c or (abs(_cent(p) - c) <= AUSGABE_AEHNLICH * _cent(p) and woerter
                                         & _woerter(p.get("gegenpartei"), p.get("zweck"), p.get("_haendler")))]
-        if passend:
+        if passend and not f.get("_paypal_fremd"):  # ein anderes PayPal-Konto: dort steht der Einkauf nicht
             p = min(passend, key=lambda x: x[:3])[3]
             f["_paypal_bleibt"] = {"grund": "zahlung", "id": p["uid"], "datum": p["datum"], "name": _name(p),
                                    "betrag": p["betrag"], "konto": p["konto"]}
@@ -302,7 +363,7 @@ def ausgaben_ohne_zahlung(buchungen: list[dict[str, Any]]) -> int:
                   key=lambda x: x[:2], default=None)
         f["_umbuchung"] = False
         f["_paypal_ausgabe"] = {"fuer": fuer[:60], "aufladung": auf[2]["datum"] if auf else None,
-                                "konto": auf[2]["konto"] if auf else None}
+                                "konto": auf[2]["konto"] if auf and not f.get("_paypal_fremd") else None}
         n += 1
     return n
 
@@ -327,6 +388,8 @@ def empfaenger_setzen(buchungen: list[dict[str, Any]]) -> int:
             continue
         aufladung = (b.get("_paypal_ausgabe") or {}).get("konto")  # das PayPal-Konto mit der Aufladung dazu
         konto = str(p.get("konto") or "") if gepaart else (aufladung or (konten[0] if len(konten) == 1 else ""))
+        if fremd := b.get("_paypal_fremd"):  # ab 1.38.0: das Mandat gehört zu einem anderen PayPal-Konto
+            konto = fremd["name"] or "anderes PayPal-Konto"
         b["_empfaenger"] = f"PayPal ({konto})" if konto else "PayPal"
         # ab 1.29.0 nicht „für PayPal (Europe) …“ – bei Raten und „Später bezahlen“ nennt PayPal sich selbst
         if (fuer := _haendler_name(b)) and not PAYPAL_TEXT.search(text_norm(fuer)):
@@ -474,6 +537,37 @@ def uebersicht(buchungen: list[dict[str, Any]]) -> dict[str, Any]:
     for k in ("erkannt", "ausgabe", "bleibt"):
         aus[f"summe_{k}"] = round(aus[f"summe_{k}"], 2)
         aus[f"{k}_ids"] = aus[f"{k}_ids"][-500:]
+    aus["fremd"] = _fremd_uebersicht(buchungen)
+    return aus
+
+
+def _fremd_uebersicht(buchungen: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Ab 1.38.0: je Mandat eines anderen PayPal-Kontos Konto, Name, Anzahl, Summe, Zeitraum, häufigste Händler."""
+    je: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    for b in buchungen:
+        if (f := b.get("_paypal_fremd")) and not b.get("_bon_teil"):
+            je.setdefault((str(b["konto"]), f["mandat"]), []).append(b)
+    aus = []
+    for (konto, mandat), reihe in je.items():
+        reihe.sort(key=lambda b: (b["datum"], b["uid"]))
+        haendler: dict[str, int] = {}
+        for b in reihe:
+            if n := b.get("_paypal_fuer"):
+                haendler[n] = haendler.get(n, 0) + 1
+        offen = [b for b in reihe if b.get("_umbuchung")]
+        aus.append({"mandat": mandat, "konto": konto, "name": reihe[0]["_paypal_fremd"]["name"], "anzahl": len(reihe),
+                    "summe": round(sum(abs(b["betrag"]) for b in reihe), 2), "von": reihe[0]["datum"],
+                    "bis": reihe[-1]["datum"], "haendler": sorted(haendler, key=lambda n: (-haendler[n], n))[:4],
+                    "umbuchung": len(offen), "summe_umbuchung": round(sum(abs(b["betrag"]) for b in offen), 2),
+                    "ids": [b["uid"] for b in reihe][-500:]})
+    return sorted(aus, key=lambda x: (x["bis"], x["mandat"]), reverse=True)
+
+
+def namen_setzen(namen: dict[str, str] | None, mandat: str, name: str | None) -> dict[str, str]:
+    """Eigenen Namen für das PayPal-Konto eines Mandats merken; leer entfernt ihn."""
+    aus = {k: v for k, v in (namen or {}).items() if k != mandat}
+    if name := " ".join(str(name or "").split())[:40]:
+        aus[mandat] = name
     return aus
 
 

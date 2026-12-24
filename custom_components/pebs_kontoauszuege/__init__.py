@@ -36,6 +36,7 @@ from .const import (
     DIENST_EINSTELLUNGEN,
     DIENST_GOOGLE,
     DIENST_IMPORTIEREN,
+    DIENST_PAYPAL_KONTO,
     DIENST_REGEL,
     DIENST_WARENGRUPPE,
     DIENST_UMBENENNEN,
@@ -118,6 +119,9 @@ SCHEMA_WARENGRUPPE = vol.Schema({
 SCHEMA_UMBENENNEN = vol.Schema({
     vol.Required("gegenpartei"): cv.string, vol.Optional("name"): _TEXT,
     vol.Optional("loeschen", default=False): cv.boolean,
+})
+SCHEMA_PAYPAL_KONTO = vol.Schema({
+    vol.Required("mandat"): vol.All(cv.string, vol.Length(min=1, max=60)), vol.Optional("name"): _TEXT,
 })
 SCHEMA_EINSTELLUNGEN = vol.Schema({
     vol.Optional("pro_seite"): vol.Any(None, vol.All(vol.Coerce(int), vol.Range(min=PRO_SEITE_MIN, max=PRO_SEITE_MAX))),
@@ -230,6 +234,9 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         return await _ka(hass).async_warengruppe(d["warengruppe"], kategorie or None, d.get("stichwoerter"),
                                                  d["loeschen"])
 
+    async def _paypal_konto(call: ServiceCall) -> ServiceResponse:
+        return await _ka(hass).async_paypal_konto(call.data["mandat"], call.data.get("name"))
+
     async def _umbenennen(call: ServiceCall) -> ServiceResponse:
         d = call.data
         name = None if d["loeschen"] else (d.get("name") or "").strip()
@@ -277,6 +284,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     anmelden(DIENST_REGEL, _regel, SCHEMA_REGEL, optional)
     anmelden(DIENST_WARENGRUPPE, _warengruppe, SCHEMA_WARENGRUPPE, optional)
     anmelden(DIENST_UMBENENNEN, _umbenennen, SCHEMA_UMBENENNEN, optional)
+    anmelden(DIENST_PAYPAL_KONTO, _paypal_konto, SCHEMA_PAYPAL_KONTO, optional)
     anmelden(DIENST_ANTWORT, _antwort, SCHEMA_ANTWORT, optional)
     anmelden(DIENST_EINTRAG_ERLEDIGT, _eintrag_erledigt, SCHEMA_EINTRAG_ERLEDIGT, optional)
     anmelden(DIENST_EINSTELLUNGEN, _einstellungen, SCHEMA_EINSTELLUNGEN, optional)

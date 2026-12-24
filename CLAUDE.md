@@ -143,6 +143,13 @@
   als `paypal_ausgabe`/`paypal_bleibt`, Übersicht in `paare.uebersicht` (`ausgabe`, `bleibt`, Summen, ids,
   `bleibt_gruende`). Karte: `_paarZeile`, `_ohnePaarHtml` (Knöpfe über `paarzaehlen` ja/nein/auto), `_paypalPaare`,
   `_a_paypalzeigen`. Tests: `tests/test_paypal_ausgaben.py` (erfundene Daten).
+- Anderes PayPal-Konto (ab 1.38.0, `paare.fremde_mandate`, in `gesamt.vorbereiten` vor `paare.erkennen`): Mandat von
+  PayPal ohne passende Zahlungen im PayPal-Konto des Exports (`FREMD_MIND`, `FREMD_PAARE`; nur neben einem eigenen
+  Mandat, `EIGEN_PAARE`; ohne Mandat über „PP.1234“ im Zweck) → `_paypal_fremd` {mandat, name}. Solche Abbuchungen
+  bekommen nie ein Paar und kein `_paypal_bleibt` „zahlung“; `_empfaenger` „PayPal (<Name> bzw. anderes
+  PayPal-Konto)“. Ohne Händler bleiben sie Umbuchung. Namen: `anpassungen.paypal_konten` (Dienst `paypal_konto`). In
+  `buchungen.kurz` als `paypal_fremd`, Übersicht `paypal_paare.fremd`, Karte `_paypalFremd`. Test:
+  `tests/test_paypal_fremd.py` (erfundene Daten).
 - Ende eines Vertrags (ab 1.24, `vertraege._ende_anwenden`, aus `anpassen` mit `stand`): `anpassungen.vertraege[id].beendet`
   = Tag der letzten Zahlung beim Markieren (Dienst `vertrag` mit `beendet: true` – den Tag setzt
   `koordinator.async_vertrag` aus dem letzten Ergebnis) → Status „beendet“, `naechste` None, `beendet_eigen`; eine

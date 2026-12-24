@@ -313,6 +313,20 @@
         }
       }
     },
+    "paypal_konto": {
+      "name": "PayPal-Konto benennen",
+      "description": "Name für ein anderes PayPal-Konto, das von deinem Bankkonto abbucht (z. B. das des Partners).",
+      "fields": {
+        "mandat": {
+          "name": "Mandat",
+          "description": "Mandatsreferenz der Abbuchungen von PayPal."
+        },
+        "name": {
+          "name": "Name",
+          "description": "Name für die Anzeige; leer entfernt ihn."
+        }
+      }
+    },
     "umbenennen": {
       "name": "Gegenpartei umbenennen",
       "description": "Eigener Name für alle Buchungen einer Gegenpartei, auch künftige.",

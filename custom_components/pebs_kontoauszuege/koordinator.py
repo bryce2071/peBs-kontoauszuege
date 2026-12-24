@@ -20,7 +20,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from . import buchungen as bu
-from . import ablageorte, bestellungen, finanzguru, gesamt, google, hilfen, pruefungen, quellen, verbund
+from . import ablageorte, bestellungen, finanzguru, gesamt, google, hilfen, paare, pruefungen, quellen, verbund
 from . import kategorien as kat
 from .const import (
     ORDNER_THEMEN,
@@ -80,6 +80,7 @@ LEER: dict[str, Any] = {
     "ordner": {},  # {zeit, liste} – automatisch gefundene Ordner
     # namen: [{gegenpartei, name}] – eigener Name für alle Buchungen einer Gegenpartei
     # warengruppen: [{warengruppe, kategorie, stichwoerter?}] – Warengruppe der Bestellliste → Kategorie
+    # paypal_konten: {Mandatsreferenz: Name} – andere PayPal-Konten, die hier abbuchen (ab 1.38.0)
     "anpassungen": {"vertraege": {}, "buchungen": {}, "regeln": [], "namen": [], "warengruppen": []},
     "antworten": {},
     "vertraege_bekannt": {},
@@ -408,6 +409,13 @@ class Kontoauszuege:
                                                              stichwoerter, loeschen)
         await self.async_berechnen("Warengruppe geändert")
         return {"warengruppen": anp["warengruppen"]}
+
+    async def async_paypal_konto(self, mandat: str, name: str | None) -> dict[str, Any]:
+        """Ab 1.38.0: Namen für ein anderes PayPal-Konto (SEPA-Mandat) merken; leer entfernt ihn."""
+        anp = self.daten["anpassungen"]
+        anp["paypal_konten"] = paare.namen_setzen(anp.get("paypal_konten"), mandat, name)
+        await self.async_berechnen("PayPal-Konto benannt")
+        return {"name": anp["paypal_konten"].get(mandat, "")}
 
     # ------------------------------------------------------------------ Google-Belege aus dem Postfach
 

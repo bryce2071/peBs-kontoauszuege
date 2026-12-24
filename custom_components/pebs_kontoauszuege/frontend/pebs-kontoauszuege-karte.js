@@ -11,7 +11,7 @@
  */
 (() => {
   const TAG = "pebs-kontoauszuege-karte";
-  const VERSION = "1.37.0";
+  const VERSION = "1.38.0";
   if (customElements.get(TAG)) return;
   const DOMAIN = "pebs_kontoauszuege";
   const HERKUNFT = "peBs Kontoauszüge";
@@ -3964,6 +3964,7 @@
         "<b>Mitgliedsbeiträge und fremde Bestellungen (neu in 1.32):</b> Amazon zieht Prime-Beitrag und Bestellungen über dasselbe Lastschrift-Mandat ein. Der Beitrag („… AMZNPrime DE …“) bekommt jetzt nie mehr einen Artikel aus der Bestellliste, der zufällig gleich viel kostet, und eine Bestellnummer im Buchungstext gilt allein – steht sie nicht in deiner Bestellliste, wird die Buchung keinem anderen Artikel über den Betrag zugeordnet. Verträge trennt die Erkennung bei Amazon &amp; Co. nach der Art laut Buchungstext; wechselt ein Vertrag das Konto bzw. Mandat (gleicher Betrag, nahtlos), bleibt er ein Vertrag mit Kontowechsel – statt „Neu erkannt“ steht dann der Hinweis „Anderes Konto: …“.",
         "<b>Einkäufe sind keine Verträge (neu in 1.34):</b> Zahlungen für lauter verschiedene Bestellungen gelten nicht mehr als Vertrag, auch wenn Betrag und Abstand zufällig passen – etwa fünf Amazon-Käufe zu je rund 17 € alle zwei Monate (laut Bestellliste jedes Mal andere Artikel) oder Lastschriften mit jedes Mal neuer Bestellnummer und verschiedenen Beträgen. Das Lastschrift-Mandat des Händlers allein macht bei Bestellungen keinen Vertrag mehr. Ein Spar-Abo mit immer demselben Artikel und Mitgliedsbeiträge wie Prime bleiben Verträge.",
         "<b>Claude antworten und abhaken lassen (neu in 1.33):</b> Unter der letzten Antwort von Claude steht <b>Antworten</b> – das Feld öffnet sich genau dort, du musst nirgends hinspringen. Schreibst du bei einem offenen Hinweis, dass die Sache für dich erledigt oder in Ordnung ist („passt so“, „hab ich gesehen“), hakt Claude den Hinweis selbst ab, dazu offene Hinweise derselben Art mit genau demselben Titel (z. B. zwei Abos, die beide gleich teurer wurden). Unter der Antwort steht dann „… als erledigt markiert – von Claude“ mit <b>Rückgängig</b>, der Hinweis steht unter „Erledigt und ignoriert“ mit der Marke „erledigt · von Claude“, und die Rückfrage gilt auch im peBs Assistenten als gelesen. Ist eine Frage offen oder etwas unklar, hakt Claude nichts ab. Braucht peBs Assistent ab 1.68.0; mit der Zentrale (peBs-Verbund) gilt das Abhaken auch dort, wo dieselbe Sache steht.",
+        "<b>Anderes PayPal-Konto (neu in 1.38):</b> Bucht noch ein PayPal-Konto von deinem Bankkonto ab (z. B. das deines Partners), schreibt Finanzguru auch dessen Zahlungen deinem PayPal-Konto zu – in deinen PayPal-Aktivitäten findest du sie dann nicht. Die Integration erkennt das jetzt am SEPA-Mandat und schreibt „PayPal (anderes PayPal-Konto)“ dazu. Einen Namen dafür vergibst du im Tab „Prüfungen“.",
         "<b>Datum mit Jahr (neu in 1.36.1):</b> Ein Datum ohne Jahr ist immer aus diesem Jahr. Liegt es in einem anderen Jahr, steht das Jahr dabei – an den Verträgen („beendet · zuletzt 15.11.2025“, „nächste 03.01.2027“, „gekündigt zum …“), bei „Nächste Abbuchung“, „tiefster Stand“ und an PayPal-Zahlungen; unter den Diagrammen kurz („12.03.25“), im Kalender trägt der Januar das Jahr. Bisher fehlte es immer, und ein Tag aus dem Vorjahr sah aus wie einer von diesem Jahr.",
         "<b>Ansicht bleibt stehen (neu in 1.25):</b> Was du antippst, bleibt an seiner Stelle auf dem Bildschirm – auch wenn die Karte neu zeichnet oder kurz lädt. Verschwindet es (etwa weil es erledigt ist), rückt das Nächste an seinen Platz. Aufgeklapptes rollt nur so weit ins Bild, dass sein Anfang zu sehen ist – nie mehr von selbst ganz nach oben. Sobald du selbst rollst, hält die Karte nichts mehr fest.",
       ]);
@@ -3989,6 +3990,7 @@
           "<b>Summen in den Kacheln (ab 1.19.1):</b> Abbuchungen, Gutschriften, Saldo und die Balken je Kategorie zählen jede Zahlung einmal. Umbuchungen zwischen deinen eigenen Konten stehen mit der Marke „Umbuchung“ in der Liste, zählen aber nicht mit – etwa die Abbuchung von Bank oder Karte, mit der PayPal eine Zahlung bezahlt (die Zahlung selbst steht im PayPal-Konto), oder ein Übertrag aufs Tagesgeld. Wie viele es waren und wie viel, steht klein unter der Kachel („ohne 1 Umbuchung …“). Bei aufgeteilten Buchungen zählen die Teile statt des Originals. Unter 1.000 € stehen die Summen auf den Cent.",
           "<b>Umbuchungen zugeklappt (neu in 1.23):</b> Umbuchungen zwischen deinen eigenen Konten (z. B. die Abbuchung, mit der PayPal eine Zahlung bezahlt, oder ein Übertrag aufs Tagesgeld) sind in der Liste zugeklappt – über der Liste steht, wie viele es sind. „Aufklappen“ zeigt sie, „Zuklappen“ blendet sie wieder aus; „Filter zurücksetzen“ und jedes neue Öffnen der Karte klappen sie wieder zu. Aufgeklappt stehen sie blass auf grauem Grund, der Betrag in Klammern und ohne Farbe – sie zählen in keiner Summe. Die Kacheln bleiben beim Auf- und Zuklappen gleich; „Als CSV herunterladen“ nimmt nur, was in der Liste steht. Zeigt die Liste genau bestimmte Buchungen – aus einem Hinweis, „Beide zeigen“ oder die Zahlungen eines Vertrags –, stehen die Umbuchungen immer darin (grau), dann ohne Schalter.",
           "<b>Empfänger bei PayPal (neu in 1.27):</b> Bucht PayPal bei der Bank oder Karte ab („PayPal“ im Text, z. B. „Ihr Einkauf bei …“), steht unter dem Namen „⇄ Empfänger: PayPal (dein PayPal-Konto) · für …“ – das Geld ging an dein PayPal-Konto, der Händler bekommt es von dort. Gehört die Abbuchung zu einer Zahlung im PayPal-Konto, ist sie eine Umbuchung; fehlt die Zahlung dort, zählt die Abbuchung selbst – aufgeklappt steht, warum. Andere peBs-Integrationen (z. B. der Assistent beim Abgleich der Rechnungen) zeigen denselben Empfänger.",
+          "<b>Anderes PayPal-Konto (neu in 1.38):</b> Steht unter dem Namen „Empfänger: PayPal (anderes PayPal-Konto)“, lief die Zahlung nicht über das PayPal-Konto aus deinem Export, sondern über ein zweites, das auch hier abbucht. Such sie in den Aktivitäten dieses anderen Kontos. Erkannt wird es am SEPA-Mandat: Jedes PayPal-Konto hat sein eigenes, und zu diesem passt (fast) keine Zahlung in deinem PayPal-Konto. Mit einem Händler zählt die Abbuchung als Ausgabe.",
           "<b>Zahlung im PayPal-Konto fehlt (neu in 1.29):</b> Steht im PayPal-Konto zu einer Abbuchung nur die „Automatische Aufladung“, aber keine Zahlung an den Händler, zählt die Abbuchung als Ausgabe, auch wenn Finanzguru sie als Umbuchung führt – sonst ginge der Einkauf verloren. Unter dem Namen steht dann „· Zahlung im PayPal-Konto fehlt“, aufgeklappt das Datum der Aufladung und der Knopf „Doch als Umbuchung“. Umbuchung bleiben: Raten und „Später bezahlen“ (die Abbuchung nennt PayPal selbst statt eines Händlers), Geld an Personen (kein Händler) und Abbuchungen, zu denen im PayPal-Konto eine Zahlung ohne eigene Abbuchung passt – mit gleichem Betrag oder beim selben Händler mit höchstens 5 % Unterschied (Umrechnung aus einer anderen Währung), bis 45 Tage vor der Abbuchung. Dort steht „Doch mitzählen“. Die Lastschriften von PayPal erkennt die Integration auch ohne „PayPal“ im Text, am Mandat von PayPal und am Zweck „Ihr Einkauf bei …“.",
           "<b>PayPal – dieselbe Zahlung zweimal im Export (neu in 1.20):</b> Bezahlt PayPal mit der Kreditkarte oder per Lastschrift vom Girokonto, steht ein Einkauf zweimal da: als Zahlung im PayPal-Konto (z. B. „Google Play Store“) und als Abbuchung bei Karte oder Bank (z. B. mit dem Namen der App). Finanzguru markiert die Abbuchung meist als Umbuchung, aber nicht immer. Die Integration verbindet beide, wenn der Betrag gleich ist, sie höchstens ein paar Tage auseinanderliegen und es dafür einen Beleg gibt: derselbe Google-Beleg an beiden, „PayPal“ im Text der Abbuchung oder – bei der Kreditkarte – derselbe Händler. „Google“ allein genügt nur, wenn es zu keiner der beiden einen Beleg gibt und die Karte höchstens einen Tag neben der Zahlung im PayPal-Konto bucht – Käufe mit Karte und mit PayPal sehen sonst gleich aus; trägt eine der beiden einen Beleg, entscheidet der. Die Abbuchung bekommt dann die Marke „Umbuchung“ und zählt in Summen und Auswertungen nicht mit; gezählt wird die Zahlung im PayPal-Konto. Unter dem Namen steht ⇄ mit der jeweils anderen Buchung („Abbuchung für PayPal: …“ bzw. „bezahlt über …“), aufgeklappt woran es erkannt wurde, „Beide zeigen“ und „Abbuchung doch mitzählen“ – falls es doch zwei Einkäufe waren. „Wieder automatisch“ hebt das auf. Hat eine Zahlung im PayPal-Konto schon ihre Abbuchung, bekommt sie keine zweite.",
           "<b>✕ im Suchfeld:</b> Ein Tipp aufs ✕ rechts im Suchfeld leert die Suche und zeigt wieder alle Buchungen – ohne dass die Tastatur aufgeht. Name, Kategorie, Notiz und der Regeltext einer aufgeklappten Buchung haben ein ✕, solange du darin schreibst.",
@@ -4048,6 +4050,7 @@
           "<b>Antworten und abhaken lassen (neu in 1.33):</b> Hast du Claude zu einem Hinweis gefragt, steht unter der letzten Antwort <b>Antworten</b>. Das Feld öffnet sich direkt darunter; deine Antwort geht als weitere Frage zum selben Hinweis, und Claude sieht dazu seine Antwort. Schreibst du, dass es für dich erledigt oder in Ordnung ist (z. B. „Hab ich gesehen, passt so“), hakt Claude den Hinweis ab – du drückst nichts mehr. Offene Hinweise derselben Art mit genau demselben Titel gehören zur selben Sache und werden mit abgehakt (etwa „Teurer: …“ bei zwei gleichen Abos). Unter der Antwort steht, was abgehakt wurde, mit <b>Rückgängig</b> (öffnet die Hinweise wieder, solange du sie nicht selbst geändert hast); der Hinweis trägt die Marke „erledigt · von Claude“, und im peBs Assistenten bleibt dazu nichts unter „Zu tun“. Bei einer Frage oder Zweifeln hakt Claude nichts ab, und schon erledigte Hinweise kann Claude nicht wieder öffnen – dafür „Wieder zeigen“.",
           "<b>Buchungen zum Hinweis:</b> „Buchungen“ unter einem Hinweis öffnet den Tab „Buchungen“ mit genau den Buchungen dazu; oben steht dann „Hinweis: …“ – ein Tipp darauf zeigt wieder alle Buchungen.<ul><li>Verträge: alle Zahlungen des Vertrags.</li><li>„Mehr als sonst“: die Kategorie im genannten Monat, gezählt wie im Hinweis (ohne Umbuchungen, z. B. PayPal-Aufladungen) – Abbuchungen minus Gutschriften ergeben genau seinen Betrag.</li><li>„Doppelt abgebucht?“ und „Große Ausgabe“: genau diese Buchungen.</li><li>Rücklastschrift: alle Zahlungen der Gegenpartei.</li><li>„Lücke im Export“ (neu in 1.18): die vorhandenen Buchungen des Kontos vom letzten passenden Tag bis zur Lücke.</li><li>„Im Minus“ (neu in 1.18): die Buchungen des Kontos in den 30 Tagen bis zum tiefsten Stand – was es so weit ins Minus zog. „12 Monate“ in der Zeitraum-Auswahl zeigt das ganze Jahr des Kontos.</li><li>„Bankgebühren“ (neu in 1.18): alle Buchungen mit Entgelt oder Zinsen der 12 Monate. Bei einer Abhebung am Automaten mit Entgelt steht die ganze Abhebung da; die Kachel „Entgelte und Zinsen“ zählt davon nur das Entgelt und ergibt genau den Betrag des Hinweises.</li><li>„kleine Abos“ und „Mehrfach“ (neu in 1.18): die Zahlungen dieser Verträge der letzten 12 Monate. Der Hinweis rechnet mit dem heutigen Preis aufs Jahr – hat sich ein Preis geändert, weicht die Summe etwas ab.</li></ul>Keinen Knopf haben nur Hinweise ohne eigene Buchungen (Prognose, Rücklage, viel Geld auf dem Girokonto, Export).",
           "<b>PayPal: Zahlung und Abbuchung (neu in 1.20):</b> Wie viele Abbuchungen bei Karte oder Bank zu einer Zahlung im PayPal-Konto gehören – von Finanzguru als Umbuchung markiert oder von der Integration selbst erkannt (diese zählten vorher doppelt; „Diese zeigen“ listet sie). Woran sie erkannt wurden, steht an der aufgeklappten Buchung; dort lässt sich eine auch wieder mitzählen.",
+          "<b>Anderes PayPal-Konto (neu in 1.38):</b> Unter „PayPal: Zahlung und Abbuchung“ steht jedes weitere PayPal-Konto, das von deinen Bankkonten abbucht – mit Anzahl, Summe, Zeitraum und häufigsten Händlern. Trag dort einen Namen ein (z. B. den deines Partners), dann steht er an allen Buchungen; leer speichern entfernt ihn. Hat jemand Mandate bei zwei Bankkonten, stehen sie einzeln da und können gleich heißen.",
           "<b>PayPal: Abbuchungen ohne Zahlung im PayPal-Konto (neu in 1.29):</b> Darunter steht, wie viele Abbuchungen von PayPal jetzt als Ausgabe zählen, weil im PayPal-Konto nur die automatische Aufladung steht, und wie viele Umbuchung bleiben (PayPal selbst bzw. ohne Händler, oder mit passender Zahlung im PayPal-Konto) – je mit Summe und „Diese zeigen“.",
           "Dazu der Abgleich mit den Verträgen von Finanzguru, Erstattungen mit dem passenden Kauf und woher die Kategorien kommen (Finanzguru, Bestellliste, Stichwörter, eigene, Regeln) – samt deinen eigenen Regeln und Namen (zum Löschen).",
         ],
@@ -4641,7 +4644,7 @@
       if (!p) {
         if (!b.empfaenger) return "";
         const bl = b.paypal_bleibt;
-        const zusatz = b.paypal_ausgabe ? " · Zahlung im PayPal-Konto fehlt" : bl?.grund === "paypal" ? " · PayPal selbst (Raten o. Ä.)" : bl?.grund === "zahlung" ? ` · zur Zahlung im PayPal-Konto vom ${datumK(bl.datum)}` : "";
+        const zusatz = b.paypal_fremd ? (bl?.grund === "paypal" ? " · ohne Händler" : "") : b.paypal_ausgabe ? " · Zahlung im PayPal-Konto fehlt" : bl?.grund === "paypal" ? " · PayPal selbst (Raten o. Ä.)" : bl?.grund === "zahlung" ? ` · zur Zahlung im PayPal-Konto vom ${datumK(bl.datum)}` : "";
         return `<div class="u best grau paar"><ha-icon icon="mdi:swap-horizontal"></ha-icon>${esc(`Empfänger: ${b.empfaenger}${b.paypal_fuer ? ` · für ${b.paypal_fuer}` : ""}${zusatz}`)}</div>`;
       }
       const text = p.rolle === "abbuchung"
@@ -4689,7 +4692,11 @@
       const anfang = `PayPal hat das Geld ${b.paypal_fuer ? `für „${esc(b.paypal_fuer)}“ ` : ""}hier abgebucht – es ging an dein PayPal-Konto, der Händler bekommt es von dort.`;
       let text;
       let knopf = "";
-      if (a) {
+      const fr = b.paypal_fremd; // ab 1.38: über das Mandat eines anderen PayPal-Kontos abgebucht (paare.fremde_mandate)
+      if (fr) {
+        text = `PayPal hat das Geld ${b.paypal_fuer ? `für „${esc(b.paypal_fuer)}“ ` : ""}hier abgebucht – aber nicht für das PayPal-Konto aus deinem Export, sondern für ${fr.name ? `das PayPal-Konto „${esc(fr.name)}“` : "ein anderes, das auch von diesem Bankkonto abbucht (z. B. das deines Partners)"}. In deinen PayPal-Aktivitäten steht die Zahlung deshalb nicht, sondern in denen des anderen Kontos. Erkannt am SEPA-Mandat ${esc(fr.mandat)}. ${b.umbuchung ? (b.umbuchung_eigen ? "Du hast sie als Umbuchung festgelegt – sie zählt nicht als Ausgabe." : "PayPal nennt keinen Händler (z. B. Geld an Personen oder Raten). Finanzguru führt sie als Umbuchung, deshalb zählt sie nicht als Ausgabe.") : "Sie zählt als Ausgabe."}${fr.name ? "" : " Einen Namen für das Konto vergibst du im Tab „Prüfungen“."}`;
+        knopf = b.umbuchung ? `<button data-aktion="paarzaehlen|${esc(b.id)}|ja" title="Die Abbuchung zählt dann als Ausgabe">Doch mitzählen</button>` : `<button data-aktion="paarzaehlen|${esc(b.id)}|nein" title="Die Abbuchung zählt dann nicht als Ausgabe">Doch als Umbuchung</button>`;
+      } else if (a) {
         text = `${anfang} Finanzguru führt die Abbuchung deshalb als Umbuchung. Im PayPal-Konto steht dazu aber ${a.aufladung ? `nur die automatische Aufladung vom ${datum(a.aufladung)}` : "nichts"} – die Zahlung an den Händler fehlt im Export. Damit der Einkauf nicht verloren geht, zählt diese Abbuchung als Ausgabe. Kommt die Zahlung im PayPal-Konto mit einem späteren Export dazu, wird sie wieder Umbuchung.`;
         knopf = `<button data-aktion="paarzaehlen|${esc(b.id)}|nein" title="Die Abbuchung zählt dann nicht als Ausgabe">Doch als Umbuchung</button>`;
       } else if (bl?.grund === "zahlung") {
@@ -5112,7 +5119,7 @@
 
     // Tab „Prüfungen“ (ab 1.20): Abbuchungen bei Karte oder Bank, die zu einer Zahlung im PayPal-Konto gehören
     _paypalPaare(x) {
-      if (!x || !(x.finanzguru || x.erkannt || x.eigen || x.ausgabe || x.bleibt)) return "";
+      if (!x || !(x.finanzguru || x.erkannt || x.eigen || x.ausgabe || x.bleibt || (x.fremd || []).length)) return "";
       const erkannt = x.erkannt
         ? `${zahlF(x.erkannt)} weitere hat die Integration selbst erkannt (zusammen ${eur(x.summe_erkannt, 2)}) – sie zählten vorher doppelt und gelten jetzt als Umbuchung. <a href="#" data-aktion="paarezeigen">Diese zeigen</a>`
         : "Weitere, die doppelt zählen würden, gibt es nicht.";
@@ -5124,7 +5131,36 @@
         ? `<br><br>${x.ausgabe ? `${eine ? "Eine Abbuchung führt" : `${zahlF(x.ausgabe)} Abbuchungen führt`} Finanzguru als Umbuchung, im PayPal-Konto fehlt aber die Zahlung an den Händler (dort steht nur die automatische Aufladung). ${eine ? "Sie zählt" : "Sie zählen"} deshalb als Ausgabe (${eine ? "" : "zusammen "}${eur(x.summe_ausgabe, 2)}). <a href="#" data-aktion="paypalzeigen|ausgabe">${eine ? "Zeigen" : "Diese zeigen"}</a>` : ""}${x.ausgabe && x.bleibt ? "<br>" : ""}${x.bleibt ? `${x.bleibt === 1 ? "Eine Abbuchung" : `${zahlF(x.bleibt)} Abbuchungen`} ohne Zahlung an einen Händler ${x.bleibt === 1 ? "bleibt" : "bleiben"} Umbuchung (${x.bleibt === 1 ? "" : "zusammen "}${eur(x.summe_bleibt, 2)}${gruende ? `: ${gruende}` : ""}). <a href="#" data-aktion="paypalzeigen|bleibt">${x.bleibt === 1 ? "Zeigen" : "Diese zeigen"}</a>` : ""}`
         : "";
       return `<h3><ha-icon icon="mdi:swap-horizontal"></ha-icon>PayPal: Zahlung und Abbuchung</h3>
-        <div class="box klein">${zahlF(x.finanzguru || 0)} Abbuchungen bei Karte oder Bank gehören zu einer Zahlung im PayPal-Konto und sind schon von Finanzguru als Umbuchung markiert. ${erkannt}${x.eigen ? `<br>${zahlF(x.eigen)} hast du selbst eingeordnet.` : ""}${ohne}</div>`;
+        <div class="box klein">${zahlF(x.finanzguru || 0)} Abbuchungen bei Karte oder Bank gehören zu einer Zahlung im PayPal-Konto und sind schon von Finanzguru als Umbuchung markiert. ${erkannt}${x.eigen ? `<br>${zahlF(x.eigen)} hast du selbst eingeordnet.` : ""}${ohne}</div>${this._paypalFremd(x.fremd || [])}`;
+    }
+
+    // ab 1.38: andere PayPal-Konten, die von den eigenen Bankkonten abbuchen – je Mandat mit Namen (Dienst paypal_konto)
+    _paypalFremd(liste) {
+      if (!liste.length) return "";
+      const zeilen = liste.map((f, i) => `<div class="zeile wgzeile"><div><div class="n">${esc(f.name || "Anderes PayPal-Konto")}</div><div class="u">${f.anzahl === 1 ? "eine Abbuchung" : `${zahlF(f.anzahl)} Abbuchungen`} bei ${esc(f.konto)} · ${eur(f.summe, 2)} · ${datum(f.von)} – ${datum(f.bis)}</div>${(f.haendler || []).length ? `<div class="u">z. B. ${esc(f.haendler.join(", "))}</div>` : ""}${f.umbuchung ? `<div class="u">${zahlF(f.umbuchung)} davon zählen nicht als Ausgabe (Umbuchung, meist ohne Händler): ${eur(f.summe_umbuchung, 2)}</div>` : ""}<div class="u">Mandat ${esc(f.mandat)} · <a href="#" data-aktion="fremdzeigen|${i}">Diese zeigen</a></div></div>
+          <div class="wgfeld"><input name="ppname" maxlength="40" value="${esc(f.name || "")}" placeholder="Name, z. B. des Partners" aria-label="Name des PayPal-Kontos"><button class="k" data-aktion="fremdname|${i}">Speichern</button></div></div>`).join("");
+      return `<div class="box"><div class="klein"><b>Andere PayPal-Konten</b> – sie buchen auch von deinen Bankkonten ab, sind aber nicht das PayPal-Konto aus deinem Export (erkannt am SEPA-Mandat). Finanzguru schreibt sie trotzdem deinem zu.</div>${zeilen}</div>`;
+    }
+
+    _a_fremdzeigen(i) {
+      const f = (this._d?.pruefungen?.paypal_paare?.fremd || [])[Number(i)];
+      if (f) this._zuBuchungen({ ids: f.ids || [], hinweis: `PayPal: ${f.name || "anderes PayPal-Konto"}`, zeitraum: "alle" });
+    }
+
+    async _a_fremdname(i, _x, knopf) {
+      const f = (this._d?.pruefungen?.paypal_paare?.fremd || [])[Number(i)];
+      if (!f) return;
+      const name = (knopf.closest(".wgfeld").querySelector('[name="ppname"]').value || "").trim();
+      await this._sp.speichern(knopf, async () => {
+        try {
+          await this._dienst("paypal_konto", { mandat: f.mandat, name });
+          this._meldung(name ? `Das PayPal-Konto heißt jetzt „${name}“.` : "Name entfernt.");
+          await this._laden();
+        } catch (e) {
+          this._meldung(`Speichern fehlgeschlagen: ${e.message || e}`);
+          throw e;
+        }
+      });
     }
 
     _a_paarezeigen() {

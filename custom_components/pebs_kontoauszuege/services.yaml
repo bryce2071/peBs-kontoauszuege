@@ -250,6 +250,17 @@ warengruppe:
       default: false
       selector:
         boolean:
+paypal_konto:
+  fields:
+    mandat:
+      required: true
+      example: "MD-PAYPAL-2"
+      selector:
+        text:
+    name:
+      example: "Erika"
+      selector:
+        text:
 umbenennen:
   fields:
     gegenpartei:

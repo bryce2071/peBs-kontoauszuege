@@ -257,6 +257,8 @@ def vorbereiten(liste: list[dict[str, Any]], anpassungen: dict[str, Any],
     sammelmandate_markieren(aus)
     # PayPal: Abbuchung bei Karte bzw. Bank zur Zahlung im PayPal-Konto, die Finanzguru nicht als Umbuchung markiert
     # hat – vor Bestellungen und Google-Belegen, damit sie die Abbuchung als Umbuchung derselben Zahlung sehen
+    # (ab 1.38.0 vorher: Abbuchungen über das Mandat eines anderen PayPal-Kontos, z. B. des Partners, gehören nie dazu)
+    paare.fremde_mandate(aus, anpassungen.get("paypal_konten"))
     paare.erkennen(aus)
     # ab 1.29.0: Abbuchung von PayPal, die Finanzguru als Umbuchung führt, ohne Zahlung im PayPal-Konto (dort nur die
     # Aufladung) – der einzige Beleg des Einkaufs, zählt als Ausgabe; vor Bestellungen und Google wie eine echte Zahlung

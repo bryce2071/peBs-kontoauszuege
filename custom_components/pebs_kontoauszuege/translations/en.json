@@ -313,6 +313,20 @@
         }
       }
     },
+    "paypal_konto": {
+      "name": "Name PayPal account",
+      "description": "Name for another PayPal account that debits your bank account (e.g. your partner's).",
+      "fields": {
+        "mandat": {
+          "name": "Mandate",
+          "description": "Mandate reference of the PayPal debits."
+        },
+        "name": {
+          "name": "Name",
+          "description": "Display name; empty removes it."
+        }
+      }
+    },
     "umbenennen": {
       "name": "Rename counterparty",
       "description": "Own name for all transactions of a counterparty, including future ones.",
