@@ -288,3 +288,12 @@
   `async_track_time_interval` von dort statt aus `homeassistant.helpers.event` nehmen – `tests/test_nach_start.py`
   prüft das. Die Zeit läuft erst ab dem fertigen Start. Grund: Home Assistant wartet am Ende des Starts auf alle
   angemeldeten Aufgaben, höchstens 5 Minuten; das Einlesen hielt den Start so lange auf.
+
+## Zahlen vom Menü bis zum Eintrag (ab 1.44.0, Regel für alle peBs-Karten)
+
+- Wunsch des Nutzers: Jede Zahl im Menü führt über Tab → Reiter der Karte → Bereich bis zum einzelnen Eintrag; auf jeder
+  Ebene ergibt die Summe die Zahl darüber. Keine Zahl neben der Kartenüberschrift. Orange (`.g-zahl`) zählt im Menü mit,
+  `.g-zahl.grau` ist nur eine Anzahl. Die Zahl links, am Tab und die Farben setzt „peBs Menü-Zahlen“
+  (`www/peBs-menue-zahlen/peBs-menue-zahlen.js` in Home Assistant, Liste PUNKTE) – ändert sich hier, was zählt, dort mitziehen.
+- Hier: `_tab_pruefungen` – `stufen` (Wichtig, Prüfen, Hinweise) mit `.g-summe` und `section.g-bereich`; die Zahl am Reiter
+  bleibt `.tabs .zahl` (Summe = `sensor.pebs_kontoauszuege_hinweise`).

@@ -11,7 +11,7 @@
  */
 (() => {
   const TAG = "pebs-kontoauszuege-karte";
-  const VERSION = "1.43.3";
+  const VERSION = "1.44.0";
   if (customElements.get(TAG)) return;
   const DOMAIN = "pebs_kontoauszuege";
   const HERKUNFT = "peBs Kontoauszüge";
@@ -567,6 +567,14 @@
     button.link { background:none; border:none; padding:0; font:inherit; color:var(--primary-color); cursor:pointer; text-decoration:underline; }
     .hinweis { border-left:4px solid ${BLAU}; padding:8px 10px; margin:8px 0; border-radius:8px; background:var(--secondary-background-color, rgba(127,127,127,.06)); }
     .hinweis.hoch { border-color:${ROT}; } .hinweis.mittel { border-color:#fb8c00; } .hinweis.zu { opacity:.55; }
+    .g-zahl { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; font-size: 12px; font-weight: 600; line-height: 1; letter-spacing: 0; flex: none; background: var(--accent-color, #ff9800); color: var(--text-accent-color, #fff); }
+      .g-zahl.grau { background: color-mix(in srgb, var(--secondary-text-color, #727272) 20%, transparent); color: var(--primary-text-color, #212121); }
+      .g-summe { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 10px 0; font-size: 14px; } .g-gesamt { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; } .g-plus { color: var(--secondary-text-color); }
+      .g-chip { display: inline-flex; align-items: center; gap: 6px; font: inherit; font-size: 13px; cursor: pointer; color: var(--primary-text-color); background: color-mix(in srgb, var(--f, var(--primary-color)) 13%, var(--card-background-color, #fff)); border: 1px solid color-mix(in srgb, var(--f, var(--primary-color)) 40%, transparent); border-radius: 18px; padding: 5px 10px; }
+      .g-chip ha-icon { --mdc-icon-size: 18px; color: var(--f, var(--primary-color)); }
+      .g-bereich { background: color-mix(in srgb, var(--f, var(--primary-color)) 13%, var(--card-background-color, #fff)); border: 1px solid color-mix(in srgb, var(--f, var(--primary-color)) 40%, transparent); border-left: 6px solid var(--f, var(--primary-color)); border-radius: 12px; padding: 10px 12px; margin: 18px 0; }
+      .g-bereich > h3, .g-bereich > h4 { display: flex; align-items: center; gap: 8px; font-size: 16px; margin: 0 0 8px; } .g-bereich > h3 ha-icon, .g-bereich > h4 ha-icon { --mdc-icon-size: 21px; color: var(--f, var(--primary-color)); flex: none; }
+    .g-bereich > .hinweis { background:var(--card-background-color, #fff); }
     .hinweis .ht { font-weight:600; font-size:.9rem; }
     .hinweis .hx { font-size:.84rem; margin:3px 0; }
     .h-details { margin:6px 0 0; font-size:.84rem; }
@@ -3324,6 +3332,7 @@
       // Wer Text markiert (ziehen, doppelt oder dreifach klicken), will kopieren – Zeilen dann nicht auf- und zuklappen
       if (!a.matches("button, a, input, select, label") && (e.detail > 1 || this._auswahl())) return;
       const [art, wert, extra] = a.dataset.aktion.split("|");
+      if (art === "zugruppe") return PebsPosition.zeigen(this.shadowRoot.querySelector(`[data-gruppe="${wert}"]`));
       if (art !== "nichts") e.stopPropagation();
       this[`_a_${art}`]?.(wert, extra, a);
     }
@@ -4131,6 +4140,7 @@
           "Antippen oder darüberfahren zeigt die Werte.",
         ],
         pruefungen: [
+          "<b>Bereiche und Zahlen (neu in 1.44):</b> Die offenen Hinweise stehen in farbigen Bereichen – rot „Wichtig“, orange „Prüfen“, blau „Hinweise“ –, jeder mit seiner Anzahl in Orange. Zusammen ergeben sie die Zahl am Reiter „Prüfungen“, am Tab „Kontoauszüge“ und ihren Anteil links bei „Finanzen“. Oben steht die Aufteilung, antippen springt zum Bereich.",
           "Unter jedem Hinweis (auch auf der Übersicht): <b>Kopieren</b>, <b>Teilen</b>, <b>Als Aufgabe</b> und <b>Claude fragen</b> – mit Text, Quelle und deiner Antwort; als Aufgabe mit Titel = Hinweis und Tag #Finanzen. Danach steht dort „Als Aufgabe angelegt: …“ mit Link – auf jedem Gerät (die Aufgabe merkt sich in peBs Familienaufgaben ab 1.13.0, aus welchem Eintrag sie kommt; erledigt mit „erledigt“ dahinter, gelöscht ohne Hinweis; vorher angelegte nur auf dem Gerät, mit dem sie angelegt wurden).",
           "Hinweise und Vorschläge: Lücken im Export (Kontostand passt nicht), doppelte Abbuchungen, Rücklastschriften, ausgebliebene Gehälter oder Beiträge, Preiserhöhungen, neue oder kleine Abos, doppelte Verträge, Gebühren und Dispo, knapper Kontostand, große Ausgaben.",
           "<b>Details (neu in 1.32):</b> Unter jedem Hinweis mit Vertrag oder Buchungen steht zugeklappt „Details: …“ mit den wichtigsten Angaben schon in der Zeile; aufgeklappt alles zum Vertrag und jede Buchung mit ganzem Buchungstext, Mandat und Bestellung.",
@@ -5267,14 +5277,17 @@
       const hinweise = d.hinweise || [];
       const offen = hinweise.filter((h) => h.offen);
       const zu = hinweise.filter((h) => !h.offen);
+      // ab 1.44.0: Bereiche je Wichtigkeit mit Zahl – zusammen die Zahl am Reiter
+      const stufen = [["hoch", "Wichtig", "mdi:alert-circle", ROT], ["mittel", "Prüfen", "mdi:alert", "#fb8c00"], ["rest", "Hinweise", "mdi:lightbulb-on-outline", BLAU]]
+        .map(([key, name, icon, farbe]) => ({ key, name, icon, farbe, liste: offen.filter((h) => (["hoch", "mittel"].includes(h.schwere) ? h.schwere : "rest") === key) })).filter((s) => s.liste.length);
       const ab = p.abgleich || {};
       const erst = (d.erstattungen || []).slice(0, 15).map((e) => `<div class="zeile"><div><div class="n">${esc(e.name)}</div><div class="u">${datum(e.datum)} · ${e.kauf ? `zu Kauf vom ${datum(e.kauf.datum)} (${e.kauf.tage} Tage)` : "ohne passenden Kauf"}</div></div><div class="b plus">+${eur(e.betrag)}</div></div>`).join("");
       const quellen = Object.entries(p.kategorie_quellen || {}).map(([k, v]) => `${{ finanzguru: "Finanzguru", peBs: "Stichwörter", eigen: "eigene", regel: "Regeln", bestellung: "Bestellliste" }[k] || k}: ${zahlF(v)}`).join(" · ");
       const regeln = (d.anpassungen?.regeln || []).map((r) => `<div class="zeile"><div><div class="n">„${esc(r.text)}“ → ${esc(r.kategorie)}</div></div><div><button class="k" data-aktion="regelweg|${esc(r.text)}">Löschen</button></div></div>`).join("");
       const namen = (d.anpassungen?.namen || []).map((r, i) => `<div class="zeile"><div><div class="n">${esc(r.name)}</div><div class="u">für alle Buchungen von „${esc(r.gegenpartei)}“</div></div><div><button class="k" data-aktion="nameweg|${i}">Löschen</button></div></div>`).join("");
       return `
-        <h3><ha-icon icon="mdi:alert-circle-outline"></ha-icon>Hinweise und Vorschläge<span class="r">${offen.length} offen</span></h3>
-        ${offen.map((h) => this._hinweisHtml(h)).join("") || `<div class="leer">Alles in Ordnung 👍</div>`}
+        ${stufen.length ? `<div class="g-summe"><span class="g-gesamt"><span class="g-zahl">${offen.length}</span> offen =</span>${stufen.map((s, i) => `${i ? '<span class="g-plus">+</span>' : ""}<button class="g-chip" style="--f:${s.farbe}" data-aktion="zugruppe|${s.key}" title="Zu „${s.name}“"><ha-icon icon="${s.icon}"></ha-icon><span>${s.name}</span><span class="g-zahl">${s.liste.length}</span></button>`).join("")}</div>` : ""}
+        ${stufen.map((s) => `<section class="g-bereich" style="--f:${s.farbe}" data-gruppe="${s.key}"><h3><ha-icon icon="${s.icon}"></ha-icon>${s.name}<span class="g-zahl" title="${s.liste.length} offen">${s.liste.length}</span></h3>${s.liste.map((h) => this._hinweisHtml(h)).join("")}</section>`).join("") || `<h3><ha-icon icon="mdi:alert-circle-outline"></ha-icon>Hinweise und Vorschläge</h3><div class="leer">Alles in Ordnung 👍</div>`}
         ${zu.length ? `<h3><ha-icon icon="mdi:check-all"></ha-icon>Erledigt und ignoriert</h3>${zu.map((h) => this._hinweisHtml(h)).join("")}` : ""}
         <h3><ha-icon icon="mdi:link-variant"></ha-icon>Lücken im Export</h3>
         ${(p.luecken || []).length ? `<table><tr><th>Konto</th><th>Zwischen</th><th class="z">fehlt</th></tr>${p.luecken.map((l) => `<tr><td>${esc(l.konto)}</td><td>${datum(l.nach)} – ${datum(l.bis)}</td><td class="z">${eurVz(l.differenz)}</td></tr>`).join("")}</table>` : `<div class="leer">Die Kontostände passen lückenlos zu den Buchungen.</div>`}
